@@ -306,7 +306,7 @@ public sealed unsafe class Game : IDisposable
                 case SDL_EventType.SDL_EVENT_KEY_DOWN when !e.key.repeat:
                     if (e.key.scancode == SDL_Scancode.SDL_SCANCODE_F1)
                     {
-                        _overlay.Visible = !_overlay.Visible;
+                        _overlay.CycleMode();
                     }
                     else if (e.key.scancode == SDL_Scancode.SDL_SCANCODE_F2)
                     {

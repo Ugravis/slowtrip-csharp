@@ -12,14 +12,10 @@ namespace Slowtrip.App.Gui;
 public static class QuickActionsPanel
 {
     private const ImGuiWindowFlags PanelFlags = ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoSavedSettings
-        | ImGuiWindowFlags.NoFocusOnAppearing | ImGuiWindowFlags.NoNav | ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoCollapse;
+        | ImGuiWindowFlags.NoFocusOnAppearing | ImGuiWindowFlags.NoNav | ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoCollapse
+        | ImGuiWindowFlags.NoTitleBar;
 
     private const float Margin = 10f;
-
-    private static readonly Vector4 ActiveColor = new(0.20f, 0.45f, 0.90f, 1f);
-    private static readonly Vector4 ActiveHoveredColor = new(0.28f, 0.53f, 0.95f, 1f);
-    private static readonly Vector4 InactiveColor = new(0.30f, 0.30f, 0.33f, 1f);
-    private static readonly Vector4 InactiveHoveredColor = new(0.40f, 0.40f, 0.44f, 1f);
 
     /// <param name="mode">Edited in place.</param>
     /// <param name="map">Edited in place.</param>
@@ -40,25 +36,11 @@ public static class QuickActionsPanel
         var bottom = Margin;
         if (ImGui.Begin("Quick actions"u8, PanelFlags))
         {
-            // One row per action group: labels in the first column, so rows line up.
-            if (ImGui.BeginTable("rows"u8, 2, ImGuiTableFlags.SizingFixedFit))
-            {
-                ImGui.TableNextRow();
-                ImGui.TableNextColumn();
-                ImGui.AlignTextToFramePadding();
-                ImGui.TextUnformatted("Camera mode (F6)"u8);
-                ImGui.TableNextColumn();
-                DrawCameraMode(ref mode, ref fitMap);
-
-                ImGui.TableNextRow();
-                ImGui.TableNextColumn();
-                ImGui.AlignTextToFramePadding();
-                ImGui.TextUnformatted("Map"u8);
-                ImGui.TableNextColumn();
-                DrawMap(ref map);
-                ImGui.EndTable();
-            }
-
+            // One row per action group: values line up on the theme's value column.
+            UiWidgets.RowLabel("map"u8);
+            DrawMap(ref map);
+            UiWidgets.RowLabel("camera (F6)"u8);
+            DrawCameraMode(ref mode, ref fitMap);
             bottom = ImGui.GetWindowPos().Y + ImGui.GetWindowSize().Y;
         }
 
@@ -68,52 +50,38 @@ public static class QuickActionsPanel
 
     private static void DrawCameraMode(ref CameraMode mode, ref bool fitMap)
     {
-        if (ModeButton("Fly"u8, mode == CameraMode.Fly))
+        if (UiWidgets.Segment("Fly"u8, mode == CameraMode.Fly, 0, 3))
         {
             mode = CameraMode.Fly;
         }
 
-        ImGui.SameLine();
-        if (ModeButton("Map"u8, mode == CameraMode.Map))
+        if (UiWidgets.Segment("Map"u8, mode == CameraMode.Map, 1, 3))
         {
             mode = CameraMode.Map;
         }
 
-        if (mode == CameraMode.Map)
+        // Always laid out, so the row does not reflow; usable in Map mode only.
+        ImGui.BeginDisabled(mode != CameraMode.Map);
+        ImGui.PushID("fit-map"u8);
+        fitMap = UiWidgets.Segment(LucideIcons.Locate, false, 2, 3) && mode == CameraMode.Map;
+        ImGui.PopID();
+        ImGui.EndDisabled();
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
         {
-            ImGui.SameLine();
-            ImGui.PushID("fit-map"u8);
-            fitMap = ImGui.Button(LucideIcons.Locate);
-            ImGui.PopID();
-            if (ImGui.IsItemHovered())
-            {
-                ImGui.SetTooltip("Fit map"u8);
-            }
+            ImGui.SetTooltip("Fit map"u8);
         }
     }
 
     private static void DrawMap(ref MapKind map)
     {
-        if (ModeButton("World"u8, map == MapKind.World))
+        if (UiWidgets.Segment("World"u8, map == MapKind.World, 0, 2))
         {
             map = MapKind.World;
         }
 
-        ImGui.SameLine();
-        if (ModeButton("Lab"u8, map == MapKind.Lab))
+        if (UiWidgets.Segment("Lab"u8, map == MapKind.Lab, 1, 2))
         {
             map = MapKind.Lab;
         }
-    }
-
-    /// <summary>Toggle-style button: blue while <paramref name="active"/>.</summary>
-    private static bool ModeButton(ReadOnlySpan<byte> label, bool active)
-    {
-        ImGui.PushStyleColor(ImGuiCol.Button, active ? ActiveColor : InactiveColor);
-        ImGui.PushStyleColor(ImGuiCol.ButtonHovered, active ? ActiveHoveredColor : InactiveHoveredColor);
-        ImGui.PushStyleColor(ImGuiCol.ButtonActive, ActiveHoveredColor);
-        var pressed = ImGui.Button(label);
-        ImGui.PopStyleColor(3);
-        return pressed;
     }
 }

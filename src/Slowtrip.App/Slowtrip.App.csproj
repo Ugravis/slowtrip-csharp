@@ -8,6 +8,9 @@
   <ItemGroup>
     <!-- Lucide icon font (lucide-static 1.94.0, ISC license: lucide-LICENSE.txt). -->
     <EmbeddedResource Include="Assets/Fonts/lucide.ttf" LogicalName="Fonts/lucide.ttf" />
+    <!-- JetBrains Mono NL 2.304, OFL license: jetbrains-mono-OFL.txt. -->
+    <EmbeddedResource Include="Assets/Fonts/JetBrainsMonoNL-Regular.ttf" LogicalName="Fonts/JetBrainsMonoNL-Regular.ttf" />
+    <EmbeddedResource Include="Assets/Fonts/JetBrainsMonoNL-SemiBold.ttf" LogicalName="Fonts/JetBrainsMonoNL-SemiBold.ttf" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../Slowtrip.Input/Slowtrip.Input.csproj" />
