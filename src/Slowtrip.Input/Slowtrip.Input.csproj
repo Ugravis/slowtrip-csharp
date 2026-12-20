@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Platform-agnostic input logic: no SDL calls. Platform adapters (App) feed events and apply cursor actions. -->
+  <PropertyGroup>
+    <IsAotCompatible>true</IsAotCompatible>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Slowtrip.Render/Slowtrip.Render.csproj" />
+  </ItemGroup>
+</Project>

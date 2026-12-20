@@ -21,6 +21,7 @@ public sealed unsafe class TerrainRenderer : IDisposable
     private readonly SDL_GPUTransferBuffer* _transfer;
     private readonly uint _chunkVertexBytes;
     private readonly uint _chunkVertexCount;
+    private TerrainFragmentUniforms _fragmentUniforms = TerrainFragmentUniforms.WithPalette();
 
     public TerrainRenderer(GpuContext gpu, TerrainMap map)
     {
@@ -50,6 +51,9 @@ public sealed unsafe class TerrainRenderer : IDisposable
     public int Triangles { get; private set; }
 
     public int PendingUploads { get; private set; }
+
+    /// <summary>Debug visualization (coloring mode, contour lines). Applied on the next draw.</summary>
+    public TerrainView View { get; set; } = TerrainView.Default;
 
     /// <summary>Uploads meshes of chunks whose heights changed since their last upload.</summary>
     public void Upload(SDL_GPUCopyPass* copyPass)
@@ -100,9 +104,13 @@ public sealed unsafe class TerrainRenderer : IDisposable
         DrawCalls = 0;
         Triangles = 0;
         var vp = viewProjection;
-        var light = lighting;
+        _fragmentUniforms.Lighting = lighting;
+        _fragmentUniforms.SetView(View);
         SDL_PushGPUVertexUniformData(cmd, 0, (IntPtr)(&vp), (uint)sizeof(Matrix4x4));
-        SDL_PushGPUFragmentUniformData(cmd, 0, (IntPtr)(&light), (uint)sizeof(TerrainLighting));
+        fixed (TerrainFragmentUniforms* uniforms = &_fragmentUniforms)
+        {
+            SDL_PushGPUFragmentUniformData(cmd, 0, (IntPtr)uniforms, (uint)sizeof(TerrainFragmentUniforms));
+        }
 
         SDL_BindGPUGraphicsPipeline(pass, _pipeline);
 
@@ -219,7 +227,7 @@ public sealed unsafe class TerrainRenderer : IDisposable
     }
 }
 
-/// <summary>Fragment uniforms of terrain.frag.hlsl. Layout must match the HLSL cbuffer.</summary>
+/// <summary>Lighting part of <see cref="TerrainFragmentUniforms"/>.</summary>
 [StructLayout(LayoutKind.Sequential)]
 public struct TerrainLighting
 {

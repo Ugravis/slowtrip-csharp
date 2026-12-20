@@ -8,6 +8,11 @@ struct Lighting
     float4 SunDirection;
     float4 CameraPosition;
     float4 FogColor;
+    float4 View;
+    float4 View2;
+    float4 BiomeColors[4];
+    float4 AltitudeRamp[5];
+    float4 SlopeStops[6];
 };
 
 struct main0_out
@@ -20,14 +25,66 @@ struct main0_in
     float3 input_World [[user(locn0)]];
     float3 input_Normal [[user(locn1), flat]];
     float3 input_Albedo [[user(locn2), flat]];
+    float2 input_Blend [[user(locn3)]];
+    float2 input_Face [[user(locn4), flat]];
 };
 
-fragment main0_out main0(main0_in in [[stage_in]], constant Lighting& _27 [[buffer(0)]])
+fragment main0_out main0(main0_in in [[stage_in]], constant Lighting& _41 [[buffer(0)]])
 {
     main0_out out = {};
-    float3 _127 = fast::normalize(in.input_Normal);
-    float3 _116 = _127;
-    out._entryPointOutput = float4(mix(in.input_Albedo * ((float3(1.0, 0.949999988079071044921875, 0.85000002384185791015625) * fast::clamp(dot(_127, _27.SunDirection.xyz), 0.0, 1.0)) + (mix(float3(0.300000011920928955078125, 0.2800000011920928955078125, 0.25), float3(0.550000011920928955078125, 0.64999997615814208984375, 0.800000011920928955078125), float3((_116.y * 0.5) + 0.5)) * 0.3499999940395355224609375)), _27.FogColor.xyz, float3(1.0 - exp((-length(in.input_World - _27.CameraPosition.xyz)) * _27.CameraPosition.w))), 1.0);
+    float3 _438 = fast::normalize(in.input_Normal);
+    float3 _413 = _438;
+    bool _441 = in.input_Face.y > 0.5;
+    int _444 = int(_41.View.x);
+    float _450 = fast::clamp(dot(_438, _41.SunDirection.xyz), 0.0, 1.0);
+    float3 _747;
+    if ((_444 == 0) || (_441 && (_444 != 1)))
+    {
+        _747 = in.input_Albedo * ((float3(1.0, 0.949999988079071044921875, 0.85000002384185791015625) * _450) + (mix(float3(0.300000011920928955078125, 0.2800000011920928955078125, 0.25), float3(0.550000011920928955078125, 0.64999997615814208984375, 0.800000011920928955078125), float3((_413.y * 0.5) + 0.5)) * 0.3499999940395355224609375));
+    }
+    else
+    {
+        float3 _744;
+        do
+        {
+            if (in.input_World.y < _41.View2.y)
+            {
+                _744 = _41.BiomeColors[3].xyz;
+                break;
+            }
+            float _605 = (1.0 - in.input_Blend.x) - in.input_Blend.y;
+            if ((in.input_Blend.y > in.input_Blend.x) && (in.input_Blend.y > _605))
+            {
+                _744 = _41.BiomeColors[2].xyz;
+                break;
+            }
+            _744 = select(_41.BiomeColors[0].xyz, _41.BiomeColors[1].xyz, bool3(in.input_Blend.x > _605));
+            break;
+        } while(false);
+        float _651 = fast::clamp((in.input_Face.x - _41.View.z) / fast::max(_41.View.w - _41.View.z, 0.001000000047497451305389404296875), 0.0, 1.0) * 4.0;
+        int _654 = min(int(_651), 3);
+        float _679 = acos(fast::clamp(_413.y, 0.0, 1.0)) * 57.295780181884765625;
+        float3 _746;
+        _746 = _41.SlopeStops[0].xyz;
+        float3 _712;
+        for (int _745 = 1; _745 < 6; _746 = _712, _745++)
+        {
+            _712 = mix(_746, _41.SlopeStops[_745].xyz, float3(fast::clamp((_679 - _41.SlopeStops[_745 - 1].w) / fast::max(_41.SlopeStops[_745].w - _41.SlopeStops[_745 - 1].w, 0.001000000047497451305389404296875), 0.0, 1.0)));
+        }
+        _747 = select(select(_746, mix(_41.AltitudeRamp[_654].xyz, _41.AltitudeRamp[_654 + 1].xyz, float3(_651 - float(_654))), bool3(_444 == 2)), select(_744, _41.BiomeColors[3].xyz, bool3(_441)), bool3(_444 == 1)) * (0.60000002384185791015625 + (0.4000000059604644775390625 * _450));
+    }
+    float3 _748;
+    if ((_41.View.y > 0.0) && (!_441))
+    {
+        float _516 = in.input_World.y / _41.View.y;
+        float _534 = in.input_World.y / (_41.View2.x * _41.View.y);
+        _748 = _747 * (1.0 - (0.550000011920928955078125 * fast::max(1.0 - fast::clamp((abs(fract(_516 - 0.5) - 0.5) / fast::max(fwidth(_516), 9.9999997473787516355514526367188e-05)) - 0.25, 0.0, 1.0), 1.0 - fast::clamp((abs(fract(_534 - 0.5) - 0.5) / fast::max(fwidth(_534), 9.9999997473787516355514526367188e-05)) - 1.25, 0.0, 1.0))));
+    }
+    else
+    {
+        _748 = _747;
+    }
+    out._entryPointOutput = float4(mix(_748, _41.FogColor.xyz, float3(1.0 - exp((-length(in.input_World - _41.CameraPosition.xyz)) * _41.CameraPosition.w))), 1.0);
     return out;
 }
 

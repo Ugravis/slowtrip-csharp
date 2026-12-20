@@ -35,12 +35,14 @@ public sealed unsafe class Game : IDisposable
     private readonly FreeCameraController _cameraController;
     private readonly FrameStats _stats = new();
     private readonly PerfOverlay _overlay = new();
+    private readonly DevPanel _devPanel;
     private Camera _camera;
     private SimClock _clock = new(SimStep);
     private bool _running = true;
     private bool _menusWarmed;
 
-    public Game(bool gpuDebug)
+    /// <param name="seed">Terrain seed.</param>
+    public Game(bool gpuDebug, ulong seed)
     {
         if (!SDL_Init(SDL_InitFlags.SDL_INIT_VIDEO))
         {
@@ -58,12 +60,14 @@ public sealed unsafe class Game : IDisposable
         _uiScale = new UiScale();
         _guiRenderer = new ImGuiRenderer(_gpu);
 
-        _terrain = TerrainGenerator.Generate(TerrainSettings.Default);
+        _terrain = TerrainGenerator.Generate(TerrainSettings.Default with { Seed = seed });
         _terrainRenderer = new TerrainRenderer(_gpu, _terrain);
         _debugLines = new DebugLineRenderer(_gpu);
         _chunkDebug = new ChunkDebugView(_terrain, _debugLines);
         _frameRenderer = new FrameRenderer(_gpu, _terrainRenderer, _debugLines, _guiRenderer);
         _cameraController = new FreeCameraController(_window);
+        _devPanel = new DevPanel(_terrain.Settings);
+        SyncViewWithMap();
 
         var center = new Vector3(_terrain.Settings.WorldSizeX * 0.5f, 0f, _terrain.Settings.WorldSizeZ * 0.5f);
         center.Y = _terrain.SampleHeight(center.X, center.Z) + 40f;
@@ -105,6 +109,7 @@ public sealed unsafe class Game : IDisposable
 
             _overlay.Draw(_stats, _gpu, _terrainRenderer, _camera);
             _overlay.DrawChunkInfo(_chunkDebug, _terrain, _camera);
+            DrawDevPanel();
             ImGui.Render();
             var updateMs = Stopwatch.GetElapsedTime(updateStart).TotalMilliseconds;
 
@@ -122,6 +127,9 @@ public sealed unsafe class Game : IDisposable
 
     public void ShowChunkBorders(bool visible) => _chunkDebug.Visible = visible;
 
+    public void SetView(TerrainViewMode mode, bool contours) =>
+        _terrainRenderer.View = _terrainRenderer.View with { Mode = mode, Contours = contours };
+
     public void Dispose()
     {
         _terrainRenderer.Dispose();
@@ -132,6 +140,34 @@ public sealed unsafe class Game : IDisposable
         SDL_DestroyWindow(_window);
         SDL_Quit();
     }
+
+    private void DrawDevPanel()
+    {
+        var speed = _cameraController.Speed;
+        var view = _terrainRenderer.View;
+        _devPanel.Draw(_terrain, _camera.Position, ref view, ref speed);
+        _cameraController.Speed = speed;
+        _terrainRenderer.View = view;
+        ViewLegend.Draw(view);
+
+        if (_devPanel.TryTakeRegenerateRequest(out var settings))
+        {
+            // In place: chunk versions bump and the renderer remeshes over the next frames,
+            // keeping the old meshes on screen meanwhile.
+            var start = Stopwatch.GetTimestamp();
+            TerrainGenerator.Regenerate(_terrain, settings);
+            _devPanel.LastGenerationMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+            SyncViewWithMap();
+        }
+    }
+
+    /// <summary>Fits the views to the map: altitude ramp over its actual height range, its water level.</summary>
+    private void SyncViewWithMap() => _terrainRenderer.View = _terrainRenderer.View with
+    {
+        AltitudeMin = MathF.Floor(_terrain.MinHeight),
+        AltitudeMax = MathF.Ceiling(_terrain.MaxHeight),
+        WaterLevel = _terrain.Settings.Biomes.WaterLevel,
+    };
 
     private void PollEvents()
     {
@@ -156,6 +192,19 @@ public sealed unsafe class Game : IDisposable
                     if (e.key.scancode == SDL_Scancode.SDL_SCANCODE_F1)
                     {
                         _overlay.Visible = !_overlay.Visible;
+                    }
+                    else if (e.key.scancode == SDL_Scancode.SDL_SCANCODE_F2)
+                    {
+                        _devPanel.Visible = !_devPanel.Visible;
+                    }
+                    else if (e.key.scancode == SDL_Scancode.SDL_SCANCODE_F4)
+                    {
+                        var view = _terrainRenderer.View;
+                        _terrainRenderer.View = view with { Mode = (TerrainViewMode)(((int)view.Mode + 1) % TerrainView.ModeCount) };
+                    }
+                    else if (e.key.scancode == SDL_Scancode.SDL_SCANCODE_F5)
+                    {
+                        _terrainRenderer.View = _terrainRenderer.View with { Contours = !_terrainRenderer.View.Contours };
                     }
                     else if (e.key.scancode == SDL_Scancode.SDL_SCANCODE_F3)
                     {

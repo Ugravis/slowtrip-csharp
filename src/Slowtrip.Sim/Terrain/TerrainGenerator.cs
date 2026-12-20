@@ -1,30 +1,43 @@
-using Slowtrip.Sim.Noise;
-
 namespace Slowtrip.Sim.Terrain;
 
-/// <summary>Fills a <see cref="TerrainMap"/> from fractal simplex noise. Deterministic per seed.</summary>
+/// <summary>Fills a <see cref="TerrainMap"/> from a <see cref="TerrainField"/>. Deterministic per seed.</summary>
 public static class TerrainGenerator
 {
     public static TerrainMap Generate(TerrainSettings settings)
     {
         var map = new TerrainMap(settings);
-        var noise = new SimplexNoise2D(settings.Seed);
-
-        foreach (var chunk in map.Chunks)
-        {
-            FillChunk(chunk, settings, noise);
-        }
-
+        Fill(map);
         return map;
     }
 
-    private static void FillChunk(TerrainChunk chunk, TerrainSettings s, SimplexNoise2D noise)
+    /// <summary>
+    /// Regenerates <paramref name="map"/> in place with new parameters over the same chunk layout.
+    /// Every chunk's version bumps, so meshes and colliders rebuild.
+    /// </summary>
+    public static void Regenerate(TerrainMap map, TerrainSettings settings)
+    {
+        map.Reconfigure(settings);
+        Fill(map);
+    }
+
+    private static void Fill(TerrainMap map)
+    {
+        // Chunks are independent and the field is read-only: fill them in parallel. Runs on
+        // (re)generation only, never per frame.
+        var field = new TerrainField(map.Settings);
+        var settings = map.Settings;
+        Parallel.For(0, map.Chunks.Length, i => FillChunk(map.Chunks[i], settings, field));
+        map.UpdateHeightRange();
+    }
+
+    private static void FillChunk(TerrainChunk chunk, in TerrainSettings s, TerrainField field)
     {
         var heights = chunk.WritableHeights;
+        var biomes = chunk.WritableBiomes;
+        var blends = chunk.WritableBlends;
         var side = s.SamplesPerSide;
         var originX = chunk.ChunkX * s.ChunkCells;
         var originZ = chunk.ChunkZ * s.ChunkCells;
-        var baseFrequency = 1.0 / s.BaseWavelength;
 
         for (var z = 0; z < side; z++)
         {
@@ -32,29 +45,11 @@ public static class TerrainGenerator
             {
                 // Sample from global indices so shared borders match exactly.
                 var p = TerrainLattice.VertexXZ(s, originX + x, originZ + z);
-                heights[(z * side) + x] = HeightAt(noise, p.X * baseFrequency, p.Y * baseFrequency, s);
+                var i = (z * side) + x;
+                heights[i] = field.Sample(p.X, p.Y, out biomes[i], out blends[i]);
             }
         }
 
         chunk.MarkChanged();
-    }
-
-    private static float HeightAt(SimplexNoise2D noise, double x, double z, TerrainSettings s)
-    {
-        var sum = 0f;
-        var amplitude = 1f;
-        var norm = 0f;
-        for (var o = 0; o < s.Octaves; o++)
-        {
-            sum += noise.Sample(x, z) * amplitude;
-            norm += amplitude;
-            amplitude *= 0.5f;
-            x *= 2.0;
-            z *= 2.0;
-        }
-
-        // [-1, 1] to [0, 1], then bias towards flat lowlands with steeper hills.
-        var n = Math.Clamp((sum / norm * 0.5f) + 0.5f, 0f, 1f);
-        return n * n * s.HeightScale;
     }
 }

@@ -79,7 +79,7 @@ public sealed class ChunkDebugView
     private void Rebuild()
     {
         var s = _map.Settings;
-        var top = s.HeightScale + PostExtraHeight;
+        var top = s.MaxHeight + PostExtraHeight;
         _lines.Clear();
 
         // Vertical posts at every chunk corner; the camera chunk's four corners stand out.

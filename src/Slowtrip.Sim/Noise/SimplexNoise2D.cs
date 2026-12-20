@@ -73,6 +73,54 @@ public sealed class SimplexNoise2D
         return (float)(70.0 * (n0 + n1 + n2));
     }
 
+    /// <summary>Noise value and its analytic gradient (per unit of input coordinate).</summary>
+    public float Sample(double x, double y, out float dx, out float dy)
+    {
+        var s = (x + y) * F2;
+        var i = (int)Math.Floor(x + s);
+        var j = (int)Math.Floor(y + s);
+        var t = (i + j) * G2;
+        var x0 = x - (i - t);
+        var y0 = y - (j - t);
+        var i1 = x0 > y0 ? 1 : 0;
+        var j1 = 1 - i1;
+        var x1 = x0 - i1 + G2;
+        var y1 = y0 - j1 + G2;
+        var x2 = x0 - 1.0 + (2.0 * G2);
+        var y2 = y0 - 1.0 + (2.0 * G2);
+
+        var ii = i & 255;
+        var jj = j & 255;
+        double gx = 0, gy = 0;
+        var n = CornerWithGradient(_perm[ii + _perm[jj]], x0, y0, ref gx, ref gy)
+            + CornerWithGradient(_perm[ii + i1 + _perm[jj + j1]], x1, y1, ref gx, ref gy)
+            + CornerWithGradient(_perm[ii + 1 + _perm[jj + 1]], x2, y2, ref gx, ref gy);
+
+        dx = (float)(70.0 * gx);
+        dy = (float)(70.0 * gy);
+        return (float)(70.0 * n);
+    }
+
+    private static double CornerWithGradient(int hash, double x, double y, ref double gx, ref double gy)
+    {
+        var t = 0.5 - (x * x) - (y * y);
+        if (t < 0)
+        {
+            return 0;
+        }
+
+        var g = hash & 7;
+        var dot = (GradX[g] * x) + (GradY[g] * y);
+        var t2 = t * t;
+        var t4 = t2 * t2;
+
+        // d/dp (t^4 * dot) = t^4 * grad - 8 t^3 * dot * p.
+        var k = 8.0 * t2 * t * dot;
+        gx += (t4 * GradX[g]) - (k * x);
+        gy += (t4 * GradY[g]) - (k * y);
+        return t4 * dot;
+    }
+
     private static double Corner(int hash, double x, double y)
     {
         var t = 0.5 - (x * x) - (y * y);
