@@ -1,6 +1,7 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/Slowtrip.App/Slowtrip.App.csproj" />
+    <Project Path="src/Slowtrip.Render/Slowtrip.Render.csproj" />
     <Project Path="src/Slowtrip.Sim/Slowtrip.Sim.csproj" />
   </Folder>
   <Folder Name="/tests/">

@@ -1,0 +1,106 @@
+using System.Diagnostics;
+using System.Numerics;
+using Hexa.NET.ImGui;
+using SDL;
+using Slowtrip.Render.Debug;
+using Slowtrip.Render.Gui;
+using Slowtrip.Render.Terrain;
+using static SDL.SDL3;
+
+namespace Slowtrip.Render;
+
+/// <summary>CPU-side timings of one rendered frame, in milliseconds.</summary>
+public readonly record struct RenderTimings(double RecordMs, double SwapchainWaitMs, double SubmitMs);
+
+/// <summary>Builds and submits one frame: uploads, then a single render pass (scene, then UI).</summary>
+public sealed unsafe class FrameRenderer
+{
+    private static readonly Vector3 FogColor = new(0.62f, 0.72f, 0.82f);
+    private static readonly Vector3 SunDirection = Vector3.Normalize(new Vector3(0.4f, 0.8f, 0.3f));
+
+    private readonly GpuContext _gpu;
+    private readonly TerrainRenderer _terrain;
+    private readonly ImGuiRenderer _gui;
+    private readonly DebugLineRenderer _debugLines;
+    private readonly float _maxTerrainHeight;
+
+    public FrameRenderer(GpuContext gpu, TerrainRenderer terrain, DebugLineRenderer debugLines, ImGuiRenderer gui, float maxTerrainHeight)
+    {
+        _gpu = gpu;
+        _terrain = terrain;
+        _debugLines = debugLines;
+        _gui = gui;
+        _maxTerrainHeight = maxTerrainHeight;
+    }
+
+    public RenderTimings Render(in Camera camera, ImDrawDataPtr drawData)
+    {
+        var start = Stopwatch.GetTimestamp();
+        var cmd = SDL_AcquireGPUCommandBuffer(_gpu.Device);
+        if (cmd == null)
+        {
+            return default;
+        }
+
+        var copy = SDL_BeginGPUCopyPass(cmd);
+        _terrain.Upload(copy);
+        _debugLines.Upload(copy);
+        _gui.Upload(copy, drawData);
+        SDL_EndGPUCopyPass(copy);
+
+        // Blocks while the swapchain is saturated: with VSync on, this is where frame pacing waits.
+        var waitStart = Stopwatch.GetTimestamp();
+        SDL_GPUTexture* swapchain;
+        uint width, height;
+        var acquired = SDL_WaitAndAcquireGPUSwapchainTexture(cmd, _gpu.Window, &swapchain, &width, &height);
+        var waitMs = Stopwatch.GetElapsedTime(waitStart).TotalMilliseconds;
+
+        if (acquired && swapchain != null)
+        {
+            RecordPass(cmd, swapchain, width, height, camera, drawData);
+        }
+
+        var submitStart = Stopwatch.GetTimestamp();
+        SDL_SubmitGPUCommandBuffer(cmd);
+        var end = Stopwatch.GetTimestamp();
+
+        var totalMs = Stopwatch.GetElapsedTime(start, end).TotalMilliseconds;
+        var submitMs = Stopwatch.GetElapsedTime(submitStart, end).TotalMilliseconds;
+        return new RenderTimings(totalMs - waitMs - submitMs, waitMs, submitMs);
+    }
+
+    private void RecordPass(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain, uint width, uint height, in Camera camera, ImDrawDataPtr drawData)
+    {
+        var color = new SDL_GPUColorTargetInfo
+        {
+            texture = swapchain,
+            clear_color = new SDL_FColor { r = FogColor.X, g = FogColor.Y, b = FogColor.Z, a = 1f },
+            load_op = SDL_GPULoadOp.SDL_GPU_LOADOP_CLEAR,
+            store_op = SDL_GPUStoreOp.SDL_GPU_STOREOP_STORE,
+        };
+        var depth = new SDL_GPUDepthStencilTargetInfo
+        {
+            texture = _gpu.GetDepthTarget(width, height),
+            clear_depth = 0f, // Reversed-Z: 0 is infinitely far.
+            load_op = SDL_GPULoadOp.SDL_GPU_LOADOP_CLEAR,
+            store_op = SDL_GPUStoreOp.SDL_GPU_STOREOP_DONT_CARE,
+            stencil_load_op = SDL_GPULoadOp.SDL_GPU_LOADOP_DONT_CARE,
+            stencil_store_op = SDL_GPUStoreOp.SDL_GPU_STOREOP_DONT_CARE,
+        };
+
+        var pass = SDL_BeginGPURenderPass(cmd, &color, 1, &depth);
+
+        var lighting = new TerrainLighting
+        {
+            SunDirection = new Vector4(SunDirection, 0f),
+            CameraPositionAndFogDensity = new Vector4(camera.Position, 0.0025f),
+            FogColorAndMaxHeight = new Vector4(FogColor, _maxTerrainHeight),
+        };
+        var viewProjection = camera.ViewProjection(width / (float)height);
+        _terrain.Draw(cmd, pass, viewProjection, lighting);
+        _debugLines.Draw(cmd, pass, viewProjection);
+        _gui.Draw(cmd, pass, drawData);
+
+        SDL_EndGPURenderPass(pass);
+    }
+}

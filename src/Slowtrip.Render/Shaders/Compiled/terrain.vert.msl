@@ -1,0 +1,32 @@
+#include <metal_stdlib>
+#include <simd/simd.h>
+
+using namespace metal;
+
+struct Frame
+{
+    float4x4 ViewProj;
+};
+
+struct main0_out
+{
+    float3 _entryPointOutput_World [[user(locn0)]];
+    float3 _entryPointOutput_Normal [[user(locn1)]];
+    float4 gl_Position [[position]];
+};
+
+struct main0_in
+{
+    float3 input_Position [[attribute(0)]];
+    float3 input_Normal [[attribute(1)]];
+};
+
+vertex main0_out main0(main0_in in [[stage_in]], constant Frame& _31 [[buffer(0)]])
+{
+    main0_out out = {};
+    out.gl_Position = _31.ViewProj * float4(in.input_Position, 1.0);
+    out._entryPointOutput_World = in.input_Position;
+    out._entryPointOutput_Normal = in.input_Normal;
+    return out;
+}
+
