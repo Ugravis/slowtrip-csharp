@@ -1,6 +1,7 @@
 using System.Numerics;
 using Hexa.NET.ImGui;
 using Slowtrip.App.Input;
+using Slowtrip.Sim.Terrain;
 
 namespace Slowtrip.App.Gui;
 
@@ -21,10 +22,11 @@ public static class QuickActionsPanel
     private static readonly Vector4 InactiveHoveredColor = new(0.40f, 0.40f, 0.44f, 1f);
 
     /// <param name="mode">Edited in place.</param>
+    /// <param name="map">Edited in place.</param>
     /// <param name="fitMap">True when "Fit map" was pressed (Map mode only).</param>
     /// <param name="width">Panel width, to match the panel below; 0 to fit the contents.</param>
     /// <returns>Y of the panel's bottom edge, in display coordinates: where the next panel may start.</returns>
-    public static float Draw(ref CameraMode mode, out bool fitMap, float width)
+    public static float Draw(ref CameraMode mode, ref MapKind map, out bool fitMap, float width)
     {
         fitMap = false;
         var display = ImGui.GetIO().DisplaySize;
@@ -47,6 +49,13 @@ public static class QuickActionsPanel
                 ImGui.TextUnformatted("Camera mode (F6)"u8);
                 ImGui.TableNextColumn();
                 DrawCameraMode(ref mode, ref fitMap);
+
+                ImGui.TableNextRow();
+                ImGui.TableNextColumn();
+                ImGui.AlignTextToFramePadding();
+                ImGui.TextUnformatted("Map"u8);
+                ImGui.TableNextColumn();
+                DrawMap(ref map);
                 ImGui.EndTable();
             }
 
@@ -73,7 +82,27 @@ public static class QuickActionsPanel
         if (mode == CameraMode.Map)
         {
             ImGui.SameLine();
-            fitMap = ImGui.Button("Fit map"u8);
+            ImGui.PushID("fit-map"u8);
+            fitMap = ImGui.Button(LucideIcons.Locate);
+            ImGui.PopID();
+            if (ImGui.IsItemHovered())
+            {
+                ImGui.SetTooltip("Fit map"u8);
+            }
+        }
+    }
+
+    private static void DrawMap(ref MapKind map)
+    {
+        if (ModeButton("World"u8, map == MapKind.World))
+        {
+            map = MapKind.World;
+        }
+
+        ImGui.SameLine();
+        if (ModeButton("Lab"u8, map == MapKind.Lab))
+        {
+            map = MapKind.Lab;
         }
     }
 

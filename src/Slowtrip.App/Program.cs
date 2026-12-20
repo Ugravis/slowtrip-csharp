@@ -2,7 +2,8 @@ using Slowtrip.App;
 
 using Slowtrip.Sim.Terrain;
 
-// Usage: slowtrip [--benchmark <seconds>] [--seed <n>] [--chunks]
+// Usage: slowtrip [--map world|lab] [--benchmark <seconds>] [--seed <n>] [--chunks]
+//   --map:       map to start on: world (procedural relief, default) or lab (flat grey grid).
 //   --benchmark: runs uncapped (no VSync) for N seconds, then prints frame statistics.
 //                Uses the default seed unless --seed is given, so runs stay comparable.
 //   --seed:      terrain seed. Without it (and outside benchmarks), a random seed per launch.
@@ -11,6 +12,7 @@ using Slowtrip.Sim.Terrain;
 //   --contours:  starts with contour lines (same as F5).
 var benchmarkSeconds = 0.0;
 ulong? seedArg = null;
+var map = MapKind.World;
 var view = Slowtrip.Render.Terrain.TerrainViewMode.Normal;
 for (var i = 0; i < args.Length - 1; i++)
 {
@@ -22,13 +24,17 @@ for (var i = 0; i < args.Length - 1; i++)
     {
         view = Enum.Parse<Slowtrip.Render.Terrain.TerrainViewMode>(args[i + 1], ignoreCase: true);
     }
+    else if (args[i] == "--map")
+    {
+        map = Enum.Parse<MapKind>(args[i + 1], ignoreCase: true);
+    }
     else if (args[i] == "--seed")
     {
         seedArg = ulong.Parse(args[i + 1], System.Globalization.CultureInfo.InvariantCulture);
     }
 }
 
-var seed = seedArg ?? (benchmarkSeconds > 0 ? TerrainSettings.Default.Seed : (ulong)Random.Shared.NextInt64());
+var seed = seedArg ?? (benchmarkSeconds > 0 ? TerrainSettings.World.Seed : (ulong)Random.Shared.NextInt64());
 
 var showChunks = args.Contains("--chunks");
 
@@ -38,7 +44,7 @@ const bool gpuDebug = true;
 const bool gpuDebug = false;
 #endif
 
-using var game = new Game(gpuDebug, seed);
+using var game = new Game(gpuDebug, map, seed);
 if (benchmarkSeconds > 0)
 {
     game.SetVSync(false);

@@ -6,7 +6,7 @@ namespace Slowtrip.Sim.Tests;
 
 public class TerrainTests
 {
-    private static readonly TerrainSettings Small = TerrainSettings.Default with { ChunkCells = 16, ChunksX = 3, ChunksZ = 2 };
+    private static readonly TerrainSettings Small = TerrainSettings.World with { ChunkCells = 16, ChunksX = 3, ChunksZ = 2 };
 
     [Fact]
     public void Noise_SameSeed_IsDeterministic()

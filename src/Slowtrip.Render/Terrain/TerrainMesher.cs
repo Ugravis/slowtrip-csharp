@@ -64,6 +64,9 @@ public static class TerrainMesher
     private static readonly Vector3 LakeBed = new(0.36f, 0.34f, 0.26f);
     private static readonly Vector3 Water = new(0.20f, 0.38f, 0.50f);
 
+    /// <summary>Uniform albedo of the <see cref="MapKind.Lab"/> floor; its grid is drawn by the shader.</summary>
+    private static readonly Vector3 LabGround = new(0.50f, 0.52f, 0.55f);
+
     public static int VertexCount(TerrainSettings s) => (s.ChunkCells * s.ChunkCells * 6) + WaterVertices;
 
     public static void BuildVertices(TerrainMap map, TerrainChunk chunk, Span<TerrainVertex> destination)
@@ -121,8 +124,8 @@ public static class TerrainMesher
         var c = new Vector3(x0 + size, level, z0);
         var d = new Vector3(x0 + size, level, z0 + size);
 
-        var normal = PackSnorm(Vector3.UnitY) | ((uint)WaterSurfaceW << 24);
-        var color = PackUnorm(Jitter(Water, LatticeHash.Hash(s.Seed, chunk.ChunkX, chunk.ChunkZ, ColorSalt + 2), WaterColorJitter));
+        var normal = VertexPacking.PackSnorm(Vector3.UnitY) | ((uint)WaterSurfaceW << 24);
+        var color = VertexPacking.PackUnorm(Jitter(Water, LatticeHash.Hash(s.Seed, chunk.ChunkX, chunk.ChunkZ, ColorSalt + 2), WaterColorJitter));
         dst[0] = new TerrainVertex { Position = a, Normal = normal, Color = color };
         dst[1] = new TerrainVertex { Position = b, Normal = normal, Color = color };
         dst[2] = new TerrainVertex { Position = c, Normal = normal, Color = color };
@@ -135,10 +138,12 @@ public static class TerrainMesher
         Span<TerrainVertex> dst, ref int i, Vector3 p0, Vector3 p1, Vector3 p2, LandBlend b0, LandBlend b1, LandBlend b2, in TerrainSettings s, ulong hash)
     {
         var normal = Vector3.Normalize(Vector3.Cross(p1 - p0, p2 - p0));
-        var albedo = Jitter(FaceAlbedo(normal.Y, (p0.Y + p1.Y + p2.Y) / 3f, s.Biomes, Dither(hash)), hash, ColorJitter);
+        var albedo = s.Kind == MapKind.Lab
+            ? LabGround
+            : Jitter(FaceAlbedo(normal.Y, (p0.Y + p1.Y + p2.Y) / 3f, s.Biomes, Dither(hash)), hash, ColorJitter);
 
-        var packedNormal = PackSnorm(normal);
-        var packedColor = PackUnorm(albedo) & 0x00FFFFFFu;
+        var packedNormal = VertexPacking.PackSnorm(normal);
+        var packedColor = VertexPacking.PackUnorm(albedo) & 0x00FFFFFFu;
         dst[i++] = Vertex(p0, packedNormal, packedColor, b0);
         dst[i++] = Vertex(p1, packedNormal, packedColor, b1);
         dst[i++] = Vertex(p2, packedNormal, packedColor, b2);
@@ -189,16 +194,4 @@ public static class TerrainMesher
         var t = Math.Clamp((x - edge0) / (edge1 - edge0), 0f, 1f);
         return t * t * (3f - (2f * t));
     }
-
-    /// <summary>xyz to signed bytes; the w byte is left 0.</summary>
-    private static uint PackSnorm(Vector3 n) =>
-        (uint)(byte)(sbyte)MathF.Round(n.X * 127f)
-        | ((uint)(byte)(sbyte)MathF.Round(n.Y * 127f) << 8)
-        | ((uint)(byte)(sbyte)MathF.Round(n.Z * 127f) << 16);
-
-    private static uint PackUnorm(Vector3 c) =>
-        (uint)MathF.Round(Math.Clamp(c.X, 0f, 1f) * 255f)
-        | ((uint)MathF.Round(Math.Clamp(c.Y, 0f, 1f) * 255f) << 8)
-        | ((uint)MathF.Round(Math.Clamp(c.Z, 0f, 1f) * 255f) << 16)
-        | (255u << 24);
 }

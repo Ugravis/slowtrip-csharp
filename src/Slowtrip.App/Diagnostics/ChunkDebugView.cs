@@ -15,7 +15,7 @@ public sealed class ChunkDebugView
     private static readonly uint PostColor = DebugLineRenderer.Rgba(230, 60, 50);
     private static readonly uint CurrentColor = DebugLineRenderer.Rgba(255, 220, 40);
 
-    private readonly TerrainMap _map;
+    private TerrainMap _map;
     private readonly DebugLineRenderer _lines;
     private int _builtChunkX = int.MinValue;
     private int _builtChunkZ = int.MinValue;
@@ -26,6 +26,13 @@ public sealed class ChunkDebugView
     {
         _map = map;
         _lines = lines;
+    }
+
+    /// <summary>Shows another map's chunks, e.g. after a map switch.</summary>
+    public void Bind(TerrainMap map)
+    {
+        _map = map;
+        _builtVersions = -1; // Forces a rebuild (or clear) on next update.
     }
 
     public bool Visible

@@ -3,6 +3,9 @@ using Slowtrip.Render;
 
 namespace Slowtrip.Input;
 
+/// <summary>Saved orbit of a <see cref="MapCameraLogic"/>.</summary>
+public readonly record struct MapCameraPose(Vector3 Target, float Distance, float Yaw, float Pitch, float MaxDistance);
+
 /// <summary>
 /// Platform-free orbit camera for viewing the whole map, in the manner of three.js OrbitControls:
 /// left-drag orbits around a target, shift + left-drag or right-drag pans, the wheel dollies towards the target.
@@ -51,6 +54,17 @@ public sealed class MapCameraLogic
     public bool Rotating { get; private set; }
 
     public bool Panning { get; private set; }
+
+    /// <summary>Orbit state, to save and restore a view. Setting it cancels any drag.</summary>
+    public MapCameraPose Pose
+    {
+        get => new(Target, Distance, Yaw, Pitch, MaxDistance);
+        set
+        {
+            (Target, Distance, Yaw, Pitch, MaxDistance) = (value.Target, value.Distance, value.Yaw, value.Pitch, value.MaxDistance);
+            Cancel();
+        }
+    }
 
     /// <summary>True while a drag drives the camera: the UI must ignore the mouse.</summary>
     public bool OwnsMouse => Rotating || Panning;

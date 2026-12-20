@@ -4,6 +4,7 @@ using Hexa.NET.ImGui;
 using SDL;
 using Slowtrip.Render.Debug;
 using Slowtrip.Render.Gui;
+using Slowtrip.Render.Props;
 using Slowtrip.Render.Terrain;
 using static SDL.SDL3;
 
@@ -18,19 +19,29 @@ public sealed unsafe class FrameRenderer
     private static readonly Vector3 FogColor = new(0.62f, 0.72f, 0.82f);
     public const float DefaultFogDensity = 0.0025f;
 
-    private static readonly Vector3 SunDirection = Vector3.Normalize(new Vector3(0.4f, 0.8f, 0.3f));
+    /// <summary>Towards the sun: behind a viewer facing +Z (the spawn's front), so the spawn is front-lit.</summary>
+    private static readonly Vector3 SunDirection = Vector3.Normalize(new Vector3(-0.4f, 0.8f, -0.3f));
 
     private readonly GpuContext _gpu;
-    private readonly TerrainRenderer _terrain;
+    private TerrainRenderer _terrain;
     private readonly ImGuiRenderer _gui;
     private readonly DebugLineRenderer _debugLines;
+    private PropRenderer _props;
 
-    public FrameRenderer(GpuContext gpu, TerrainRenderer terrain, DebugLineRenderer debugLines, ImGuiRenderer gui)
+    public FrameRenderer(GpuContext gpu, TerrainRenderer terrain, PropRenderer props, DebugLineRenderer debugLines, ImGuiRenderer gui)
     {
         _gpu = gpu;
         _terrain = terrain;
+        _props = props;
         _debugLines = debugLines;
         _gui = gui;
+    }
+
+    /// <summary>Draws another scene from the next frame on, e.g. after a map switch.</summary>
+    public void Bind(TerrainRenderer terrain, PropRenderer props)
+    {
+        _terrain = terrain;
+        _props = props;
     }
 
     /// <summary>Exponential fog density per meter. 0 disables fog.</summary>
@@ -47,6 +58,7 @@ public sealed unsafe class FrameRenderer
 
         var copy = SDL_BeginGPUCopyPass(cmd);
         _terrain.Upload(copy);
+        _props.Upload(copy);
         _debugLines.Upload(copy);
         _gui.Upload(copy, drawData);
         SDL_EndGPUCopyPass(copy);
@@ -101,6 +113,7 @@ public sealed unsafe class FrameRenderer
         };
         var viewProjection = camera.ViewProjection(width / (float)height);
         _terrain.Draw(cmd, pass, viewProjection, lighting);
+        _props.Draw(cmd, pass, viewProjection, lighting);
         _debugLines.Draw(cmd, pass, viewProjection);
         _gui.Draw(cmd, pass, drawData);
 

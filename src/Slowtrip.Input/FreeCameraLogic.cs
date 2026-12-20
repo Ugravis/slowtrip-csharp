@@ -41,7 +41,11 @@ public sealed class FreeCameraLogic
     public const float PitchLimit = 1.55f;
     public const float MinSpeed = 1f;
     public const float MaxSpeed = 500f;
-    public const float BoostFactor = 4f;
+    /// <summary>Shift multiplier: 80 m/s at the default speed, as before the default was lowered.</summary>
+    public const float BoostFactor = 80f / DefaultSpeed;
+
+    /// <summary>Base flying speed, in m/s, before the wheel changes it.</summary>
+    public const float DefaultSpeed = 12f;
     public const float WheelSpeedFactor = 1.2f;
 
     /// <summary>Mouse travel, in pixels, beyond which a free-mode press is a drag, not a click.</summary>
@@ -54,7 +58,7 @@ public sealed class FreeCameraLogic
     /// <summary>Starts captured. The adapter must apply <see cref="CursorActions.Capture"/> once at startup.</summary>
     public FreeCameraLogic() => Captured = true;
 
-    public float Speed { get; set; } = 20f;
+    public float Speed { get; set; } = DefaultSpeed;
 
     /// <summary>True while the cursor is locked and drives the view.</summary>
     public bool Captured { get; private set; }

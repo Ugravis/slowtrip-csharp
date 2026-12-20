@@ -19,6 +19,17 @@ public class MapCameraLogicTests
     }
 
     [Fact]
+    public void Pose_RoundTrips_AndCancelsDrags()
+    {
+        var (logic, _) = Framed();
+        var saved = new MapCameraPose(new Vector3(1f, 2f, 3f), 42f, 0.5f, -0.7f, 900f);
+        logic.OnLeftPress(uiWantsMouse: false);
+        logic.Pose = saved;
+        Assert.Equal(saved, logic.Pose);
+        Assert.False(logic.OwnsMouse);
+    }
+
+    [Fact]
     public void Frame_LooksDownOnMapCenter_WholeMapInView()
     {
         var (logic, camera) = Framed();

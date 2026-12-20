@@ -21,6 +21,14 @@ public sealed unsafe class DevPanel
 
     public DevPanel(in TerrainSettings current) => _edit = current;
 
+    /// <summary>Discards pending edits, e.g. after a map switch.</summary>
+    public void Reset(in TerrainSettings current)
+    {
+        _edit = current;
+        _regenerate = false;
+        _committed = false;
+    }
+
     public bool Visible { get; set; } = true;
 
     /// <summary>Width of the panel last frame, 0 before the first draw: other panels align on it.</summary>
@@ -162,7 +170,7 @@ public sealed unsafe class DevPanel
         ImGui.SameLine();
         if (ImGui.Button("Defaults"u8))
         {
-            _edit = TerrainSettings.Default with { Seed = _edit.Seed };
+            _edit = TerrainSettings.For(_edit.Kind) with { Seed = _edit.Seed };
             _regenerate = true;
         }
 

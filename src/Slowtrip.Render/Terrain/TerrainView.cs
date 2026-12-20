@@ -44,6 +44,21 @@ public record struct TerrainView
     /// <summary>Water level of the map: lakes in the biome view end exactly at the shoreline.</summary>
     public float WaterLevel { get; set; }
 
+    /// <summary>Floor grid cell size, in meters; 0 hides the grid. Every 10th line is a thicker major one.</summary>
+    public float GridSpacing { get; set; }
+
+    /// <summary>Grid origin, world XZ: its axis lines are drawn red (along X) and blue (along Z).</summary>
+    public Vector2 GridOrigin { get; set; }
+
+    /// <summary>Spawn rectangle, outlined in white on the ground. Zero size hides it.</summary>
+    public SpawnZone Spawn { get; set; }
+
+    /// <summary>Spawn outline width, in meters.</summary>
+    public const float SpawnLineWidth = 0.1f;
+
+    /// <summary>Spawn outline opacity.</summary>
+    public const float SpawnLineOpacity = 0.7f;
+
     public static TerrainView Default => new() { Mode = TerrainViewMode.Normal, ContourInterval = 5f, MajorContourEvery = 5, AltitudeMax = 150f };
 
     public static ReadOnlySpan<byte> Name(TerrainViewMode mode) => mode switch
@@ -107,6 +122,9 @@ public struct TerrainFragmentUniforms
     public Vec4x4 BiomeColors;
     public Vec4x5 AltitudeRamp;
     public Vec4x6 SlopeStops;
+    public Vector4 Markings;
+    public Vector4 SpawnRect;
+    public Vector4 GridOrigin;
 
     /// <summary>Palette part: constant, filled once.</summary>
     public static TerrainFragmentUniforms WithPalette()
@@ -134,6 +152,10 @@ public struct TerrainFragmentUniforms
     {
         View = new Vector4((float)view.Mode, view.Contours ? MathF.Max(view.ContourInterval, 0.1f) : 0f, view.AltitudeMin, view.AltitudeMax);
         View2 = new Vector4(Math.Max(view.MajorContourEvery, 1), view.WaterLevel, 0f, 0f);
+        Markings = new Vector4(view.GridSpacing, TerrainView.SpawnLineWidth, TerrainView.SpawnLineOpacity, 0f);
+        GridOrigin = new Vector4(view.GridOrigin, 0f, 0f);
+        var spawn = view.Spawn;
+        SpawnRect = new Vector4(spawn.Center.X, spawn.Center.Y, spawn.Size.X * 0.5f, spawn.Size.Y * 0.5f);
     }
 }
 
