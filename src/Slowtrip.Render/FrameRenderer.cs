@@ -22,15 +22,13 @@ public sealed unsafe class FrameRenderer
     private readonly TerrainRenderer _terrain;
     private readonly ImGuiRenderer _gui;
     private readonly DebugLineRenderer _debugLines;
-    private readonly float _maxTerrainHeight;
 
-    public FrameRenderer(GpuContext gpu, TerrainRenderer terrain, DebugLineRenderer debugLines, ImGuiRenderer gui, float maxTerrainHeight)
+    public FrameRenderer(GpuContext gpu, TerrainRenderer terrain, DebugLineRenderer debugLines, ImGuiRenderer gui)
     {
         _gpu = gpu;
         _terrain = terrain;
         _debugLines = debugLines;
         _gui = gui;
-        _maxTerrainHeight = maxTerrainHeight;
     }
 
     public RenderTimings Render(in Camera camera, ImDrawDataPtr drawData)
@@ -94,7 +92,7 @@ public sealed unsafe class FrameRenderer
         {
             SunDirection = new Vector4(SunDirection, 0f),
             CameraPositionAndFogDensity = new Vector4(camera.Position, 0.0025f),
-            FogColorAndMaxHeight = new Vector4(FogColor, _maxTerrainHeight),
+            FogColor = new Vector4(FogColor, 1f),
         };
         var viewProjection = camera.ViewProjection(width / (float)height);
         _terrain.Draw(cmd, pass, viewProjection, lighting);

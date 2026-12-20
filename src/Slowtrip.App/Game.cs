@@ -58,7 +58,7 @@ public sealed unsafe class Game : IDisposable
         _terrainRenderer = new TerrainRenderer(_gpu, _terrain);
         _debugLines = new DebugLineRenderer(_gpu);
         _chunkDebug = new ChunkDebugView(_terrain, _debugLines);
-        _frameRenderer = new FrameRenderer(_gpu, _terrainRenderer, _debugLines, _guiRenderer, _terrain.Settings.HeightScale);
+        _frameRenderer = new FrameRenderer(_gpu, _terrainRenderer, _debugLines, _guiRenderer);
         _cameraController = new FreeCameraController(_window);
 
         var center = new Vector3(_terrain.Settings.WorldSizeX * 0.5f, 0f, _terrain.Settings.WorldSizeZ * 0.5f);

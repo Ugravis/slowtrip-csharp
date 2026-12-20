@@ -6,7 +6,7 @@ using static SDL.SDL3;
 
 namespace Slowtrip.Render.Terrain;
 
-/// <summary>Draws a <see cref="TerrainMap"/>: one vertex buffer per chunk, one shared index buffer.</summary>
+/// <summary>Draws a <see cref="TerrainMap"/>: one flat-shaded, non-indexed vertex buffer per chunk.</summary>
 public sealed unsafe class TerrainRenderer : IDisposable
 {
     /// <summary>Caps mesh uploads per frame so bulk edits spread over several frames.</summary>
@@ -15,32 +15,21 @@ public sealed unsafe class TerrainRenderer : IDisposable
     private readonly GpuContext _gpu;
     private readonly TerrainMap _map;
     private readonly SDL_GPUGraphicsPipeline* _pipeline;
-    private readonly SDL_GPUBuffer* _indexBuffer;
     private readonly SDL_GPUBuffer*[] _vertexBuffers;
     private readonly int[] _uploadedVersions;
     private readonly int[] _batch = new int[MaxUploadsPerFrame];
     private readonly SDL_GPUTransferBuffer* _transfer;
     private readonly uint _chunkVertexBytes;
-    private readonly uint _indexBytes;
-    private readonly uint _indexCount;
-    private bool _indicesUploaded;
+    private readonly uint _chunkVertexCount;
 
     public TerrainRenderer(GpuContext gpu, TerrainMap map)
     {
         _gpu = gpu;
         _map = map;
-        var s = map.Settings;
-        if (TerrainMesher.VertexCount(s) > ushort.MaxValue)
-        {
-            throw new ArgumentException("Chunk too large for 16-bit indices.", nameof(map));
-        }
-
-        _indexCount = (uint)TerrainMesher.IndexCount(s);
-        _indexBytes = _indexCount * sizeof(ushort);
-        _chunkVertexBytes = (uint)TerrainMesher.VertexCount(s) * TerrainVertex.Size;
+        _chunkVertexCount = (uint)TerrainMesher.VertexCount(map.Settings);
+        _chunkVertexBytes = _chunkVertexCount * TerrainVertex.Size;
 
         _pipeline = CreatePipeline(gpu);
-        _indexBuffer = CreateBuffer(SDL_GPUBufferUsageFlags.SDL_GPU_BUFFERUSAGE_INDEX, _indexBytes);
         _vertexBuffers = new SDL_GPUBuffer*[map.Chunks.Length];
         _uploadedVersions = new int[map.Chunks.Length];
         for (var i = 0; i < _vertexBuffers.Length; i++)
@@ -51,7 +40,7 @@ public sealed unsafe class TerrainRenderer : IDisposable
         var transferInfo = new SDL_GPUTransferBufferCreateInfo
         {
             usage = SDL_GPUTransferBufferUsage.SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD,
-            size = Math.Max(_indexBytes, _chunkVertexBytes * MaxUploadsPerFrame),
+            size = _chunkVertexBytes * MaxUploadsPerFrame,
         };
         _transfer = SDL_CreateGPUTransferBuffer(gpu.Device, &transferInfo);
     }
@@ -65,16 +54,6 @@ public sealed unsafe class TerrainRenderer : IDisposable
     /// <summary>Uploads meshes of chunks whose heights changed since their last upload.</summary>
     public void Upload(SDL_GPUCopyPass* copyPass)
     {
-        if (!_indicesUploaded)
-        {
-            var indices = (ushort*)SDL_MapGPUTransferBuffer(_gpu.Device, _transfer, false);
-            TerrainMesher.BuildIndices(_map.Settings, new Span<ushort>(indices, (int)_indexCount));
-            SDL_UnmapGPUTransferBuffer(_gpu.Device, _transfer);
-            Copy(copyPass, 0, _indexBuffer, _indexBytes);
-            _indicesUploaded = true;
-            return; // The transfer buffer is busy for this frame's copy; meshes start next frame.
-        }
-
         var chunks = _map.Chunks;
         var count = 0;
         var pending = 0;
@@ -97,7 +76,7 @@ public sealed unsafe class TerrainRenderer : IDisposable
                 mapped = (byte*)SDL_MapGPUTransferBuffer(_gpu.Device, _transfer, true);
             }
 
-            var vertices = new Span<TerrainVertex>(mapped + (count * _chunkVertexBytes), TerrainMesher.VertexCount(_map.Settings));
+            var vertices = new Span<TerrainVertex>(mapped + (count * _chunkVertexBytes), (int)_chunkVertexCount);
             TerrainMesher.BuildVertices(_map, chunks[i], vertices);
             _uploadedVersions[i] = chunks[i].Version;
             _batch[count++] = i;
@@ -120,19 +99,12 @@ public sealed unsafe class TerrainRenderer : IDisposable
     {
         DrawCalls = 0;
         Triangles = 0;
-        if (!_indicesUploaded)
-        {
-            return;
-        }
-
         var vp = viewProjection;
         var light = lighting;
         SDL_PushGPUVertexUniformData(cmd, 0, (IntPtr)(&vp), (uint)sizeof(Matrix4x4));
         SDL_PushGPUFragmentUniformData(cmd, 0, (IntPtr)(&light), (uint)sizeof(TerrainLighting));
 
         SDL_BindGPUGraphicsPipeline(pass, _pipeline);
-        var indexBinding = new SDL_GPUBufferBinding { buffer = _indexBuffer };
-        SDL_BindGPUIndexBuffer(pass, &indexBinding, SDL_GPUIndexElementSize.SDL_GPU_INDEXELEMENTSIZE_16BIT);
 
         for (var i = 0; i < _vertexBuffers.Length; i++)
         {
@@ -143,9 +115,9 @@ public sealed unsafe class TerrainRenderer : IDisposable
 
             var vertexBinding = new SDL_GPUBufferBinding { buffer = _vertexBuffers[i] };
             SDL_BindGPUVertexBuffers(pass, 0, &vertexBinding, 1);
-            SDL_DrawGPUIndexedPrimitives(pass, _indexCount, 1, 0, 0, 0);
+            SDL_DrawGPUPrimitives(pass, _chunkVertexCount, 1, 0, 0);
             DrawCalls++;
-            Triangles += (int)(_indexCount / 3);
+            Triangles += (int)(_chunkVertexCount / 3);
         }
     }
 
@@ -156,7 +128,6 @@ public sealed unsafe class TerrainRenderer : IDisposable
             SDL_ReleaseGPUBuffer(_gpu.Device, buffer);
         }
 
-        SDL_ReleaseGPUBuffer(_gpu.Device, _indexBuffer);
         SDL_ReleaseGPUTransferBuffer(_gpu.Device, _transfer);
         SDL_ReleaseGPUGraphicsPipeline(_gpu.Device, _pipeline);
     }
@@ -185,7 +156,7 @@ public sealed unsafe class TerrainRenderer : IDisposable
             pitch = TerrainVertex.Size,
             input_rate = SDL_GPUVertexInputRate.SDL_GPU_VERTEXINPUTRATE_VERTEX,
         };
-        var attributes = stackalloc SDL_GPUVertexAttribute[2];
+        var attributes = stackalloc SDL_GPUVertexAttribute[3];
         attributes[0] = new SDL_GPUVertexAttribute
         {
             location = 0,
@@ -195,8 +166,14 @@ public sealed unsafe class TerrainRenderer : IDisposable
         attributes[1] = new SDL_GPUVertexAttribute
         {
             location = 1,
-            format = SDL_GPUVertexElementFormat.SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3,
+            format = SDL_GPUVertexElementFormat.SDL_GPU_VERTEXELEMENTFORMAT_BYTE4_NORM,
             offset = (uint)Marshal.OffsetOf<TerrainVertex>(nameof(TerrainVertex.Normal)),
+        };
+        attributes[2] = new SDL_GPUVertexAttribute
+        {
+            location = 2,
+            format = SDL_GPUVertexElementFormat.SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4_NORM,
+            offset = (uint)Marshal.OffsetOf<TerrainVertex>(nameof(TerrainVertex.Color)),
         };
         var colorTarget = new SDL_GPUColorTargetDescription { format = gpu.SwapchainFormat };
 
@@ -210,7 +187,7 @@ public sealed unsafe class TerrainRenderer : IDisposable
                 vertex_buffer_descriptions = &bufferDesc,
                 num_vertex_buffers = 1,
                 vertex_attributes = attributes,
-                num_vertex_attributes = 2,
+                num_vertex_attributes = 3,
             },
             rasterizer_state = new SDL_GPURasterizerState
             {
@@ -248,5 +225,5 @@ public struct TerrainLighting
 {
     public Vector4 SunDirection;
     public Vector4 CameraPositionAndFogDensity;
-    public Vector4 FogColorAndMaxHeight;
+    public Vector4 FogColor;
 }
