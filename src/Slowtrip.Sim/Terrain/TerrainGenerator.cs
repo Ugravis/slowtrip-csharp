@@ -24,10 +24,30 @@ public static class TerrainGenerator
     {
         // Chunks are independent and the field is read-only: fill them in parallel. Runs on
         // (re)generation only, never per frame.
-        var field = new TerrainField(map.Settings);
         var settings = map.Settings;
-        Parallel.For(0, map.Chunks.Length, i => FillChunk(map.Chunks[i], settings, field));
+        if (settings.Kind == MapKind.Lab)
+        {
+            foreach (var chunk in map.Chunks)
+            {
+                FillFlat(chunk, TerrainSettings.LabGroundHeight);
+            }
+        }
+        else
+        {
+            var field = new TerrainField(settings);
+            Parallel.For(0, map.Chunks.Length, i => FillChunk(map.Chunks[i], settings, field));
+        }
+
         map.UpdateHeightRange();
+    }
+
+    /// <summary>Flat plains at <paramref name="height"/>: the whole map is one spawn-level floor.</summary>
+    private static void FillFlat(TerrainChunk chunk, float height)
+    {
+        chunk.WritableHeights.Fill(height);
+        chunk.WritableBiomes.Clear(); // Biome.Plains.
+        chunk.WritableBlends.Clear();
+        chunk.MarkChanged();
     }
 
     private static void FillChunk(TerrainChunk chunk, in TerrainSettings s, TerrainField field)

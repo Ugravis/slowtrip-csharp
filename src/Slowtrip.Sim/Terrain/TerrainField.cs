@@ -97,6 +97,8 @@ public sealed class TerrainField
     private readonly SimplexNoise2D _detail;
     private readonly SimplexNoise2D _ranges;
     private readonly SimplexNoise2D _spawn;
+    private readonly SpawnZone _spawnZone;
+    private readonly float _spawnHeight;
 
     public TerrainField(TerrainSettings settings)
     {
@@ -107,7 +109,12 @@ public sealed class TerrainField
         _warp = new SimplexNoise2D(LatticeHash.Hash(settings.Seed, 4, 0));
         _ranges = new SimplexNoise2D(LatticeHash.Hash(settings.Seed, 5, 0));
         _spawn = new SimplexNoise2D(LatticeHash.Hash(settings.Seed, 6, 0));
+        _spawnZone = settings.Spawn;
+        _spawnHeight = SampleRelief(_spawnZone.Center.X, _spawnZone.Center.Y, out _, out _);
     }
+
+    /// <summary>Height of the flat spawn rectangle: the relief at its centre.</summary>
+    public float SpawnHeight => _spawnHeight;
 
     public BiomeWeights Weights(float worldX, float worldZ)
     {
@@ -121,6 +128,26 @@ public sealed class TerrainField
     /// weights, which renderers interpolate to draw smooth biome borders.
     /// </summary>
     public float Sample(float worldX, float worldZ, out Biome biome, out LandBlend blend)
+    {
+        var height = SampleRelief(worldX, worldZ, out biome, out blend);
+
+        // Spawn rectangle: exactly flat inside, easing into the relief over a short transition.
+        // The flat area overhangs the rectangle by two cells, so jittered triangles straddling
+        // its edges are flat too.
+        var s = _settings;
+        var outside = MathF.Max(_spawnZone.DistanceOutside(new Vector2(worldX, worldZ)) - (2f * s.CellSize), 0f);
+        var flat = 1f - SmoothStep01(outside / MathF.Max(s.SpawnTransition, 1e-3f));
+        if (flat > 0f)
+        {
+            height += (_spawnHeight - height) * flat;
+            biome = height < s.Biomes.WaterLevel ? Biome.Lake : blend.Dominant;
+        }
+
+        return height;
+    }
+
+    /// <summary>Natural relief, before the spawn rectangle is flattened.</summary>
+    private float SampleRelief(float worldX, float worldZ, out Biome biome, out LandBlend blend)
     {
         var s = _settings;
         var b = s.Biomes;

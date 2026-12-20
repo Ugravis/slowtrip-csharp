@@ -20,6 +20,7 @@ public sealed unsafe class ImGuiPlatform : IDisposable
         var io = ImGui.GetIO();
         io.IniFilename = null; // No imgui.ini next to the executable.
         io.Fonts.AddFontDefault();
+        LucideIcons.MergeInto(io.Fonts);
         ImGui.StyleColorsDark();
     }
 

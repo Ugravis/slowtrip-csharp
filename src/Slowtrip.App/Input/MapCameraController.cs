@@ -35,6 +35,13 @@ public sealed unsafe class MapCameraController
         set => _logic.GroundHeight = value;
     }
 
+    /// <inheritdoc cref="MapCameraLogic.Pose"/>
+    public MapCameraPose Pose
+    {
+        get => _logic.Pose;
+        set => _logic.Pose = value;
+    }
+
     /// <inheritdoc cref="MapCameraLogic.Cancel"/>
     public void Cancel() => _logic.Cancel();
 

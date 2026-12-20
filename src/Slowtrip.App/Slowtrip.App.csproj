@@ -6,6 +6,10 @@
     <PublishAot>true</PublishAot>
   </PropertyGroup>
   <ItemGroup>
+    <!-- Lucide icon font (lucide-static 1.94.0, ISC license: lucide-LICENSE.txt). -->
+    <EmbeddedResource Include="Assets/Fonts/lucide.ttf" LogicalName="Fonts/lucide.ttf" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="../Slowtrip.Input/Slowtrip.Input.csproj" />
     <ProjectReference Include="../Slowtrip.Render/Slowtrip.Render.csproj" />
     <ProjectReference Include="../Slowtrip.Sim/Slowtrip.Sim.csproj" />

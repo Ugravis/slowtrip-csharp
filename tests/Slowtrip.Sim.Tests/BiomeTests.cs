@@ -5,12 +5,12 @@ namespace Slowtrip.Sim.Tests;
 
 public class BiomeTests
 {
-    private static readonly TerrainSettings Small = TerrainSettings.Default with { ChunkCells = 16, ChunksX = 3, ChunksZ = 2 };
+    private static readonly TerrainSettings Small = TerrainSettings.World with { ChunkCells = 16, ChunksX = 3, ChunksZ = 2 };
 
     [Fact]
     public void Weights_SumToOne()
     {
-        var field = new TerrainField(TerrainSettings.Default);
+        var field = new TerrainField(TerrainSettings.World);
         for (var i = 0; i < 2_000; i++)
         {
             var w = field.Weights(i * 7.3f, i * 3.1f);
@@ -30,7 +30,7 @@ public class BiomeTests
     [Fact]
     public void Generate_DefaultMap_ContainsEveryBiome()
     {
-        var map = TerrainGenerator.Generate(TerrainSettings.Default);
+        var map = TerrainGenerator.Generate(TerrainSettings.World);
         Span<int> counts = stackalloc int[4];
         foreach (var chunk in map.Chunks)
         {
@@ -49,7 +49,7 @@ public class BiomeTests
     [Fact]
     public void Generate_LakeSamples_AreExactlyThoseBelowWater()
     {
-        var map = TerrainGenerator.Generate(TerrainSettings.Default);
+        var map = TerrainGenerator.Generate(TerrainSettings.World);
         var water = map.Settings.Biomes.WaterLevel;
         var lakeSamples = 0;
         foreach (var chunk in map.Chunks)
@@ -115,7 +115,7 @@ public class BiomeTests
     [InlineData(987654321UL)]
     public void Generate_SpawnArea_IsDryPlains(ulong seed)
     {
-        var s = TerrainSettings.Default with { Seed = seed };
+        var s = TerrainSettings.World with { Seed = seed };
         var map = TerrainGenerator.Generate(s);
         var center = s.SpawnCenter;
         var checkedSamples = 0;

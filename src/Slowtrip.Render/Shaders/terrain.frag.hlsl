@@ -11,6 +11,9 @@ cbuffer Lighting : register(b0, space3)
     float4 BiomeColors[4]; // rgb, indexed by Biome.
     float4 AltitudeRamp[5]; // rgb, evenly spaced over the altitude range.
     float4 SlopeStops[6]; // rgb, a: angle in degrees. Linear ramp between stops.
+    float4 Markings; // x: floor grid spacing, 0 = off. y: spawn outline width. z: spawn outline opacity.
+    float4 SpawnRect; // xy: centre (world XZ). zw: half size, 0 = off.
+    float4 GridOrigin; // xy: world XZ of the grid's axis lines.
 };
 
 // Flat shading: normal and albedo are constant per face (baked by TerrainMesher). No shadows.
@@ -61,6 +64,37 @@ float3 BiomeColor(float2 blend, float y)
     return blend.x > plains ? BiomeColors[1].rgb : BiomeColors[0].rgb;
 }
 
+// Coverage of world-space lines every `spacing` meters along X and Z, `width` meters wide.
+// Antialiased; at least one pixel wide but dimmed when thinner; fades out as cells shrink
+// below ~8 pixels, so distant grids never shimmer.
+float GridCoverage(float2 p, float spacing, float width)
+{
+    float2 fw = max(fwidth(p), 1e-4);
+    float2 d = abs(frac(p / spacing + 0.5) - 0.5) * spacing;
+    float2 w = max(width, fw);
+    float2 lines = saturate((w * 0.5 - d) / fw + 0.5) * saturate(width / fw);
+    float fade = saturate(spacing / max(fw.x, fw.y) * 0.25 - 1.0);
+    return max(lines.x, lines.y) * fade;
+}
+
+// Coverage of a single line at d = 0, `width` meters wide. Never fades: the axes stay visible.
+float AxisCoverage(float d, float width)
+{
+    float fw = max(fwidth(d), 1e-4);
+    return saturate((max(width, fw) * 0.5 - abs(d)) / fw + 0.5) * max(saturate(width / fw), 0.5);
+}
+
+// Coverage of the spawn rectangle outline, centred on its edges. Chebyshev distance: square
+// corners inside and out.
+float SpawnOutline(float2 p)
+{
+    float2 q = abs(p - SpawnRect.xy) - SpawnRect.zw;
+    float sd = max(q.x, q.y);
+    float fw = max(fwidth(sd), 1e-4);
+    float width = Markings.y;
+    return saturate((max(width, fw) * 0.5 - abs(sd)) / fw + 0.5) * saturate(width / fw);
+}
+
 float4 main(Input input) : SV_Target0
 {
     float3 n = normalize(input.Normal); // SNORM8 quantization.
@@ -82,6 +116,18 @@ float4 main(Input input) : SV_Target0
         color = flat * (0.6 + 0.4 * sun); // Mild lighting keeps the relief readable.
     }
 
+    // Floor grid (Lab): thin lines every cell, thicker every 10th, axes through the origin in
+    // color: red along X, blue along Z.
+    if (Markings.x > 0.0 && !water)
+    {
+        float2 p = input.World.xz - GridOrigin.xy;
+        float minor = GridCoverage(p, Markings.x, 0.03);
+        float major = GridCoverage(p, Markings.x * 10.0, 0.08);
+        color = lerp(color, float3(0.22, 0.23, 0.25), max(0.45 * minor, 0.7 * major));
+        color = lerp(color, float3(0.85, 0.15, 0.12), AxisCoverage(p.y, 0.12)); // Line z = origin: X axis.
+        color = lerp(color, float3(0.15, 0.35, 0.90), AxisCoverage(p.x, 0.12)); // Line x = origin: Z axis.
+    }
+
     // Contour lines, constant screen width at any distance; every View2.x-th one is a thick
     // major (index) contour, as on topographic maps. Not on the water plane.
     if (View.y > 0.0 && !water)
@@ -94,6 +140,11 @@ float4 main(Input input) : SV_Target0
         float minorLine = 1.0 - saturate(pixels - 0.25);
         float majorLine = 1.0 - saturate(majorPixels - 1.25);
         color = lerp(color, float3(1.0, 1.0, 1.0), 0.6 * max(minorLine, majorLine)); // White lines.
+    }
+
+    if (SpawnRect.z > 0.0)
+    {
+        color = lerp(color, float3(1.0, 1.0, 1.0), Markings.z * SpawnOutline(input.World.xz));
     }
 
     float dist = length(input.World - CameraPosition.xyz);
