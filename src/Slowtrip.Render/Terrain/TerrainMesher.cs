@@ -5,16 +5,20 @@ using Slowtrip.Sim.Terrain;
 
 namespace Slowtrip.Render.Terrain;
 
-/// <summary>Flat-shaded terrain vertex: the three vertices of a triangle share its normal and color.</summary>
+/// <summary>
+/// Flat-shaded terrain vertex: the three vertices of a triangle share its normal and color. The
+/// spare bytes carry the sample's land biome weights (interpolated by the GPU for smooth biome
+/// borders): hills in the normal's w, mountains in the color's alpha.
+/// </summary>
 [StructLayout(LayoutKind.Sequential)]
 public struct TerrainVertex
 {
     public Vector3 Position;
 
-    /// <summary>Face normal, xyz as signed normalized bytes (BYTE4_NORM). w byte: biome id, 127 for the water surface.</summary>
+    /// <summary>Face normal, xyz as signed normalized bytes (BYTE4_NORM). w: hills weight in [0, 1], -1 on the water surface.</summary>
     public uint Normal;
 
-    /// <summary>Face albedo, RGBA8 (UBYTE4_NORM).</summary>
+    /// <summary>Face albedo, RGB8 (UBYTE4_NORM). Alpha: mountains weight.</summary>
     public uint Color;
 
     public static readonly unsafe uint Size = (uint)sizeof(TerrainVertex);
@@ -36,8 +40,8 @@ public static class TerrainMesher
     private const uint ColorSalt = 0xC0105;
     private const int WaterVertices = 6;
 
-    /// <summary>Normal w byte of water surface vertices (biome ids are 0..3). Read by terrain.frag.hlsl.</summary>
-    private const byte WaterSurfaceId = 127;
+    /// <summary>Normal w byte of water surface vertices: -127, i.e. w = -1. Land uses 0..127.</summary>
+    private const byte WaterSurfaceW = 0x81;
 
     /// <summary>Height above the water level drawn as sand. The fade to grass takes its last quarter.</summary>
     private const float ShoreHeight = 2f;
@@ -73,9 +77,12 @@ public static class TerrainMesher
                 var c = map.GetVertex(gx + 1, gz);
                 var d = map.GetVertex(gx + 1, gz + 1);
 
-                var biome = chunk.BiomeAt(x, z);
-                WriteFace(destination, ref i, a, b, c, biome, s, LatticeHash.Hash(s.Seed, gx, gz, ColorSalt));
-                WriteFace(destination, ref i, c, b, d, biome, s, LatticeHash.Hash(s.Seed, gx, gz, ColorSalt + 1));
+                var ba = chunk.BlendAt(x, z);
+                var bb = chunk.BlendAt(x, z + 1);
+                var bc = chunk.BlendAt(x + 1, z);
+                var bd = chunk.BlendAt(x + 1, z + 1);
+                WriteFace(destination, ref i, a, b, c, ba, bb, bc, s, LatticeHash.Hash(s.Seed, gx, gz, ColorSalt));
+                WriteFace(destination, ref i, c, b, d, bc, bb, bd, s, LatticeHash.Hash(s.Seed, gx, gz, ColorSalt + 1));
             }
         }
 
@@ -107,7 +114,7 @@ public static class TerrainMesher
         var c = new Vector3(x0 + size, level, z0);
         var d = new Vector3(x0 + size, level, z0 + size);
 
-        var normal = PackSnorm(Vector3.UnitY, WaterSurfaceId);
+        var normal = PackSnorm(Vector3.UnitY) | ((uint)WaterSurfaceW << 24);
         var color = PackUnorm(Jitter(Water, LatticeHash.Hash(s.Seed, chunk.ChunkX, chunk.ChunkZ, ColorSalt + 2), WaterColorJitter));
         dst[0] = new TerrainVertex { Position = a, Normal = normal, Color = color };
         dst[1] = new TerrainVertex { Position = b, Normal = normal, Color = color };
@@ -117,17 +124,26 @@ public static class TerrainMesher
         dst[5] = new TerrainVertex { Position = d, Normal = normal, Color = color };
     }
 
-    private static void WriteFace(Span<TerrainVertex> dst, ref int i, Vector3 p0, Vector3 p1, Vector3 p2, Biome biome, in TerrainSettings s, ulong hash)
+    private static void WriteFace(
+        Span<TerrainVertex> dst, ref int i, Vector3 p0, Vector3 p1, Vector3 p2, LandBlend b0, LandBlend b1, LandBlend b2, in TerrainSettings s, ulong hash)
     {
         var normal = Vector3.Normalize(Vector3.Cross(p1 - p0, p2 - p0));
         var albedo = Jitter(FaceAlbedo(normal.Y, (p0.Y + p1.Y + p2.Y) / 3f, s.Biomes), hash, ColorJitter);
 
-        var packedNormal = PackSnorm(normal, (byte)biome);
-        var packedColor = PackUnorm(albedo);
-        dst[i++] = new TerrainVertex { Position = p0, Normal = packedNormal, Color = packedColor };
-        dst[i++] = new TerrainVertex { Position = p1, Normal = packedNormal, Color = packedColor };
-        dst[i++] = new TerrainVertex { Position = p2, Normal = packedNormal, Color = packedColor };
+        var packedNormal = PackSnorm(normal);
+        var packedColor = PackUnorm(albedo) & 0x00FFFFFFu;
+        dst[i++] = Vertex(p0, packedNormal, packedColor, b0);
+        dst[i++] = Vertex(p1, packedNormal, packedColor, b1);
+        dst[i++] = Vertex(p2, packedNormal, packedColor, b2);
     }
+
+    /// <summary>Hills weight to 0..127 (SNORM w), mountains weight to 0..255 (UNORM alpha).</summary>
+    private static TerrainVertex Vertex(Vector3 position, uint normal, uint color, LandBlend blend) => new()
+    {
+        Position = position,
+        Normal = normal | ((uint)(((blend.Hills * 127) + 127) / 255) << 24),
+        Color = color | ((uint)blend.Mountains << 24),
+    };
 
     private static Vector3 FaceAlbedo(float normalY, float height, in BiomeSettings b)
     {
@@ -162,11 +178,11 @@ public static class TerrainMesher
         return t * t * (3f - (2f * t));
     }
 
-    private static uint PackSnorm(Vector3 n, byte w) =>
+    /// <summary>xyz to signed bytes; the w byte is left 0.</summary>
+    private static uint PackSnorm(Vector3 n) =>
         (uint)(byte)(sbyte)MathF.Round(n.X * 127f)
         | ((uint)(byte)(sbyte)MathF.Round(n.Y * 127f) << 8)
-        | ((uint)(byte)(sbyte)MathF.Round(n.Z * 127f) << 16)
-        | ((uint)w << 24);
+        | ((uint)(byte)(sbyte)MathF.Round(n.Z * 127f) << 16);
 
     private static uint PackUnorm(Vector3 c) =>
         (uint)MathF.Round(Math.Clamp(c.X, 0f, 1f) * 255f)

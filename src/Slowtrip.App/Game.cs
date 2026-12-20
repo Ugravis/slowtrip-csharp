@@ -67,7 +67,7 @@ public sealed unsafe class Game : IDisposable
         _frameRenderer = new FrameRenderer(_gpu, _terrainRenderer, _debugLines, _guiRenderer);
         _cameraController = new FreeCameraController(_window);
         _devPanel = new DevPanel(_terrain.Settings);
-        FitAltitudeRange();
+        SyncViewWithMap();
 
         var center = new Vector3(_terrain.Settings.WorldSizeX * 0.5f, 0f, _terrain.Settings.WorldSizeZ * 0.5f);
         center.Y = _terrain.SampleHeight(center.X, center.Z) + 40f;
@@ -157,15 +157,16 @@ public sealed unsafe class Game : IDisposable
             var start = Stopwatch.GetTimestamp();
             TerrainGenerator.Regenerate(_terrain, settings);
             _devPanel.LastGenerationMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
-            FitAltitudeRange();
+            SyncViewWithMap();
         }
     }
 
-    /// <summary>Maps the altitude view's ramp onto the map's actual height range.</summary>
-    private void FitAltitudeRange() => _terrainRenderer.View = _terrainRenderer.View with
+    /// <summary>Fits the views to the map: altitude ramp over its actual height range, its water level.</summary>
+    private void SyncViewWithMap() => _terrainRenderer.View = _terrainRenderer.View with
     {
         AltitudeMin = MathF.Floor(_terrain.MinHeight),
         AltitudeMax = MathF.Ceiling(_terrain.MaxHeight),
+        WaterLevel = _terrain.Settings.Biomes.WaterLevel,
     };
 
     private void PollEvents()

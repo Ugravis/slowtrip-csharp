@@ -11,8 +11,10 @@ struct Frame
 struct main0_out
 {
     float3 _entryPointOutput_World [[user(locn0)]];
-    float4 _entryPointOutput_Normal [[user(locn1)]];
+    float3 _entryPointOutput_Normal [[user(locn1)]];
     float3 _entryPointOutput_Albedo [[user(locn2)]];
+    float2 _entryPointOutput_Blend [[user(locn3)]];
+    float2 _entryPointOutput_Face [[user(locn4)]];
     float4 gl_Position [[position]];
 };
 
@@ -23,13 +25,15 @@ struct main0_in
     float4 input_Albedo [[attribute(2)]];
 };
 
-vertex main0_out main0(main0_in in [[stage_in]], constant Frame& _31 [[buffer(0)]])
+vertex main0_out main0(main0_in in [[stage_in]], constant Frame& _32 [[buffer(0)]])
 {
     main0_out out = {};
-    out.gl_Position = _31.ViewProj * float4(in.input_Position, 1.0);
+    out.gl_Position = _32.ViewProj * float4(in.input_Position, 1.0);
     out._entryPointOutput_World = in.input_Position;
-    out._entryPointOutput_Normal = in.input_Normal;
+    out._entryPointOutput_Normal = in.input_Normal.xyz;
     out._entryPointOutput_Albedo = in.input_Albedo.xyz;
+    out._entryPointOutput_Blend = float2(fast::max(in.input_Normal.w, 0.0), in.input_Albedo.w);
+    out._entryPointOutput_Face = float2(in.input_Position.y, float(in.input_Normal.w < (-0.5)));
     return out;
 }
 

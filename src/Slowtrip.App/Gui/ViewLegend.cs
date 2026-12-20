@@ -45,29 +45,14 @@ public static unsafe class ViewLegend
                     AltitudeBar(buf, view);
                     break;
                 case TerrainViewMode.Slope:
-                    var colors = TerrainPalette.SlopeColors;
-                    var bounds = TerrainPalette.SlopeBounds;
-                    for (var i = 0; i < colors.Length; i++)
-                    {
-                        Swatch(colors[i]);
-                        var low = i == 0 ? 0f : bounds[i - 1];
-                        if (i == colors.Length - 1)
-                        {
-                            ImGuiText.Line(buf, $"> {low:F0}°");
-                        }
-                        else
-                        {
-                            ImGuiText.Line(buf, $"{low:F0} - {bounds[i]:F0}°");
-                        }
-                    }
-
+                    SlopeBar(buf);
                     break;
             }
 
             if (view.Contours)
             {
                 ImGui.Separator();
-                ImGuiText.Line(buf, $"Contours every {view.ContourInterval:F0} m");
+                ImGuiText.Line(buf, $"Contours every {view.ContourInterval:F0} m, thick every {view.ContourInterval * view.MajorContourEvery:F0} m");
             }
         }
 
@@ -82,6 +67,45 @@ public static unsafe class ViewLegend
         ImGui.GetWindowDrawList().AddRectFilled(p, p + new Vector2(size * 1.6f, size), ImGui.ColorConvertFloat4ToU32(new Vector4(color, 1f)));
         ImGui.Dummy(new Vector2(size * 1.6f, size));
         ImGui.SameLine();
+    }
+
+    /// <summary>Slope ramp, stops spaced by angle, labelled with their degrees.</summary>
+    private static void SlopeBar(Span<byte> buf)
+    {
+        var colors = TerrainPalette.SlopeColors;
+        var stops = TerrainPalette.SlopeStops;
+        var height = ImGui.GetTextLineHeight();
+        var width = height * 14f;
+        var max = stops[^1];
+        var p = ImGui.GetCursorScreenPos();
+        var drawList = ImGui.GetWindowDrawList();
+        for (var i = 0; i < stops.Length - 1; i++)
+        {
+            var left = ImGui.ColorConvertFloat4ToU32(new Vector4(colors[i], 1f));
+            var right = ImGui.ColorConvertFloat4ToU32(new Vector4(colors[i + 1], 1f));
+            var a = p + new Vector2(width * stops[i] / max, 0f);
+            var b = p + new Vector2(width * stops[i + 1] / max, height);
+            drawList.AddRectFilledMultiColor(a, b, left, right, right, left);
+        }
+
+        ImGui.Dummy(new Vector2(width, height));
+        var origin = ImGui.GetCursorPosX();
+        for (var i = 0; i < stops.Length; i++)
+        {
+            if (i > 0)
+            {
+                ImGui.SameLine(origin + (width * stops[i] / max) - (height * 0.6f));
+            }
+
+            if (i == stops.Length - 1)
+            {
+                ImGuiText.Line(buf, $"{stops[i]:F0}°+");
+            }
+            else
+            {
+                ImGuiText.Line(buf, $"{stops[i]:F0}°");
+            }
+        }
     }
 
     /// <summary>Horizontal ramp with its min, middle and max altitudes underneath.</summary>

@@ -34,6 +34,7 @@ public static class TerrainGenerator
     {
         var heights = chunk.WritableHeights;
         var biomes = chunk.WritableBiomes;
+        var blends = chunk.WritableBlends;
         var side = s.SamplesPerSide;
         var originX = chunk.ChunkX * s.ChunkCells;
         var originZ = chunk.ChunkZ * s.ChunkCells;
@@ -45,7 +46,7 @@ public static class TerrainGenerator
                 // Sample from global indices so shared borders match exactly.
                 var p = TerrainLattice.VertexXZ(s, originX + x, originZ + z);
                 var i = (z * side) + x;
-                heights[i] = field.Sample(p.X, p.Y, out biomes[i]);
+                heights[i] = field.Sample(p.X, p.Y, out biomes[i], out blends[i]);
             }
         }
 

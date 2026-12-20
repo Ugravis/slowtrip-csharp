@@ -108,6 +108,56 @@ public class BiomeTests
         Assert.Equal(max, map.MaxHeight);
     }
 
+    [Theory]
+    [InlineData(1UL)]
+    [InlineData(42UL)]
+    [InlineData(1337UL)]
+    [InlineData(987654321UL)]
+    public void Generate_SpawnArea_IsDryPlains(ulong seed)
+    {
+        var s = TerrainSettings.Default with { Seed = seed };
+        var map = TerrainGenerator.Generate(s);
+        var center = s.SpawnCenter;
+        var checkedSamples = 0;
+        for (var z = 0; z < s.SamplesZ; z++)
+        {
+            for (var x = 0; x < s.SamplesX; x++)
+            {
+                var v = map.GetVertex(x, z);
+                if (System.Numerics.Vector2.Distance(new(v.X, v.Z), center) > s.SpawnRadius)
+                {
+                    continue;
+                }
+
+                checkedSamples++;
+                Assert.Equal(Biome.Plains, map.GetBiome(x, z));
+                Assert.True(v.Y > s.Biomes.WaterLevel + s.Biomes.BankWidth * 0.5f);
+            }
+        }
+
+        Assert.True(checkedSamples > 1000);
+    }
+
+    [Fact]
+    public void Generate_LandBiome_MatchesBlendDominant()
+    {
+        var map = TerrainGenerator.Generate(Small);
+        foreach (var chunk in map.Chunks)
+        {
+            for (var z = 0; z < chunk.SamplesPerSide; z++)
+            {
+                for (var x = 0; x < chunk.SamplesPerSide; x++)
+                {
+                    var biome = chunk.BiomeAt(x, z);
+                    if (biome != Biome.Lake)
+                    {
+                        Assert.Equal(chunk.BlendAt(x, z).Dominant, biome);
+                    }
+                }
+            }
+        }
+    }
+
     [Fact]
     public void Regenerate_DifferentLayout_Throws()
     {

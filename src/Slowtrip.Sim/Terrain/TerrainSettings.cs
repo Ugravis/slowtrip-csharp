@@ -29,6 +29,12 @@ public readonly record struct TerrainSettings
 
     public BiomeSettings Biomes { get; init; }
 
+    /// <summary>Radius, in meters, of the guaranteed dry plain around <see cref="SpawnCenter"/>. 0 disables it.</summary>
+    public float SpawnRadius { get; init; }
+
+    /// <summary>Distance, in meters, over which the spawn plain blends into the surrounding terrain.</summary>
+    public float SpawnFalloff { get; init; }
+
     public static TerrainSettings Default => new()
     {
         ChunkCells = 32,
@@ -41,6 +47,8 @@ public readonly record struct TerrainSettings
         Octaves = 6,
         Jitter = 0.3f,
         Biomes = BiomeSettings.Default,
+        SpawnRadius = 80f,
+        SpawnFalloff = 140f,
     };
 
     public int SamplesPerSide => ChunkCells + 1;
@@ -63,4 +71,7 @@ public readonly record struct TerrainSettings
     public float WorldSizeX => ChunksX * ChunkWorldSize;
 
     public float WorldSizeZ => ChunksZ * ChunkWorldSize;
+
+    /// <summary>Future player spawn point: the map centre, in world XZ.</summary>
+    public System.Numerics.Vector2 SpawnCenter => new(WorldSizeX * 0.5f, WorldSizeZ * 0.5f);
 }

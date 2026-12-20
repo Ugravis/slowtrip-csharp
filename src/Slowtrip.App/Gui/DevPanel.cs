@@ -112,6 +112,12 @@ public sealed unsafe class DevPanel
             {
                 view.ContourInterval = Math.Clamp(interval, 1f, 50f);
             }
+
+            var major = view.MajorContourEvery;
+            if (ImGui.SliderInt("Major every"u8, ref major, 1, 10))
+            {
+                view.MajorContourEvery = Math.Clamp(major, 1, 10);
+            }
         }
     }
 

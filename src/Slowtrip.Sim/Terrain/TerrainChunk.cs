@@ -8,6 +8,7 @@ public sealed class TerrainChunk
 {
     private readonly float[] _heights;
     private readonly Biome[] _biomes;
+    private readonly LandBlend[] _blends;
 
     internal TerrainChunk(int chunkX, int chunkZ, int samplesPerSide)
     {
@@ -16,6 +17,7 @@ public sealed class TerrainChunk
         SamplesPerSide = samplesPerSide;
         _heights = new float[samplesPerSide * samplesPerSide];
         _biomes = new Biome[samplesPerSide * samplesPerSide];
+        _blends = new LandBlend[samplesPerSide * samplesPerSide];
     }
 
     public int ChunkX { get; }
@@ -37,10 +39,15 @@ public sealed class TerrainChunk
 
     public Biome BiomeAt(int x, int z) => _biomes[(z * SamplesPerSide) + x];
 
+    /// <summary>Land biome weights of a sample, for smooth biome borders.</summary>
+    public LandBlend BlendAt(int x, int z) => _blends[(z * SamplesPerSide) + x];
+
     /// <summary>Writable view for generators and deformers. Call <see cref="MarkChanged"/> afterwards.</summary>
     internal Span<float> WritableHeights => _heights;
 
     internal Span<Biome> WritableBiomes => _biomes;
+
+    internal Span<LandBlend> WritableBlends => _blends;
 
     internal void MarkChanged() => Version++;
 }

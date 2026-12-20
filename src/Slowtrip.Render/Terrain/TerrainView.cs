@@ -38,7 +38,13 @@ public record struct TerrainView
 
     public float AltitudeMax { get; set; }
 
-    public static TerrainView Default => new() { Mode = TerrainViewMode.Normal, ContourInterval = 5f, AltitudeMax = 150f };
+    /// <summary>Every how many contour lines a thicker major one is drawn.</summary>
+    public int MajorContourEvery { get; set; }
+
+    /// <summary>Water level of the map: lakes in the biome view end exactly at the shoreline.</summary>
+    public float WaterLevel { get; set; }
+
+    public static TerrainView Default => new() { Mode = TerrainViewMode.Normal, ContourInterval = 5f, MajorContourEvery = 5, AltitudeMax = 150f };
 
     public static ReadOnlySpan<byte> Name(TerrainViewMode mode) => mode switch
     {
@@ -75,8 +81,8 @@ public static class TerrainPalette
         new(0.97f, 0.97f, 0.97f),
     ];
 
-    /// <summary>Upper bound, in degrees, of each slope bin. The last bin is open-ended.</summary>
-    public static ReadOnlySpan<float> SlopeBounds => [5f, 15f, 25f, 35f, 45f, 90f];
+    /// <summary>Angle, in degrees, of each slope ramp stop. Colors interpolate between stops; steeper than the last stays purple.</summary>
+    public static ReadOnlySpan<float> SlopeStops => [0f, 8f, 16f, 25f, 35f, 50f];
 
     public static ReadOnlySpan<Vector3> SlopeColors => SlopeColorsValues;
 
@@ -97,9 +103,10 @@ public struct TerrainFragmentUniforms
 {
     public TerrainLighting Lighting;
     public Vector4 View;
+    public Vector4 View2;
     public Vec4x4 BiomeColors;
     public Vec4x5 AltitudeRamp;
-    public Vec4x6 SlopeBins;
+    public Vec4x6 SlopeStops;
 
     /// <summary>Palette part: constant, filled once.</summary>
     public static TerrainFragmentUniforms WithPalette()
@@ -117,14 +124,17 @@ public struct TerrainFragmentUniforms
 
         for (var i = 0; i < 6; i++)
         {
-            u.SlopeBins[i] = new Vector4(TerrainPalette.SlopeColors[i], TerrainPalette.SlopeBounds[i]);
+            u.SlopeStops[i] = new Vector4(TerrainPalette.SlopeColors[i], TerrainPalette.SlopeStops[i]);
         }
 
         return u;
     }
 
-    public void SetView(in TerrainView view) => View = new Vector4(
-        (float)view.Mode, view.Contours ? MathF.Max(view.ContourInterval, 0.1f) : 0f, view.AltitudeMin, view.AltitudeMax);
+    public void SetView(in TerrainView view)
+    {
+        View = new Vector4((float)view.Mode, view.Contours ? MathF.Max(view.ContourInterval, 0.1f) : 0f, view.AltitudeMin, view.AltitudeMax);
+        View2 = new Vector4(Math.Max(view.MajorContourEvery, 1), view.WaterLevel, 0f, 0f);
+    }
 }
 
 [InlineArray(4)]

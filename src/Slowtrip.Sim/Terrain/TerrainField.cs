@@ -1,3 +1,4 @@
+using System.Numerics;
 using System.Runtime.CompilerServices;
 using Slowtrip.Sim.Noise;
 
@@ -29,6 +30,33 @@ public readonly record struct BiomeWeights(float Plains, float Hills, float Moun
 }
 
 /// <summary>
+/// Land biome weights quantized to bytes: plains is the remainder (lakes count as plains, their
+/// extent comes from the water level). Interpolated across faces, its argmax draws smooth borders.
+/// </summary>
+public readonly record struct LandBlend(byte Hills, byte Mountains)
+{
+    public static LandBlend From(in BiomeWeights w)
+    {
+        var land = MathF.Max(w.Plains + w.Lake + w.Hills + w.Mountains, 1e-6f);
+        return new LandBlend(ToByte(w.Hills / land), ToByte(w.Mountains / land));
+    }
+
+    /// <summary>Plains weight in [0, 1].</summary>
+    public float Plains => MathF.Max(1f - ((Hills + Mountains) / 255f), 0f);
+
+    public Biome Dominant
+    {
+        get
+        {
+            var plains = Plains * 255f;
+            return Mountains >= Hills ? (Mountains > plains ? Biome.Mountains : Biome.Plains) : (Hills > plains ? Biome.Hills : Biome.Plains);
+        }
+    }
+
+    private static byte ToByte(float x) => (byte)MathF.Round(Math.Clamp(x, 0f, 1f) * 255f);
+}
+
+/// <summary>
 /// Continuous terrain function: world XZ to height and biome. One height function covers the
 /// whole map, so biomes have no seams and slopes vary naturally:
 /// <list type="bullet">
@@ -46,6 +74,9 @@ public sealed class TerrainField
 {
     /// <summary>Elevation span, above the mountains threshold, over which a massif reaches full height.</summary>
     private const float MountainCoreWidth = 0.3f;
+
+    /// <summary>Share of plains relief removed at the spawn point: flatter ground, never under water.</summary>
+    private const float SpawnReliefDamping = 0.6f;
 
     /// <summary>Share of the elevation field taken by ridged chains.</summary>
     private const float RangeShare = 0.45f;
@@ -75,22 +106,21 @@ public sealed class TerrainField
 
     public BiomeWeights Weights(float worldX, float worldZ)
     {
-        Warp(ref worldX, ref worldZ);
-        var elevation = Elevation(worldX, worldZ);
-        return WeightsFrom(_settings.Biomes, elevation, Wetness(worldX, worldZ, elevation));
+        Regions(ref worldX, ref worldZ, out var elevation, out var wetness, out _);
+        return WeightsFrom(_settings.Biomes, elevation, wetness);
     }
 
     /// <summary>
-    /// Terrain height, in meters, and the biome at a world position: <see cref="Biome.Lake"/>
-    /// wherever the ground lies below the water level, else the dominant land biome.
+    /// Terrain height, in meters, the biome at a world position (<see cref="Biome.Lake"/> wherever
+    /// the ground lies below the water level, else the dominant land biome) and the land biome
+    /// weights, which renderers interpolate to draw smooth biome borders.
     /// </summary>
-    public float Sample(float worldX, float worldZ, out Biome biome)
+    public float Sample(float worldX, float worldZ, out Biome biome, out LandBlend blend)
     {
         var s = _settings;
         var b = s.Biomes;
-        Warp(ref worldX, ref worldZ);
-        var elevation = Elevation(worldX, worldZ);
-        var w = WeightsFrom(b, elevation, Wetness(worldX, worldZ, elevation));
+        Regions(ref worldX, ref worldZ, out var elevation, out var wetness, out var spawn);
+        var w = WeightsFrom(b, elevation, wetness);
 
         // Wide, asymmetric ramps: a massif rises over a long stretch of elevation towards its core,
         // so it has foothills where elevation climbs slowly and steep sides only where it climbs fast.
@@ -101,7 +131,7 @@ public sealed class TerrainField
         var detail = Eroded(_detail, worldX * f, worldZ * f, s.Octaves);
         var peaks = Math.Clamp((detail * 0.75f) + 0.5f, 0f, 1f); // Contrast: eroded fBm clusters near 0.
 
-        var height = b.PlainsHeight + (b.PlainsRelief * detail * (1f - upland))
+        var height = b.PlainsHeight + (b.PlainsRelief * (1f - (SpawnReliefDamping * spawn)) * detail * (1f - upland))
             + (upland * (b.HillsHeight - b.PlainsHeight + (b.HillsRelief * peaks)))
             + (massif * (b.MountainsHeight - b.HillsHeight + (s.HeightScale * massif * peaks)));
 
@@ -110,8 +140,27 @@ public sealed class TerrainField
         height += lake * (b.WaterLevel - b.LakeDepth - height);
         height = FlattenBanks(height, b.WaterLevel, b.BankWidth);
 
-        biome = height < b.WaterLevel ? Biome.Lake : (w with { Lake = 0f }).Dominant;
+        blend = LandBlend.From(w);
+        biome = height < b.WaterLevel ? Biome.Lake : blend.Dominant;
         return height;
+    }
+
+    /// <summary>
+    /// Region fields at a world position, which is warped in place. Around the spawn point,
+    /// elevation is pulled down to pure plains and wetness to zero: a dry, gentle plain.
+    /// </summary>
+    private void Regions(ref float x, ref float z, out float elevation, out float wetness, out float spawn)
+    {
+        var s = _settings;
+        var b = s.Biomes;
+        var distance = Vector2.Distance(new Vector2(x, z), s.SpawnCenter);
+        spawn = s.SpawnRadius <= 0f ? 0f : 1f - SmoothStep01((distance - s.SpawnRadius) / MathF.Max(s.SpawnFalloff, 1e-3f));
+
+        Warp(ref x, ref z);
+        var plains = b.HillsThreshold - (1.5f * b.BlendWidth);
+        elevation = Elevation(x, z);
+        elevation += (MathF.Min(elevation, plains) - elevation) * spawn;
+        wetness = Wetness(x, z, elevation) * (1f - spawn);
     }
 
     /// <summary>
