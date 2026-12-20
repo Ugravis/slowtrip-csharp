@@ -1,3 +1,5 @@
+using System.Numerics;
+
 namespace Slowtrip.Sim.Terrain;
 
 /// <summary>Bounded grid of heightfield chunks. World origin at the map's (0, 0) corner, Y up.</summary>
@@ -11,6 +13,8 @@ public sealed class TerrainMap
         ArgumentOutOfRangeException.ThrowIfLessThan(settings.ChunksX, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(settings.ChunksZ, 1);
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(settings.CellSize, 0f);
+        ArgumentOutOfRangeException.ThrowIfNegative(settings.Jitter);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(settings.Jitter, 0.5f); // Keeps cells convex.
 
         Settings = settings;
         _chunks = new TerrainChunk[settings.ChunksX * settings.ChunksZ];
@@ -42,23 +46,75 @@ public sealed class TerrainMap
         return GetChunk(cx, cz)[sampleX - (cx * cells), sampleZ - (cz * cells)];
     }
 
-    /// <summary>Bilinearly interpolated height at a world position, clamped to the map bounds.</summary>
+    /// <summary>World position of a global sample: jittered XZ, stored height.</summary>
+    public Vector3 GetVertex(int sampleX, int sampleZ)
+    {
+        sampleX = Math.Clamp(sampleX, 0, Settings.SamplesX - 1);
+        sampleZ = Math.Clamp(sampleZ, 0, Settings.SamplesZ - 1);
+        var xz = TerrainLattice.VertexXZ(Settings, sampleX, sampleZ);
+        return new Vector3(xz.X, GetSample(sampleX, sampleZ), xz.Y);
+    }
+
+    /// <summary>
+    /// Height of the triangulated surface at a world position, clamped to the map bounds.
+    /// Jitter stays below half a cell, so the containing triangle lies in the regular cell
+    /// under the point or one of its eight neighbours.
+    /// </summary>
     public float SampleHeight(float worldX, float worldZ)
     {
-        var gx = worldX / Settings.CellSize;
-        var gz = worldZ / Settings.CellSize;
-        var x0 = (int)MathF.Floor(gx);
-        var z0 = (int)MathF.Floor(gz);
-        var tx = gx - x0;
-        var tz = gz - z0;
+        var s = Settings;
+        var p = new Vector2(Math.Clamp(worldX, 0f, s.WorldSizeX), Math.Clamp(worldZ, 0f, s.WorldSizeZ));
+        var cx = Math.Clamp((int)(p.X / s.CellSize), 0, s.SamplesX - 2);
+        var cz = Math.Clamp((int)(p.Y / s.CellSize), 0, s.SamplesZ - 2);
 
-        var h00 = GetSample(x0, z0);
-        var h10 = GetSample(x0 + 1, z0);
-        var h01 = GetSample(x0, z0 + 1);
-        var h11 = GetSample(x0 + 1, z0 + 1);
+        if (TryCellHeight(p, cx, cz, out var height))
+        {
+            return height;
+        }
 
-        var a = h00 + ((h10 - h00) * tx);
-        var b = h01 + ((h11 - h01) * tx);
-        return a + ((b - a) * tz);
+        for (var dz = -1; dz <= 1; dz++)
+        {
+            for (var dx = -1; dx <= 1; dx++)
+            {
+                var x = cx + dx;
+                var z = cz + dz;
+                if ((dx != 0 || dz != 0) && x >= 0 && z >= 0 && x < s.SamplesX - 1 && z < s.SamplesZ - 1
+                    && TryCellHeight(p, x, z, out height))
+                {
+                    return height;
+                }
+            }
+        }
+
+        return GetSample(cx, cz); // Unreachable while jitter < 0.5; float-edge fallback.
+    }
+
+    private bool TryCellHeight(Vector2 p, int cellX, int cellZ, out float height)
+    {
+        var a = GetVertex(cellX, cellZ);
+        var b = GetVertex(cellX, cellZ + 1);
+        var c = GetVertex(cellX + 1, cellZ);
+        return TryTriangleHeight(p, a, b, c, out height)
+            || TryTriangleHeight(p, c, b, GetVertex(cellX + 1, cellZ + 1), out height);
+    }
+
+    /// <summary>Barycentric interpolation in the XZ plane; false when <paramref name="p"/> is outside.</summary>
+    private static bool TryTriangleHeight(Vector2 p, Vector3 a, Vector3 b, Vector3 c, out float height)
+    {
+        const float Epsilon = 1e-5f;
+        float e0x = b.X - a.X, e0z = b.Z - a.Z;
+        float e1x = c.X - a.X, e1z = c.Z - a.Z;
+        float px = p.X - a.X, pz = p.Y - a.Z;
+        var det = (e0x * e1z) - (e1x * e0z);
+        var u = ((px * e1z) - (e1x * pz)) / det;
+        var v = ((e0x * pz) - (px * e0z)) / det;
+        if (u < -Epsilon || v < -Epsilon || u + v > 1f + Epsilon)
+        {
+            height = 0f;
+            return false;
+        }
+
+        height = a.Y + (u * (b.Y - a.Y)) + (v * (c.Y - a.Y));
+        return true;
     }
 }

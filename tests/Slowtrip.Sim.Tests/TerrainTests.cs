@@ -60,14 +60,80 @@ public class TerrainTests
     }
 
     [Fact]
-    public void SampleHeight_OnGridPoint_MatchesStoredSample()
+    public void SampleHeight_OnVertex_MatchesStoredSample()
     {
         var map = TerrainGenerator.Generate(Small);
         var expected = map.GetChunk(1, 1)[3, 5];
-        var x = ((Small.ChunkCells * 1) + 3) * Small.CellSize;
-        var z = ((Small.ChunkCells * 1) + 5) * Small.CellSize;
+        var vertex = map.GetVertex(Small.ChunkCells + 3, Small.ChunkCells + 5);
 
-        Assert.Equal(expected, map.SampleHeight(x, z), precision: 4);
+        Assert.Equal(expected, vertex.Y);
+        Assert.Equal(expected, map.SampleHeight(vertex.X, vertex.Z), precision: 3);
+    }
+
+    [Fact]
+    public void SampleHeight_InsideFace_StaysBetweenCornerHeights()
+    {
+        var map = TerrainGenerator.Generate(Small);
+        var a = map.GetVertex(20, 9);
+        var b = map.GetVertex(20, 10);
+        var c = map.GetVertex(21, 9);
+        var centroid = (a + b + c) / 3f;
+
+        Assert.Equal(centroid.Y, map.SampleHeight(centroid.X, centroid.Z), precision: 3);
+    }
+
+    [Fact]
+    public void Lattice_MapEdges_StayStraight()
+    {
+        var lastX = Small.SamplesX - 1;
+        var lastZ = Small.SamplesZ - 1;
+        for (var i = 0; i <= lastZ; i++)
+        {
+            Assert.Equal(0f, TerrainLattice.VertexXZ(Small, 0, i).X);
+            Assert.Equal(lastX * Small.CellSize, TerrainLattice.VertexXZ(Small, lastX, i).X);
+        }
+
+        for (var i = 0; i <= lastX; i++)
+        {
+            Assert.Equal(0f, TerrainLattice.VertexXZ(Small, i, 0).Y);
+            Assert.Equal(lastZ * Small.CellSize, TerrainLattice.VertexXZ(Small, i, lastZ).Y);
+        }
+    }
+
+    [Fact]
+    public void Lattice_Interior_IsJitteredWithinBounds()
+    {
+        var limit = Small.Jitter * Small.CellSize;
+        var moved = 0;
+        for (var z = 1; z < Small.SamplesZ - 1; z++)
+        {
+            for (var x = 1; x < Small.SamplesX - 1; x++)
+            {
+                var offset = TerrainLattice.VertexXZ(Small, x, z) - new System.Numerics.Vector2(x, z) * Small.CellSize;
+                Assert.InRange(MathF.Abs(offset.X), 0f, limit);
+                Assert.InRange(MathF.Abs(offset.Y), 0f, limit);
+                moved += offset != System.Numerics.Vector2.Zero ? 1 : 0;
+            }
+        }
+
+        Assert.True(moved > 0);
+    }
+
+    [Fact]
+    public void Lattice_DependsOnSeed()
+    {
+        var other = Small with { Seed = Small.Seed + 1 };
+
+        Assert.NotEqual(TerrainLattice.VertexXZ(Small, 5, 7), TerrainLattice.VertexXZ(other, 5, 7));
+        Assert.Equal(TerrainLattice.VertexXZ(Small, 5, 7), TerrainLattice.VertexXZ(Small, 5, 7));
+    }
+
+    [Theory]
+    [InlineData(-0.1f)]
+    [InlineData(0.5f)]
+    public void Map_RejectsJitterOutOfRange(float jitter)
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => new TerrainMap(Small with { Jitter = jitter }));
     }
 
     [Fact]

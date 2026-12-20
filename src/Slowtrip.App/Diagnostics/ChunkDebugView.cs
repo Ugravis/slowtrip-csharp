@@ -89,14 +89,9 @@ public sealed class ChunkDebugView
             {
                 var isCurrent = (cx == _builtChunkX || cx == _builtChunkX + 1)
                     && (cz == _builtChunkZ || cz == _builtChunkZ + 1);
-                var bottom = GroundPoint(cx * s.ChunkCells, cz * s.ChunkCells);
+                var bottom = _map.GetVertex(cx * s.ChunkCells, cz * s.ChunkCells);
                 _lines.AddLine(bottom, bottom with { Y = top }, isCurrent ? CurrentColor : PostColor);
             }
         }
     }
-
-    private Vector3 GroundPoint(int sampleX, int sampleZ) => new(
-        sampleX * _map.Settings.CellSize,
-        _map.GetSample(sampleX, sampleZ),
-        sampleZ * _map.Settings.CellSize);
 }
