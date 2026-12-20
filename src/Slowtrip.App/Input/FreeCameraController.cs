@@ -37,6 +37,9 @@ public sealed unsafe class FreeCameraController
     /// <inheritdoc cref="FreeCameraLogic.OwnsMouse"/>
     public bool OwnsMouse => _logic.OwnsMouse;
 
+    /// <summary>Frees the cursor and ends any drag, e.g. when another controller takes over.</summary>
+    public void ReleaseCursor() => Apply(_logic.OnFocusLost());
+
     /// <param name="uiWantsMouse">True when the cursor is over the UI: clicks then never capture.</param>
     public void ProcessEvent(in SDL_Event e, bool uiWantsMouse)
     {

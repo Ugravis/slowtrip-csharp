@@ -6,6 +6,7 @@ using Slowtrip.App.Diagnostics;
 using Slowtrip.App.Gui;
 using Slowtrip.App.Input;
 using Slowtrip.App.Platform;
+using Slowtrip.Input;
 using Slowtrip.Render;
 using Slowtrip.Render.Debug;
 using Slowtrip.Render.Gui;
@@ -36,7 +37,10 @@ public sealed unsafe class Game : IDisposable
     private readonly FrameStats _stats = new();
     private readonly PerfOverlay _overlay = new();
     private readonly DevPanel _devPanel;
-    private Camera _camera;
+    private readonly MapCameraController _mapCameraController;
+    private Camera _flyCamera;
+    private Camera _mapCamera;
+    private CameraMode _cameraMode = CameraMode.Fly;
     private SimClock _clock = new(SimStep);
     private bool _running = true;
     private bool _menusWarmed;
@@ -66,13 +70,20 @@ public sealed unsafe class Game : IDisposable
         _chunkDebug = new ChunkDebugView(_terrain, _debugLines);
         _frameRenderer = new FrameRenderer(_gpu, _terrainRenderer, _debugLines, _guiRenderer);
         _cameraController = new FreeCameraController(_window);
+        _mapCameraController = new MapCameraController(_window) { GroundHeight = _terrain.SampleHeight };
         _devPanel = new DevPanel(_terrain.Settings);
         SyncViewWithMap();
 
         var center = new Vector3(_terrain.Settings.WorldSizeX * 0.5f, 0f, _terrain.Settings.WorldSizeZ * 0.5f);
         center.Y = _terrain.SampleHeight(center.X, center.Z) + 40f;
-        _camera = Camera.Create(center, yaw: MathF.PI * 0.25f, pitch: -0.35f);
+        _flyCamera = Camera.Create(center, yaw: MathF.PI * 0.25f, pitch: -0.35f);
+        _mapCamera = Camera.Create(center, yaw: 0f, pitch: MapCameraLogic.MinPitch);
+        FrameMap();
     }
+
+    private Camera ActiveCamera => _cameraMode == CameraMode.Fly ? _flyCamera : _mapCamera;
+
+    private bool CameraOwnsMouse => _cameraMode == CameraMode.Fly ? _cameraController.OwnsMouse : _mapCameraController.OwnsMouse;
 
     /// <summary>Runs until the window closes, or for <paramref name="maxSeconds"/> when positive.</summary>
     public void Run(double maxSeconds = 0)
@@ -99,21 +110,30 @@ public sealed unsafe class Game : IDisposable
                 // Simulation ticks go here (vehicles, terrain deformation, physics).
             }
 
-            _cameraController.Update(ref _camera, dt);
-            _chunkDebug.Update(_camera.Position);
-            _guiPlatform.NewFrame(dt, _cameraController.OwnsMouse);
-            if (_cameraController.Captured)
+            if (_cameraMode == CameraMode.Fly)
+            {
+                _cameraController.Update(ref _flyCamera, dt);
+            }
+            else
+            {
+                _mapCameraController.Update(ref _mapCamera);
+            }
+
+            var camera = ActiveCamera;
+            _chunkDebug.Update(camera.Position);
+            _guiPlatform.NewFrame(dt, CameraOwnsMouse);
+            if (_cameraMode == CameraMode.Fly && _cameraController.Captured)
             {
                 Crosshair.Draw();
             }
 
-            _overlay.Draw(_stats, _gpu, _terrainRenderer, _camera);
-            _overlay.DrawChunkInfo(_chunkDebug, _terrain, _camera);
-            DrawDevPanel();
+            _overlay.Draw(_stats, _gpu, _terrainRenderer, camera);
+            _overlay.DrawChunkInfo(_chunkDebug, _terrain, camera);
+            DrawPanels(camera.Position);
             ImGui.Render();
             var updateMs = Stopwatch.GetElapsedTime(updateStart).TotalMilliseconds;
 
-            var timings = _frameRenderer.Render(_camera, ImGui.GetDrawData());
+            var timings = _frameRenderer.Render(camera, ImGui.GetDrawData());
             _stats.Record(frameSeconds, updateMs, timings.RecordMs, timings.SwapchainWaitMs, timings.SubmitMs);
         }
     }
@@ -141,11 +161,19 @@ public sealed unsafe class Game : IDisposable
         SDL_Quit();
     }
 
-    private void DrawDevPanel()
+    private void DrawPanels(Vector3 cameraPosition)
     {
+        var mode = _cameraMode;
+        var devPanelTop = QuickActionsPanel.Draw(ref mode, out var fitMap, _devPanel.Width) + 6f;
+        SetCameraMode(mode);
+        if (fitMap)
+        {
+            FrameMap();
+        }
+
         var speed = _cameraController.Speed;
         var view = _terrainRenderer.View;
-        _devPanel.Draw(_terrain, _camera.Position, ref view, ref speed);
+        _devPanel.Draw(_terrain, cameraPosition, ref view, ref speed, devPanelTop);
         _cameraController.Speed = speed;
         _terrainRenderer.View = view;
         ViewLegend.Draw(view);
@@ -161,6 +189,35 @@ public sealed unsafe class Game : IDisposable
         }
     }
 
+    /// <summary>Switches controller: Fly keeps its last pose and starts with a free cursor; Map has no fog.</summary>
+    private void SetCameraMode(CameraMode mode)
+    {
+        if (mode == _cameraMode)
+        {
+            return;
+        }
+
+        if (mode == CameraMode.Map)
+        {
+            _cameraController.ReleaseCursor();
+        }
+        else
+        {
+            _mapCameraController.Cancel();
+        }
+
+        _cameraMode = mode;
+        _frameRenderer.FogDensity = mode == CameraMode.Map ? 0f : FrameRenderer.DefaultFogDensity;
+    }
+
+    /// <summary>Map camera: top-down view of the whole map.</summary>
+    private void FrameMap()
+    {
+        var s = _terrain.Settings;
+        var height = (_terrain.MinHeight + _terrain.MaxHeight) * 0.5f;
+        _mapCameraController.Frame(Vector2.Zero, new Vector2(s.WorldSizeX, s.WorldSizeZ), height, _mapCamera.FovY);
+    }
+
     /// <summary>Fits the views to the map: altitude ramp over its actual height range, its water level.</summary>
     private void SyncViewWithMap() => _terrainRenderer.View = _terrainRenderer.View with
     {
@@ -174,8 +231,15 @@ public sealed unsafe class Game : IDisposable
         SDL_Event e;
         while (SDL_PollEvent(&e))
         {
-            ImGuiPlatform.ProcessEvent(e, _cameraController.OwnsMouse);
-            _cameraController.ProcessEvent(e, ImGuiPlatform.WantCaptureMouse);
+            ImGuiPlatform.ProcessEvent(e, CameraOwnsMouse);
+            if (_cameraMode == CameraMode.Fly)
+            {
+                _cameraController.ProcessEvent(e, ImGuiPlatform.WantCaptureMouse);
+            }
+            else
+            {
+                _mapCameraController.ProcessEvent(e, ImGuiPlatform.WantCaptureMouse);
+            }
 
             switch ((SDL_EventType)e.type)
             {
@@ -205,6 +269,10 @@ public sealed unsafe class Game : IDisposable
                     else if (e.key.scancode == SDL_Scancode.SDL_SCANCODE_F5)
                     {
                         _terrainRenderer.View = _terrainRenderer.View with { Contours = !_terrainRenderer.View.Contours };
+                    }
+                    else if (e.key.scancode == SDL_Scancode.SDL_SCANCODE_F6)
+                    {
+                        SetCameraMode(_cameraMode == CameraMode.Fly ? CameraMode.Map : CameraMode.Fly);
                     }
                     else if (e.key.scancode == SDL_Scancode.SDL_SCANCODE_F3)
                     {

@@ -6,7 +6,7 @@ using Slowtrip.Sim.Terrain;
 namespace Slowtrip.App.Gui;
 
 /// <summary>
-/// Developer panel docked to the right edge (toggle with F2): edits a copy of the terrain
+/// Developer panel docked to the right edge, scrollable when taller than the screen (toggle with F2): edits a copy of the terrain
 /// settings and requests a regeneration. With "Auto" on, a slider commits on release, never
 /// while dragging, so generation does not run every frame. Allocation-free while idle.
 /// </summary>
@@ -22,6 +22,9 @@ public sealed unsafe class DevPanel
     public DevPanel(in TerrainSettings current) => _edit = current;
 
     public bool Visible { get; set; } = true;
+
+    /// <summary>Width of the panel last frame, 0 before the first draw: other panels align on it.</summary>
+    public float Width { get; private set; }
 
     /// <summary>Regenerates as soon as an edit is committed.</summary>
     public bool AutoRegenerate { get; set; } = true;
@@ -40,7 +43,8 @@ public sealed unsafe class DevPanel
 
     /// <param name="view">Terrain view settings, edited in place.</param>
     /// <param name="cameraSpeed">Camera base speed, edited in place.</param>
-    public void Draw(TerrainMap map, Vector3 cameraPosition, ref TerrainView view, ref float cameraSpeed)
+    /// <param name="top">Y of the panel's top edge, in display coordinates.</param>
+    public void Draw(TerrainMap map, Vector3 cameraPosition, ref TerrainView view, ref float cameraSpeed, float top)
     {
         if (!Visible)
         {
@@ -48,10 +52,13 @@ public sealed unsafe class DevPanel
         }
 
         var display = ImGui.GetIO().DisplaySize;
-        ImGui.SetNextWindowPos(new Vector2(display.X - 10f, 10f), ImGuiCond.Always, new Vector2(1f, 0f));
+        ImGui.SetNextWindowPos(new Vector2(display.X - 10f, top), ImGuiCond.Always, new Vector2(1f, 0f));
+        // Auto-sized up to the bottom of the screen; taller contents scroll.
+        ImGui.SetNextWindowSizeConstraints(Vector2.Zero, new Vector2(float.MaxValue, MathF.Max(display.Y - top - 10f, 100f)));
         ImGui.SetNextWindowBgAlpha(0.8f);
         if (ImGui.Begin("Dev panel (F2)"u8, PanelFlags))
         {
+            Width = ImGui.GetWindowSize().X;
             Span<byte> buf = stackalloc byte[160];
             _committed = false;
 
