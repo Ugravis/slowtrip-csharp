@@ -47,7 +47,14 @@ public static class TerrainMesher
     private const float ShoreHeight = 2f;
 
     /// <summary>Half-height of the grass-to-rock transition around the tree line, in meters.</summary>
-    private const float TreeLineFade = 3f;
+    private const float TreeLineFade = 5f;
+
+    /// <summary>
+    /// Per-face random offset of the grass/rock thresholds (meters of height, and slope units):
+    /// border faces mix both instead of meeting on a clean cut.
+    /// </summary>
+    private const float TreeLineDither = 4f;
+    private const float SlopeDither = 0.035f;
 
     private static readonly Vector3 LowGrass = new(0.38f, 0.54f, 0.22f);
     private static readonly Vector3 HighGrass = new(0.27f, 0.42f, 0.18f);
@@ -128,7 +135,7 @@ public static class TerrainMesher
         Span<TerrainVertex> dst, ref int i, Vector3 p0, Vector3 p1, Vector3 p2, LandBlend b0, LandBlend b1, LandBlend b2, in TerrainSettings s, ulong hash)
     {
         var normal = Vector3.Normalize(Vector3.Cross(p1 - p0, p2 - p0));
-        var albedo = Jitter(FaceAlbedo(normal.Y, (p0.Y + p1.Y + p2.Y) / 3f, s.Biomes), hash, ColorJitter);
+        var albedo = Jitter(FaceAlbedo(normal.Y, (p0.Y + p1.Y + p2.Y) / 3f, s.Biomes, Dither(hash)), hash, ColorJitter);
 
         var packedNormal = PackSnorm(normal);
         var packedColor = PackUnorm(albedo) & 0x00FFFFFFu;
@@ -145,13 +152,15 @@ public static class TerrainMesher
         Color = color | ((uint)blend.Mountains << 24),
     };
 
-    private static Vector3 FaceAlbedo(float normalY, float height, in BiomeSettings b)
+    /// <param name="dither">Per-face random value in [-1, 1].</param>
+    private static Vector3 FaceAlbedo(float normalY, float height, in BiomeSettings b, float dither)
     {
         var slope = 1f - normalY;
+        var rockSlope = slope + (dither * SlopeDither);
         var grass = Vector3.Lerp(LowGrass, HighGrass, SmoothStep(b.PlainsHeight, b.HillsHeight + b.HillsRelief, height));
-        var treeLine = b.TreeLine + (b.FlatTreeLineBonus * (1f - SmoothStep(0.03f, 0.2f, slope)));
+        var treeLine = b.TreeLine + (b.FlatTreeLineBonus * (1f - SmoothStep(0.03f, 0.2f, slope))) + (dither * TreeLineDither);
         var ground = Vector3.Lerp(grass, Rock, SmoothStep(treeLine - TreeLineFade, treeLine + TreeLineFade, height));
-        var albedo = Vector3.Lerp(ground, Rock, SmoothStep(0.4f, 0.46f, slope)); // Short fade: crisp cliffs.
+        var albedo = Vector3.Lerp(ground, Rock, SmoothStep(0.36f, 0.48f, rockSlope));
 
         // Banks: lake bed under water, sand fading into grass just above it.
         var shore = 1f - SmoothStep(b.WaterLevel + (ShoreHeight * 0.75f), b.WaterLevel + ShoreHeight, height);
@@ -170,6 +179,9 @@ public static class TerrainMesher
         var hue = new Vector3(SignedByte(hash, 0), SignedByte(hash, 8), SignedByte(hash, 16));
         return albedo * brightness * (Vector3.One + (hue * HueJitter));
     }
+    /// <summary>Bits 24..39, unused by <see cref="Jitter"/>, to [-1, 1].</summary>
+    private static float Dither(ulong hash) => (((hash >> 24) & 0xFFFF) * (2f / 65535f)) - 1f;
+
     private static float SignedByte(ulong hash, int shift) => (((hash >> shift) & 0xFF) * (2f / 255f)) - 1f;
 
     private static float SmoothStep(float edge0, float edge1, float x)

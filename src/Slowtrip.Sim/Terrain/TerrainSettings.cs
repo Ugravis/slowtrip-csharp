@@ -29,7 +29,10 @@ public readonly record struct TerrainSettings
 
     public BiomeSettings Biomes { get; init; }
 
-    /// <summary>Radius, in meters, of the guaranteed dry plain around <see cref="SpawnCenter"/>. 0 disables it.</summary>
+    /// <summary>
+    /// Mean radius, in meters, of the guaranteed dry plain around <see cref="SpawnCenter"/>. The
+    /// outline is irregular: the radius varies by up to half around it. 0 disables it.
+    /// </summary>
     public float SpawnRadius { get; init; }
 
     /// <summary>Distance, in meters, over which the spawn plain blends into the surrounding terrain.</summary>
@@ -47,8 +50,8 @@ public readonly record struct TerrainSettings
         Octaves = 6,
         Jitter = 0.3f,
         Biomes = BiomeSettings.Default,
-        SpawnRadius = 80f,
-        SpawnFalloff = 140f,
+        SpawnRadius = 50f,
+        SpawnFalloff = 100f,
     };
 
     public int SamplesPerSide => ChunkCells + 1;

@@ -75,8 +75,11 @@ public sealed class TerrainField
     /// <summary>Elevation span, above the mountains threshold, over which a massif reaches full height.</summary>
     private const float MountainCoreWidth = 0.3f;
 
-    /// <summary>Share of plains relief removed at the spawn point: flatter ground, never under water.</summary>
-    private const float SpawnReliefDamping = 0.6f;
+    /// <summary>Spawn radius varies by up to this share around its mean: an irregular, seed-dependent outline.</summary>
+    private const float SpawnRadiusVariation = 0.5f;
+
+    /// <summary>Wavelength, in meters, of the spawn outline noise.</summary>
+    private const float SpawnOutlineWavelength = 70f;
 
     /// <summary>Share of the elevation field taken by ridged chains.</summary>
     private const float RangeShare = 0.45f;
@@ -93,6 +96,7 @@ public sealed class TerrainField
     private readonly SimplexNoise2D _wetness;
     private readonly SimplexNoise2D _detail;
     private readonly SimplexNoise2D _ranges;
+    private readonly SimplexNoise2D _spawn;
 
     public TerrainField(TerrainSettings settings)
     {
@@ -102,6 +106,7 @@ public sealed class TerrainField
         _detail = new SimplexNoise2D(LatticeHash.Hash(settings.Seed, 3, 0));
         _warp = new SimplexNoise2D(LatticeHash.Hash(settings.Seed, 4, 0));
         _ranges = new SimplexNoise2D(LatticeHash.Hash(settings.Seed, 5, 0));
+        _spawn = new SimplexNoise2D(LatticeHash.Hash(settings.Seed, 6, 0));
     }
 
     public BiomeWeights Weights(float worldX, float worldZ)
@@ -131,7 +136,7 @@ public sealed class TerrainField
         var detail = Eroded(_detail, worldX * f, worldZ * f, s.Octaves);
         var peaks = Math.Clamp((detail * 0.75f) + 0.5f, 0f, 1f); // Contrast: eroded fBm clusters near 0.
 
-        var height = b.PlainsHeight + (b.PlainsRelief * (1f - (SpawnReliefDamping * spawn)) * detail * (1f - upland))
+        var height = b.PlainsHeight + (b.PlainsRelief * detail * (1f - upland))
             + (upland * (b.HillsHeight - b.PlainsHeight + (b.HillsRelief * peaks)))
             + (massif * (b.MountainsHeight - b.HillsHeight + (s.HeightScale * massif * peaks)));
 
@@ -139,6 +144,9 @@ public sealed class TerrainField
         var lake = w.Lake / MathF.Max(w.Lake + w.Plains, 1e-6f) * (1f - upland);
         height += lake * (b.WaterLevel - b.LakeDepth - height);
         height = FlattenBanks(height, b.WaterLevel, b.BankWidth);
+
+        // Ordinary plain at spawn, but never a puddle: lift dips just above the banks.
+        height = MathF.Max(height, height + ((b.WaterLevel + b.BankWidth - height) * spawn));
 
         blend = LandBlend.From(w);
         biome = height < b.WaterLevel ? Biome.Lake : blend.Dominant;
@@ -153,8 +161,14 @@ public sealed class TerrainField
     {
         var s = _settings;
         var b = s.Biomes;
-        var distance = Vector2.Distance(new Vector2(x, z), s.SpawnCenter);
-        spawn = s.SpawnRadius <= 0f ? 0f : 1f - SmoothStep01((distance - s.SpawnRadius) / MathF.Max(s.SpawnFalloff, 1e-3f));
+        spawn = 0f;
+        if (s.SpawnRadius > 0f)
+        {
+            var f = 1.0 / SpawnOutlineWavelength;
+            var radius = s.SpawnRadius * (1f + (SpawnRadiusVariation * Fbm(_spawn, x * f, z * f, 2)));
+            var distance = Vector2.Distance(new Vector2(x, z), s.SpawnCenter);
+            spawn = 1f - SmoothStep01((distance - radius) / MathF.Max(s.SpawnFalloff, 1e-3f));
+        }
 
         Warp(ref x, ref z);
         var plains = b.HillsThreshold - (1.5f * b.BlendWidth);
