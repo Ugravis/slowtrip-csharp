@@ -35,6 +35,7 @@ public sealed unsafe class Game : IDisposable
     private readonly FreeCameraController _cameraController;
     private readonly FrameStats _stats = new();
     private readonly PerfOverlay _overlay = new();
+    private readonly DevPanel _devPanel;
     private Camera _camera;
     private SimClock _clock = new(SimStep);
     private bool _running = true;
@@ -64,6 +65,7 @@ public sealed unsafe class Game : IDisposable
         _chunkDebug = new ChunkDebugView(_terrain, _debugLines);
         _frameRenderer = new FrameRenderer(_gpu, _terrainRenderer, _debugLines, _guiRenderer);
         _cameraController = new FreeCameraController(_window);
+        _devPanel = new DevPanel(_terrain.Settings);
 
         var center = new Vector3(_terrain.Settings.WorldSizeX * 0.5f, 0f, _terrain.Settings.WorldSizeZ * 0.5f);
         center.Y = _terrain.SampleHeight(center.X, center.Z) + 40f;
@@ -105,6 +107,7 @@ public sealed unsafe class Game : IDisposable
 
             _overlay.Draw(_stats, _gpu, _terrainRenderer, _camera);
             _overlay.DrawChunkInfo(_chunkDebug, _terrain, _camera);
+            DrawDevPanel();
             ImGui.Render();
             var updateMs = Stopwatch.GetElapsedTime(updateStart).TotalMilliseconds;
 
@@ -133,6 +136,22 @@ public sealed unsafe class Game : IDisposable
         SDL_Quit();
     }
 
+    private void DrawDevPanel()
+    {
+        var speed = _cameraController.Speed;
+        _devPanel.Draw(_terrain, _camera.Position, ref speed);
+        _cameraController.Speed = speed;
+
+        if (_devPanel.TryTakeRegenerateRequest(out var settings))
+        {
+            // In place: chunk versions bump and the renderer remeshes over the next frames,
+            // keeping the old meshes on screen meanwhile.
+            var start = Stopwatch.GetTimestamp();
+            TerrainGenerator.Regenerate(_terrain, settings);
+            _devPanel.LastGenerationMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+        }
+    }
+
     private void PollEvents()
     {
         SDL_Event e;
@@ -156,6 +175,10 @@ public sealed unsafe class Game : IDisposable
                     if (e.key.scancode == SDL_Scancode.SDL_SCANCODE_F1)
                     {
                         _overlay.Visible = !_overlay.Visible;
+                    }
+                    else if (e.key.scancode == SDL_Scancode.SDL_SCANCODE_F2)
+                    {
+                        _devPanel.Visible = !_devPanel.Visible;
                     }
                     else if (e.key.scancode == SDL_Scancode.SDL_SCANCODE_F3)
                     {

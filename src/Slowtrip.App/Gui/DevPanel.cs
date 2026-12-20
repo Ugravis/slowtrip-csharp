@@ -1,0 +1,225 @@
+using System.Numerics;
+using Hexa.NET.ImGui;
+using Slowtrip.Sim.Terrain;
+
+namespace Slowtrip.App.Gui;
+
+/// <summary>
+/// Developer panel docked to the right edge (toggle with F2): edits a copy of the terrain
+/// settings and requests a regeneration. With "Auto" on, a slider commits on release, never
+/// while dragging, so generation does not run every frame. Allocation-free while idle.
+/// </summary>
+public sealed unsafe class DevPanel
+{
+    private const ImGuiWindowFlags PanelFlags = ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoSavedSettings
+        | ImGuiWindowFlags.NoFocusOnAppearing | ImGuiWindowFlags.NoNav | ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoCollapse;
+
+    private TerrainSettings _edit;
+    private bool _regenerate;
+    private bool _committed;
+
+    public DevPanel(in TerrainSettings current) => _edit = current;
+
+    public bool Visible { get; set; } = true;
+
+    /// <summary>Regenerates as soon as an edit is committed.</summary>
+    public bool AutoRegenerate { get; set; } = true;
+
+    /// <summary>Duration of the last (re)generation, shown in the panel.</summary>
+    public double LastGenerationMs { get; set; }
+
+    /// <summary>Returns true once per regeneration request, with the settings to generate.</summary>
+    public bool TryTakeRegenerateRequest(out TerrainSettings settings)
+    {
+        settings = _edit;
+        var requested = _regenerate;
+        _regenerate = false;
+        return requested;
+    }
+
+    /// <param name="cameraSpeed">Camera base speed, edited in place.</param>
+    public void Draw(TerrainMap map, Vector3 cameraPosition, ref float cameraSpeed)
+    {
+        if (!Visible)
+        {
+            return;
+        }
+
+        var display = ImGui.GetIO().DisplaySize;
+        ImGui.SetNextWindowPos(new Vector2(display.X - 10f, 10f), ImGuiCond.Always, new Vector2(1f, 0f));
+        ImGui.SetNextWindowBgAlpha(0.8f);
+        if (ImGui.Begin("Dev panel (F2)"u8, PanelFlags))
+        {
+            Span<byte> buf = stackalloc byte[160];
+            _committed = false;
+
+            DrawMap(buf, map);
+            DrawRelief();
+            DrawBiomes();
+
+            if (ImGui.CollapsingHeader("Camera"u8, ImGuiTreeNodeFlags.DefaultOpen))
+            {
+                ImGui.SliderFloat("Speed (m/s)"u8, ref cameraSpeed, 1f, 500f, "%.0f"u8, ImGuiSliderFlags.Logarithmic);
+                var biome = map.BiomeAt(cameraPosition.X, cameraPosition.Z);
+                ImGuiText.Line(buf, $"Ground {map.SampleHeight(cameraPosition.X, cameraPosition.Z):F1} m   biome ");
+                ImGui.SameLine(0f, 0f);
+                ImGui.TextUnformatted(BiomeName(biome));
+            }
+
+            if (_committed && AutoRegenerate)
+            {
+                _regenerate = true;
+            }
+        }
+
+        ImGui.End();
+    }
+
+    private void DrawMap(Span<byte> buf, TerrainMap map)
+    {
+        if (!ImGui.CollapsingHeader("Map"u8, ImGuiTreeNodeFlags.DefaultOpen))
+        {
+            return;
+        }
+
+        var s = map.Settings;
+        ImGuiText.Line(buf, $"Layout {s.ChunksX}x{s.ChunksZ} chunks x {s.ChunkCells} cells, {s.CellSize:F1} m ({s.WorldSizeX:F0} x {s.WorldSizeZ:F0} m)");
+        ImGuiText.Line(buf, $"Current seed {s.Seed}   last generation {LastGenerationMs:F1} ms");
+
+        var seed = _edit.Seed;
+        if (ImGui.InputScalar("Seed"u8, ImGuiDataType.U64, &seed))
+        {
+            _edit = _edit with { Seed = seed };
+        }
+
+        _committed |= ImGui.IsItemDeactivatedAfterEdit();
+
+        if (ImGui.Button("Random seed"u8))
+        {
+            _edit = _edit with { Seed = (ulong)Random.Shared.NextInt64() };
+            _regenerate = true;
+        }
+
+        ImGui.SameLine();
+        if (ImGui.Button("Regenerate"u8))
+        {
+            _regenerate = true;
+        }
+
+        ImGui.SameLine();
+        if (ImGui.Button("Defaults"u8))
+        {
+            _edit = TerrainSettings.Default with { Seed = _edit.Seed };
+            _regenerate = true;
+        }
+
+        ImGui.SameLine();
+        var auto = AutoRegenerate;
+        if (ImGui.Checkbox("Auto"u8, ref auto))
+        {
+            AutoRegenerate = auto;
+        }
+    }
+
+    private void DrawRelief()
+    {
+        if (!ImGui.CollapsingHeader("Relief"u8, ImGuiTreeNodeFlags.DefaultOpen))
+        {
+            return;
+        }
+
+        var e = _edit;
+        var heightScale = e.HeightScale;
+        var wavelength = e.BaseWavelength;
+        var octaves = e.Octaves;
+        var jitter = e.Jitter;
+        Slider("Mountain relief (m)"u8, ref heightScale, 0f, 250f);
+        Slider("Mountain wavelength (m)"u8, ref wavelength, 50f, 1000f);
+        if (ImGui.SliderInt("Mountain octaves"u8, ref octaves, 1, 8))
+        {
+            octaves = Math.Clamp(octaves, 1, 8);
+        }
+
+        _committed |= ImGui.IsItemDeactivatedAfterEdit();
+        Slider("Grid jitter"u8, ref jitter, 0f, 0.45f);
+        _edit = e with { HeightScale = heightScale, BaseWavelength = wavelength, Octaves = octaves, Jitter = jitter };
+    }
+
+    private void DrawBiomes()
+    {
+        if (!ImGui.CollapsingHeader("Biomes"u8, ImGuiTreeNodeFlags.DefaultOpen))
+        {
+            return;
+        }
+
+        var b = _edit.Biomes;
+        var region = b.RegionWavelength;
+        var blend = b.BlendWidth;
+        var hillsT = b.HillsThreshold;
+        var mountainsT = b.MountainsThreshold;
+        var lakeT = b.LakeThreshold;
+        var water = b.WaterLevel;
+        var plainsH = b.PlainsHeight;
+        var plainsR = b.PlainsRelief;
+        var hillsH = b.HillsHeight;
+        var hillsR = b.HillsRelief;
+        var mountainsH = b.MountainsHeight;
+        var lakeDepth = b.LakeDepth;
+        var snow = b.SnowLine;
+
+        Slider("Region size (m)"u8, ref region, 100f, 3000f);
+        Slider("Blend width"u8, ref blend, 0.01f, 0.25f);
+        ImGui.SeparatorText("Thresholds"u8);
+        Slider("Hills"u8, ref hillsT, 0f, 1f);
+        Slider("Mountains"u8, ref mountainsT, 0f, 1f);
+        Slider("Lakes"u8, ref lakeT, 0f, 1f);
+        ImGui.SeparatorText("Heights (m)"u8);
+        Slider("Water level"u8, ref water, -20f, 40f);
+        Slider("Plains height"u8, ref plainsH, -10f, 40f);
+        Slider("Plains relief"u8, ref plainsR, 0f, 20f);
+        Slider("Hills height"u8, ref hillsH, 0f, 60f);
+        Slider("Hills relief"u8, ref hillsR, 0f, 80f);
+        Slider("Mountains foot"u8, ref mountainsH, 0f, 80f);
+        Slider("Lake depth"u8, ref lakeDepth, 0f, 40f);
+        Slider("Snow line"u8, ref snow, 0f, 300f);
+
+        _edit = _edit with
+        {
+            Biomes = b with
+            {
+                RegionWavelength = region,
+                BlendWidth = blend,
+                HillsThreshold = hillsT,
+                MountainsThreshold = mountainsT,
+                LakeThreshold = lakeT,
+                WaterLevel = water,
+                PlainsHeight = plainsH,
+                PlainsRelief = plainsR,
+                HillsHeight = hillsH,
+                HillsRelief = hillsR,
+                MountainsHeight = mountainsH,
+                LakeDepth = lakeDepth,
+                SnowLine = snow,
+            },
+        };
+    }
+
+    private void Slider(ReadOnlySpan<byte> label, ref float value, float min, float max)
+    {
+        // Ctrl+click types a value: keep it in range so generation never sees invalid settings.
+        if (ImGui.SliderFloat(label, ref value, min, max))
+        {
+            value = Math.Clamp(value, min, max);
+        }
+
+        _committed |= ImGui.IsItemDeactivatedAfterEdit();
+    }
+
+    private static ReadOnlySpan<byte> BiomeName(Biome biome) => biome switch
+    {
+        Biome.Plains => "plains"u8,
+        Biome.Hills => "hills"u8,
+        Biome.Mountains => "mountains"u8,
+        _ => "lake"u8,
+    };
+}

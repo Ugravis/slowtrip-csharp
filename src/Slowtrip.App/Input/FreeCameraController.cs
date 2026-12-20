@@ -24,7 +24,12 @@ public sealed unsafe class FreeCameraController
         Apply(CursorActions.Capture);
     }
 
-    public float Speed => _logic.Speed;
+    /// <summary>Base speed, in m/s, clamped like the mouse wheel.</summary>
+    public float Speed
+    {
+        get => _logic.Speed;
+        set => _logic.Speed = Math.Clamp(value, FreeCameraLogic.MinSpeed, FreeCameraLogic.MaxSpeed);
+    }
 
     /// <inheritdoc cref="FreeCameraLogic.Captured"/>
     public bool Captured => _logic.Captured;
