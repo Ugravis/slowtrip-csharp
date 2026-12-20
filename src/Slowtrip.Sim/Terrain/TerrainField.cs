@@ -29,52 +29,46 @@ public readonly record struct BiomeWeights(float Plains, float Hills, float Moun
 }
 
 /// <summary>
-/// Continuous terrain function: world XZ to biome weights and height. Each biome has its own
-/// landform (gentle plains, rolling hills, ridged mountains, flat lake beds); heights blend by
-/// weight, so borders stay seamless. Deterministic per seed, allocation-free after construction.
+/// Continuous terrain function: world XZ to height and biome. One height function covers the
+/// whole map, so biomes have no seams and slopes vary naturally:
+/// <list type="bullet">
+/// <item>Domain warping bends every shape, so regions and coasts are never blobs.</item>
+/// <item>A low-frequency "elevation" field sets the base height and relief amplitude: plains,
+/// then hills, then massifs. Mountain mass grows gradually towards the core of the region, so
+/// a range is steep where elevation climbs fast and has long foothills elsewhere.</item>
+/// <item>Detail is an eroded fractal: octaves fade where the terrain is already steep, giving
+/// smooth slopes, rounded crests and valleys instead of spikes.</item>
+/// <item>Lakes carve lowlands where a "wetness" field is high, with gently sloping banks.</item>
+/// </list>
+/// Deterministic per seed, allocation-free after construction.
 /// </summary>
 public sealed class TerrainField
 {
-    private const float PlainsWavelength = 220f;
-    private const float HillsWavelength = 170f;
-    private const int PlainsOctaves = 3;
-    private const int HillsOctaves = 4;
+    /// <summary>Elevation span, above the mountains threshold, over which a massif reaches full height.</summary>
+    private const float MountainCoreWidth = 0.25f;
 
-    /// <summary>Elevation span, above the mountains threshold, over which peaks reach full relief.</summary>
-    private const float MountainCoreWidth = 0.18f;
+    /// <summary>How strongly accumulated slope damps finer octaves.</summary>
+    private const float Erosion = 0.35f;
 
     private readonly TerrainSettings _settings;
+    private readonly SimplexNoise2D _warp;
     private readonly SimplexNoise2D _elevation;
     private readonly SimplexNoise2D _wetness;
-    private readonly SimplexNoise2D _plains;
-    private readonly SimplexNoise2D _hills;
-    private readonly SimplexNoise2D _mountains;
+    private readonly SimplexNoise2D _detail;
 
     public TerrainField(TerrainSettings settings)
     {
         _settings = settings;
         _elevation = new SimplexNoise2D(LatticeHash.Hash(settings.Seed, 1, 0));
         _wetness = new SimplexNoise2D(LatticeHash.Hash(settings.Seed, 2, 0));
-        _plains = new SimplexNoise2D(LatticeHash.Hash(settings.Seed, 3, 0));
-        _hills = new SimplexNoise2D(LatticeHash.Hash(settings.Seed, 4, 0));
-        _mountains = new SimplexNoise2D(LatticeHash.Hash(settings.Seed, 5, 0));
+        _detail = new SimplexNoise2D(LatticeHash.Hash(settings.Seed, 3, 0));
+        _warp = new SimplexNoise2D(LatticeHash.Hash(settings.Seed, 4, 0));
     }
 
-    public BiomeWeights Weights(float worldX, float worldZ) =>
-        WeightsFrom(_settings.Biomes, Elevation(worldX, worldZ), Wetness(worldX, worldZ));
-
-    /// <summary>Region field ordering plains, hills and mountains, in [0, 1].</summary>
-    private float Elevation(float worldX, float worldZ)
+    public BiomeWeights Weights(float worldX, float worldZ)
     {
-        var f = 1.0 / _settings.Biomes.RegionWavelength;
-        return Unit(Fbm(_elevation, worldX * f, worldZ * f, 3));
-    }
-
-    /// <summary>Region field turning lowlands into lakes, in [0, 1]. Finer than elevation: lakes are smaller.</summary>
-    private float Wetness(float worldX, float worldZ)
-    {
-        var f = 1.7 / _settings.Biomes.RegionWavelength;
-        return Unit(Fbm(_wetness, worldX * f, worldZ * f, 2));
+        Warp(ref worldX, ref worldZ);
+        return WeightsFrom(_settings.Biomes, Elevation(worldX, worldZ), Wetness(worldX, worldZ));
     }
 
     /// <summary>
@@ -85,39 +79,59 @@ public sealed class TerrainField
     {
         var s = _settings;
         var b = s.Biomes;
+        Warp(ref worldX, ref worldZ);
         var elevation = Elevation(worldX, worldZ);
         var w = WeightsFrom(b, elevation, Wetness(worldX, worldZ));
 
-        // Landforms are evaluated only where they contribute.
-        var height = 0f;
-        if (w.Plains > 0f)
-        {
-            var f = 1.0 / PlainsWavelength;
-            height += w.Plains * (b.PlainsHeight + (b.PlainsRelief * Fbm(_plains, worldX * f, worldZ * f, PlainsOctaves)));
-        }
+        // Wide, asymmetric ramps: a massif rises over a long stretch of elevation towards its core,
+        // so it has foothills where elevation climbs slowly and steep sides only where it climbs fast.
+        var upland = SmoothStep01((elevation - b.HillsThreshold + b.BlendWidth) / (2f * b.BlendWidth));
+        var massif = SmoothStep01((elevation - b.MountainsThreshold + b.BlendWidth) / (b.BlendWidth + MountainCoreWidth));
 
-        if (w.Hills > 0f)
-        {
-            var f = 1.0 / HillsWavelength;
-            var n = Unit(Fbm(_hills, worldX * f, worldZ * f, HillsOctaves));
-            height += w.Hills * (b.HillsHeight + (b.HillsRelief * n));
-        }
+        var f = 1.0 / s.BaseWavelength;
+        var detail = Eroded(_detail, worldX * f, worldZ * f, s.Octaves);
+        var peaks = Math.Clamp((detail * 0.75f) + 0.5f, 0f, 1f); // Contrast: eroded fBm clusters near 0.
 
-        if (w.Mountains > 0f)
-        {
-            var f = 1.0 / s.BaseWavelength;
-            var core = Math.Clamp((elevation - b.MountainsThreshold) / MountainCoreWidth, 0f, 1f);
-            var relief = s.HeightScale * (0.35f + (0.65f * core));
-            height += w.Mountains * (b.MountainsHeight + (relief * Ridged(_mountains, worldX * f, worldZ * f, s.Octaves)));
-        }
+        var height = b.PlainsHeight + (b.PlainsRelief * detail * (1f - upland))
+            + (upland * (b.HillsHeight - b.PlainsHeight + (b.HillsRelief * peaks)))
+            + (massif * (b.MountainsHeight - b.HillsHeight + (s.HeightScale * massif * peaks)));
 
-        if (w.Lake > 0f)
-        {
-            height += w.Lake * (b.WaterLevel - b.LakeDepth);
-        }
+        // Lakes sink lowlands towards a bed below the water level; the smooth mask makes the banks.
+        var lake = w.Lake / MathF.Max(w.Lake + w.Plains, 1e-6f) * (1f - upland);
+        height += lake * (b.WaterLevel - b.LakeDepth - height);
 
         biome = height < b.WaterLevel ? Biome.Lake : (w with { Lake = 0f }).Dominant;
         return height;
+    }
+
+    /// <summary>Offsets a position by a smooth vector field, in meters.</summary>
+    private void Warp(ref float x, ref float z)
+    {
+        var b = _settings.Biomes;
+        if (b.WarpStrength <= 0f)
+        {
+            return;
+        }
+
+        var f = 1.0 / b.RegionWavelength;
+        var wx = Fbm(_warp, x * f, z * f, 3);
+        var wz = Fbm(_warp, (x * f) + 41.3, (z * f) - 17.9, 3);
+        x += wx * b.WarpStrength;
+        z += wz * b.WarpStrength;
+    }
+
+    /// <summary>Region field ordering plains, hills and mountains, in [0, 1].</summary>
+    private float Elevation(float worldX, float worldZ)
+    {
+        var f = 1.0 / _settings.Biomes.RegionWavelength;
+        return Unit(Fbm(_elevation, worldX * f, worldZ * f, 4));
+    }
+
+    /// <summary>Region field turning lowlands into lakes, in [0, 1]. Finer than elevation: lakes are smaller.</summary>
+    private float Wetness(float worldX, float worldZ)
+    {
+        var f = 3.0 / _settings.Biomes.RegionWavelength;
+        return Unit(Fbm(_wetness, worldX * f, worldZ * f, 3));
     }
 
     private static BiomeWeights WeightsFrom(in BiomeSettings b, float elevation, float wetness)
@@ -133,9 +147,13 @@ public sealed class TerrainField
 
     /// <summary>Smoothstep from threshold - width to threshold + width.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static float SmoothBand(float threshold, float width, float x)
+    private static float SmoothBand(float threshold, float width, float x) =>
+        SmoothStep01((x - threshold + width) / (2f * width));
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static float SmoothStep01(float t)
     {
-        var t = Math.Clamp((x - threshold + width) / (2f * width), 0f, 1f);
+        t = Math.Clamp(t, 0f, 1f);
         return t * t * (3f - (2f * t));
     }
 
@@ -160,23 +178,27 @@ public sealed class TerrainField
         return sum / norm;
     }
 
-    /// <summary>Ridged multifractal in [0, 1]: sharp crests where the noise crosses zero.</summary>
-    private static float Ridged(SimplexNoise2D noise, double x, double z, int octaves)
+    /// <summary>
+    /// Fractal sum, about [-1, 1], whose octaves fade with the slope accumulated by coarser ones
+    /// (derivative-damped fBm). Steep flanks stay smooth, detail gathers on crests and flats.
+    /// Octaves are rotated to break grid alignment.
+    /// </summary>
+    private static float Eroded(SimplexNoise2D noise, double x, double z, int octaves)
     {
+        const double Cos = 0.8, Sin = 0.6; // Rotation between octaves (about 37 degrees).
         var sum = 0f;
         var amplitude = 1f;
         var norm = 0f;
-        var weight = 1f;
+        float gx = 0f, gz = 0f;
         for (var o = 0; o < octaves; o++)
         {
-            var ridge = 1f - MathF.Abs(noise.Sample(x, z));
-            ridge *= ridge * weight;
-            weight = Math.Clamp(ridge * 2f, 0f, 1f); // Detail follows crests, valleys stay smooth.
-            sum += ridge * amplitude;
+            var n = noise.Sample(x, z, out var dx, out var dz);
+            gx += dx * amplitude;
+            gz += dz * amplitude;
+            sum += amplitude * n / (1f + (Erosion * ((gx * gx) + (gz * gz))));
             norm += amplitude;
             amplitude *= 0.5f;
-            x *= 2.0;
-            z *= 2.0;
+            (x, z) = (2.0 * ((Cos * x) - (Sin * z)), 2.0 * ((Sin * x) + (Cos * z)));
         }
 
         return sum / norm;

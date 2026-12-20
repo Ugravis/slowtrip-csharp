@@ -21,32 +21,36 @@ public struct TerrainVertex
 }
 
 /// <summary>
-/// Turns heightfield chunks into flat-shaded, non-indexed triangle lists. Albedo (biome, slope,
-/// snow line, shore, per-face jitter) is baked per face, so the GPU only lights. Lakes need no
-/// extra geometry: vertices below the water level are lifted onto it, and fully submerged faces
-/// become flat water faces. Allocation-free.
+/// Turns heightfield chunks into flat-shaded, non-indexed triangle lists. Albedo (altitude, slope,
+/// snow line, shore, per-face jitter) is baked per face, so the GPU only lights. Colors follow
+/// height and slope continuously, never biome labels, so there are no color seams.
+/// Each chunk ends with one water quad at the water level (degenerate when the chunk is dry):
+/// the depth test cuts it against the terrain, so shorelines follow the true intersection
+/// inside faces instead of the grid. Allocation-free.
 /// </summary>
 public static class TerrainMesher
 {
-    private const float ColorJitter = 0.06f;
-    private const float WaterColorJitter = 0.015f;
+    private const float ColorJitter = 0.05f;
+    private const float WaterColorJitter = 0.01f;
     private const float HueJitter = 0.02f;
     private const uint ColorSalt = 0xC0105;
+    private const int WaterVertices = 6;
 
-    /// <summary>Height band above the water level drawn as sand.</summary>
-    private const float ShoreHeight = 0.8f;
+    /// <summary>Height band above the water level where banks fade from sand to grass.</summary>
+    private const float ShoreHeight = 1.2f;
 
-    /// <summary>Height over which mountain grass fades into bare rock, above the mountain foot.</summary>
-    private const float TreeLineBand = 30f;
+    /// <summary>Height over which grass fades into bare rock, above the mountain foot.</summary>
+    private const float TreeLineBand = 35f;
 
-    private static readonly Vector3 PlainsGrass = new(0.36f, 0.52f, 0.20f);
-    private static readonly Vector3 HillsGrass = new(0.26f, 0.42f, 0.17f);
-    private static readonly Vector3 Rock = new(0.42f, 0.38f, 0.34f);
+    private static readonly Vector3 LowGrass = new(0.38f, 0.54f, 0.22f);
+    private static readonly Vector3 HighGrass = new(0.27f, 0.42f, 0.18f);
+    private static readonly Vector3 Rock = new(0.44f, 0.41f, 0.37f);
     private static readonly Vector3 Snow = new(0.90f, 0.92f, 0.95f);
-    private static readonly Vector3 Sand = new(0.68f, 0.62f, 0.44f);
-    private static readonly Vector3 Water = new(0.14f, 0.34f, 0.46f);
+    private static readonly Vector3 Sand = new(0.66f, 0.61f, 0.46f);
+    private static readonly Vector3 LakeBed = new(0.36f, 0.34f, 0.26f);
+    private static readonly Vector3 Water = new(0.20f, 0.38f, 0.50f);
 
-    public static int VertexCount(TerrainSettings s) => s.ChunkCells * s.ChunkCells * 6;
+    public static int VertexCount(TerrainSettings s) => (s.ChunkCells * s.ChunkCells * 6) + WaterVertices;
 
     public static void BuildVertices(TerrainMap map, TerrainChunk chunk, Span<TerrainVertex> destination)
     {
@@ -65,26 +69,54 @@ public static class TerrainMesher
                 var b = map.GetVertex(gx, gz + 1);
                 var c = map.GetVertex(gx + 1, gz);
                 var d = map.GetVertex(gx + 1, gz + 1);
-                var biome = chunk.BiomeAt(x, z);
 
-                WriteFace(destination, ref i, a, b, c, biome, s, LatticeHash.Hash(s.Seed, gx, gz, ColorSalt));
-                WriteFace(destination, ref i, c, b, d, biome, s, LatticeHash.Hash(s.Seed, gx, gz, ColorSalt + 1));
+                WriteFace(destination, ref i, a, b, c, s, LatticeHash.Hash(s.Seed, gx, gz, ColorSalt));
+                WriteFace(destination, ref i, c, b, d, s, LatticeHash.Hash(s.Seed, gx, gz, ColorSalt + 1));
             }
         }
+
+        WriteWater(destination[i..], chunk, s);
     }
 
-    private static void WriteFace(Span<TerrainVertex> dst, ref int i, Vector3 p0, Vector3 p1, Vector3 p2, Biome biome, in TerrainSettings s, ulong hash)
+    /// <summary>
+    /// Water plane over the chunk's nominal square: neighbours tile exactly, and map edges are
+    /// straight. Collapsed to a point (culled for free) when no sample lies below the water.
+    /// </summary>
+    private static void WriteWater(Span<TerrainVertex> dst, TerrainChunk chunk, in TerrainSettings s)
     {
-        var water = s.Biomes.WaterLevel;
-        var submerged = p0.Y <= water && p1.Y <= water && p2.Y <= water;
-        p0.Y = MathF.Max(p0.Y, water);
-        p1.Y = MathF.Max(p1.Y, water);
-        p2.Y = MathF.Max(p2.Y, water);
+        var level = s.Biomes.WaterLevel;
+        var wet = false;
+        foreach (var h in chunk.Heights)
+        {
+            if (h < level)
+            {
+                wet = true;
+                break;
+            }
+        }
 
-        var normal = submerged ? Vector3.UnitY : Vector3.Normalize(Vector3.Cross(p1 - p0, p2 - p0));
-        var albedo = submerged
-            ? Jitter(Water, hash, WaterColorJitter)
-            : Jitter(FaceAlbedo(biome, normal.Y, MathF.Min(p0.Y, MathF.Min(p1.Y, p2.Y)), (p0.Y + p1.Y + p2.Y) / 3f, s.Biomes), hash, ColorJitter);
+        var size = wet ? s.ChunkWorldSize : 0f;
+        var x0 = chunk.ChunkX * s.ChunkWorldSize;
+        var z0 = chunk.ChunkZ * s.ChunkWorldSize;
+        var a = new Vector3(x0, level, z0);
+        var b = new Vector3(x0, level, z0 + size);
+        var c = new Vector3(x0 + size, level, z0);
+        var d = new Vector3(x0 + size, level, z0 + size);
+
+        var normal = PackSnorm(Vector3.UnitY);
+        var color = PackUnorm(Jitter(Water, LatticeHash.Hash(s.Seed, chunk.ChunkX, chunk.ChunkZ, ColorSalt + 2), WaterColorJitter));
+        dst[0] = new TerrainVertex { Position = a, Normal = normal, Color = color };
+        dst[1] = new TerrainVertex { Position = b, Normal = normal, Color = color };
+        dst[2] = new TerrainVertex { Position = c, Normal = normal, Color = color };
+        dst[3] = new TerrainVertex { Position = c, Normal = normal, Color = color };
+        dst[4] = new TerrainVertex { Position = b, Normal = normal, Color = color };
+        dst[5] = new TerrainVertex { Position = d, Normal = normal, Color = color };
+    }
+
+    private static void WriteFace(Span<TerrainVertex> dst, ref int i, Vector3 p0, Vector3 p1, Vector3 p2, in TerrainSettings s, ulong hash)
+    {
+        var normal = Vector3.Normalize(Vector3.Cross(p1 - p0, p2 - p0));
+        var albedo = Jitter(FaceAlbedo(normal.Y, (p0.Y + p1.Y + p2.Y) / 3f, s.Biomes), hash, ColorJitter);
 
         var packedNormal = PackSnorm(normal);
         var packedColor = PackUnorm(albedo);
@@ -93,25 +125,20 @@ public static class TerrainMesher
         dst[i++] = new TerrainVertex { Position = p2, Normal = packedNormal, Color = packedColor };
     }
 
-    private static Vector3 FaceAlbedo(Biome biome, float normalY, float minHeight, float height, in BiomeSettings b)
+    private static Vector3 FaceAlbedo(float normalY, float height, in BiomeSettings b)
     {
         var slope = 1f - normalY;
-        if (minHeight <= b.WaterLevel + ShoreHeight && slope < 0.3f)
-        {
-            return Sand;
-        }
+        var grass = Vector3.Lerp(LowGrass, HighGrass, SmoothStep(b.PlainsHeight, b.HillsHeight + b.HillsRelief, height));
+        var ground = Vector3.Lerp(grass, Rock, SmoothStep(b.MountainsHeight, b.MountainsHeight + TreeLineBand, height));
+        var albedo = Vector3.Lerp(ground, Rock, SmoothStep(0.3f, 0.5f, slope));
 
-        var ground = biome switch
-        {
-            Biome.Hills => HillsGrass,
-            Biome.Mountains => Vector3.Lerp(HillsGrass, Rock, SmoothStep(b.MountainsHeight, b.MountainsHeight + TreeLineBand, height)),
-            _ => PlainsGrass,
-        };
-
-        var albedo = Vector3.Lerp(ground, Rock, SmoothStep(0.25f, 0.45f, slope));
+        // Banks: lake bed under water, sand fading into grass just above it.
+        var shore = 1f - SmoothStep(b.WaterLevel, b.WaterLevel + ShoreHeight, height);
+        albedo = Vector3.Lerp(albedo, Sand, shore * (1f - SmoothStep(0.25f, 0.4f, slope)));
+        albedo = Vector3.Lerp(albedo, LakeBed, SmoothStep(b.WaterLevel, b.WaterLevel - 1.5f, height));
 
         // Snow holds on gentle slopes only, so crests show rock.
-        var snow = SmoothStep(b.SnowLine - 4f, b.SnowLine + 4f, height) * (1f - SmoothStep(0.45f, 0.6f, slope));
+        var snow = SmoothStep(b.SnowLine - 6f, b.SnowLine + 6f, height) * (1f - SmoothStep(0.4f, 0.55f, slope));
         return Vector3.Lerp(albedo, Snow, snow);
     }
 

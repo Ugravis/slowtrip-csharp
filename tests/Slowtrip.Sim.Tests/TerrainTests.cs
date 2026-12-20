@@ -38,6 +38,22 @@ public class TerrainTests
     }
 
     [Fact]
+    public void Noise_Gradient_MatchesFiniteDifference()
+    {
+        var noise = new SimplexNoise2D(9);
+        const double H = 1e-4;
+        for (var i = 0; i < 200; i++)
+        {
+            double x = i * 0.137, y = i * -0.071;
+            var v = noise.Sample(x, y, out var dx, out var dy);
+
+            Assert.Equal(noise.Sample(x, y), v);
+            Assert.Equal((noise.Sample(x + H, y) - noise.Sample(x - H, y)) / (2 * H), dx, 1e-2);
+            Assert.Equal((noise.Sample(x, y + H) - noise.Sample(x, y - H)) / (2 * H), dy, 1e-2);
+        }
+    }
+
+    [Fact]
     public void Generate_NeighbourChunks_ShareBorderSamples()
     {
         var map = TerrainGenerator.Generate(Small);

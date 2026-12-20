@@ -10,6 +10,9 @@ public readonly record struct BiomeSettings
     /// <summary>Wavelength of the region fields, in meters: the typical biome patch size.</summary>
     public float RegionWavelength { get; init; }
 
+    /// <summary>Max displacement of the domain warp, in meters: bends region shapes and coasts.</summary>
+    public float WarpStrength { get; init; }
+
     /// <summary>Width of the blend band around each threshold, in normalized field units.</summary>
     public float BlendWidth { get; init; }
 
@@ -41,18 +44,19 @@ public readonly record struct BiomeSettings
 
     public static BiomeSettings Default => new()
     {
-        RegionWavelength = 700f,
-        BlendWidth = 0.06f,
-        HillsThreshold = 0.47f,
-        MountainsThreshold = 0.6f,
-        LakeThreshold = 0.6f,
+        RegionWavelength = 650f,
+        WarpStrength = 80f,
+        BlendWidth = 0.12f,
+        HillsThreshold = 0.46f,
+        MountainsThreshold = 0.56f,
+        LakeThreshold = 0.63f,
         WaterLevel = 4f,
-        PlainsHeight = 6.5f,
-        PlainsRelief = 2f,
-        HillsHeight = 9f,
-        HillsRelief = 26f,
-        MountainsHeight = 18f,
-        LakeDepth = 7f,
-        SnowLine = 85f,
+        PlainsHeight = 9f,
+        PlainsRelief = 8f,
+        HillsHeight = 16f,
+        HillsRelief = 34f,
+        MountainsHeight = 30f,
+        LakeDepth = 8f,
+        SnowLine = 120f,
     };
 }

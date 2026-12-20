@@ -15,13 +15,13 @@ public readonly record struct TerrainSettings
 
     public ulong Seed { get; init; }
 
-    /// <summary>Mountain relief above <see cref="BiomeSettings.MountainsHeight"/>, in meters.</summary>
+    /// <summary>Mountain relief (mass plus detail) above <see cref="BiomeSettings.MountainsHeight"/>, in meters.</summary>
     public float HeightScale { get; init; }
 
-    /// <summary>Wavelength of the lowest mountain noise octave, in meters.</summary>
+    /// <summary>Wavelength of the lowest detail octave, in meters. Shared by every biome.</summary>
     public float BaseWavelength { get; init; }
 
-    /// <summary>Mountain noise octaves. Plains and hills use fewer.</summary>
+    /// <summary>Detail noise octaves.</summary>
     public int Octaves { get; init; }
 
     /// <summary>Max horizontal sample displacement, as a fraction of <see cref="CellSize"/>. Must be below 0.5.</summary>
@@ -36,8 +36,8 @@ public readonly record struct TerrainSettings
         ChunksZ = 16,
         CellSize = 2f,
         Seed = 1337,
-        HeightScale = 90f,
-        BaseWavelength = 320f,
+        HeightScale = 110f,
+        BaseWavelength = 280f,
         Octaves = 6,
         Jitter = 0.3f,
         Biomes = BiomeSettings.Default,

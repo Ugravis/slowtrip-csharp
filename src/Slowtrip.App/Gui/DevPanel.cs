@@ -134,8 +134,8 @@ public sealed unsafe class DevPanel
         var octaves = e.Octaves;
         var jitter = e.Jitter;
         Slider("Mountain relief (m)"u8, ref heightScale, 0f, 250f);
-        Slider("Mountain wavelength (m)"u8, ref wavelength, 50f, 1000f);
-        if (ImGui.SliderInt("Mountain octaves"u8, ref octaves, 1, 8))
+        Slider("Detail wavelength (m)"u8, ref wavelength, 50f, 1000f);
+        if (ImGui.SliderInt("Detail octaves"u8, ref octaves, 1, 8))
         {
             octaves = Math.Clamp(octaves, 1, 8);
         }
@@ -154,6 +154,7 @@ public sealed unsafe class DevPanel
 
         var b = _edit.Biomes;
         var region = b.RegionWavelength;
+        var warp = b.WarpStrength;
         var blend = b.BlendWidth;
         var hillsT = b.HillsThreshold;
         var mountainsT = b.MountainsThreshold;
@@ -168,6 +169,7 @@ public sealed unsafe class DevPanel
         var snow = b.SnowLine;
 
         Slider("Region size (m)"u8, ref region, 100f, 3000f);
+        Slider("Warp (m)"u8, ref warp, 0f, 300f);
         Slider("Blend width"u8, ref blend, 0.01f, 0.25f);
         ImGui.SeparatorText("Thresholds"u8);
         Slider("Hills"u8, ref hillsT, 0f, 1f);
@@ -188,6 +190,7 @@ public sealed unsafe class DevPanel
             Biomes = b with
             {
                 RegionWavelength = region,
+                WarpStrength = warp,
                 BlendWidth = blend,
                 HillsThreshold = hillsT,
                 MountainsThreshold = mountainsT,
