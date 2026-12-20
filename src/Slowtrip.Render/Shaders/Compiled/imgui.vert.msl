@@ -1,0 +1,34 @@
+#include <metal_stdlib>
+#include <simd/simd.h>
+
+using namespace metal;
+
+struct Transform
+{
+    float2 Scale;
+    float2 Translate;
+};
+
+struct main0_out
+{
+    float2 _entryPointOutput_Uv [[user(locn0)]];
+    float4 _entryPointOutput_Color [[user(locn1)]];
+    float4 gl_Position [[position]];
+};
+
+struct main0_in
+{
+    float2 input_Position [[attribute(0)]];
+    float2 input_Uv [[attribute(1)]];
+    float4 input_Color [[attribute(2)]];
+};
+
+vertex main0_out main0(main0_in in [[stage_in]], constant Transform& _25 [[buffer(0)]])
+{
+    main0_out out = {};
+    out.gl_Position = float4((in.input_Position * _25.Scale) + _25.Translate, 0.0, 1.0);
+    out._entryPointOutput_Uv = in.input_Uv;
+    out._entryPointOutput_Color = in.input_Color;
+    return out;
+}
+

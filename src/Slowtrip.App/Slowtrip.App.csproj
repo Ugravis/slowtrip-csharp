@@ -6,6 +6,7 @@
     <PublishAot>true</PublishAot>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../Slowtrip.Render/Slowtrip.Render.csproj" />
     <ProjectReference Include="../Slowtrip.Sim/Slowtrip.Sim.csproj" />
   </ItemGroup>
 </Project>

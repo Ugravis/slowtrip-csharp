@@ -12,6 +12,21 @@ Requires the .NET 10 SDK (see `global.json`).
 dotnet build Slowtrip.slnx
 dotnet test --solution Slowtrip.slnx
 dotnet run --project src/Slowtrip.App
+dotnet run --project src/Slowtrip.App -- --benchmark 10   # uncapped, prints frame stats
+```
+
+Controls: hold right mouse to look, WASD to move, Q/E down/up, Shift to boost,
+mouse wheel for speed, F1 to toggle the performance overlay, F3 to toggle chunk borders and info
+(or start with `--chunks`), Esc to quit.
+
+### Shaders
+
+Shaders are written in HLSL (`src/Slowtrip.Render/Shaders`) and compiled to SPIR-V and MSL.
+Compiled outputs are committed, so a normal build needs no shader toolchain. After editing a shader:
+
+```sh
+brew install glslang spirv-cross   # once
+./scripts/compile-shaders.sh
 ```
 
 Daily builds run on the JIT. NativeAOT is only used for releases:
@@ -25,7 +40,8 @@ dotnet publish src/Slowtrip.App -c Release -r <rid>   # linux-x64, win-x64, osx-
 | Path | Role |
 |---|---|
 | `src/Slowtrip.Sim` | Simulation. No reference to rendering, SDL or UI. Testable headless. |
-| `src/Slowtrip.App` | Entry point, windowing, rendering. |
+| `src/Slowtrip.Render` | SDL_GPU rendering (terrain, Dear ImGui). Reads sim state, never writes it. |
+| `src/Slowtrip.App` | Entry point, window, main loop, input, debug overlay. |
 | `tests/` | Unit tests (xUnit v3). |
 
 ## Workflow
