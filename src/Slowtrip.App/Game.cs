@@ -41,7 +41,8 @@ public sealed unsafe class Game : IDisposable
     private bool _running = true;
     private bool _menusWarmed;
 
-    public Game(bool gpuDebug)
+    /// <param name="seed">Terrain seed.</param>
+    public Game(bool gpuDebug, ulong seed)
     {
         if (!SDL_Init(SDL_InitFlags.SDL_INIT_VIDEO))
         {
@@ -59,7 +60,7 @@ public sealed unsafe class Game : IDisposable
         _uiScale = new UiScale();
         _guiRenderer = new ImGuiRenderer(_gpu);
 
-        _terrain = TerrainGenerator.Generate(TerrainSettings.Default);
+        _terrain = TerrainGenerator.Generate(TerrainSettings.Default with { Seed = seed });
         _terrainRenderer = new TerrainRenderer(_gpu, _terrain);
         _debugLines = new DebugLineRenderer(_gpu);
         _chunkDebug = new ChunkDebugView(_terrain, _debugLines);

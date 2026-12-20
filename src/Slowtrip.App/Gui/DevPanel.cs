@@ -166,6 +166,8 @@ public sealed unsafe class DevPanel
         var hillsR = b.HillsRelief;
         var mountainsH = b.MountainsHeight;
         var lakeDepth = b.LakeDepth;
+        var bank = b.BankWidth;
+        var treeLine = b.TreeLine;
         var snow = b.SnowLine;
 
         Slider("Region size (m)"u8, ref region, 100f, 3000f);
@@ -183,6 +185,8 @@ public sealed unsafe class DevPanel
         Slider("Hills relief"u8, ref hillsR, 0f, 80f);
         Slider("Mountains foot"u8, ref mountainsH, 0f, 80f);
         Slider("Lake depth"u8, ref lakeDepth, 0f, 40f);
+        Slider("Bank width"u8, ref bank, 0f, 10f);
+        Slider("Tree line"u8, ref treeLine, 0f, 250f);
         Slider("Snow line"u8, ref snow, 0f, 300f);
 
         _edit = _edit with
@@ -202,6 +206,8 @@ public sealed unsafe class DevPanel
                 HillsRelief = hillsR,
                 MountainsHeight = mountainsH,
                 LakeDepth = lakeDepth,
+                BankWidth = bank,
+                TreeLine = treeLine,
                 SnowLine = snow,
             },
         };

@@ -1,16 +1,27 @@
 using Slowtrip.App;
 
-// Usage: slowtrip [--benchmark <seconds>] [--chunks]
+using Slowtrip.Sim.Terrain;
+
+// Usage: slowtrip [--benchmark <seconds>] [--seed <n>] [--chunks]
 //   --benchmark: runs uncapped (no VSync) for N seconds, then prints frame statistics.
+//                Uses the default seed unless --seed is given, so runs stay comparable.
+//   --seed:      terrain seed. Without it (and outside benchmarks), a random seed per launch.
 //   --chunks:    starts with chunk borders visible (same as F3).
 var benchmarkSeconds = 0.0;
+ulong? seedArg = null;
 for (var i = 0; i < args.Length - 1; i++)
 {
     if (args[i] == "--benchmark")
     {
         benchmarkSeconds = double.Parse(args[i + 1], System.Globalization.CultureInfo.InvariantCulture);
     }
+    else if (args[i] == "--seed")
+    {
+        seedArg = ulong.Parse(args[i + 1], System.Globalization.CultureInfo.InvariantCulture);
+    }
 }
+
+var seed = seedArg ?? (benchmarkSeconds > 0 ? TerrainSettings.Default.Seed : (ulong)Random.Shared.NextInt64());
 
 var showChunks = args.Contains("--chunks");
 
@@ -20,7 +31,7 @@ const bool gpuDebug = true;
 const bool gpuDebug = false;
 #endif
 
-using var game = new Game(gpuDebug);
+using var game = new Game(gpuDebug, seed);
 if (benchmarkSeconds > 0)
 {
     game.SetVSync(false);
@@ -31,5 +42,5 @@ game.Run(benchmarkSeconds);
 
 if (benchmarkSeconds > 0)
 {
-    Console.WriteLine($"slowtrip benchmark ({benchmarkSeconds:F0} s): {game.Summary()}");
+    Console.WriteLine($"slowtrip benchmark ({benchmarkSeconds:F0} s, seed {seed}): {game.Summary()}");
 }

@@ -36,6 +36,12 @@ public readonly record struct BiomeSettings
     /// <summary>Foot height of mountains. Their relief is <see cref="TerrainSettings.HeightScale"/>.</summary>
     public float MountainsHeight { get; init; }
 
+    /// <summary>Height range around the water level flattened into beaches and shallows, in meters.</summary>
+    public float BankWidth { get; init; }
+
+    /// <summary>Height above which grass gives way to bare rock.</summary>
+    public float TreeLine { get; init; }
+
     /// <summary>Lake bed depth below <see cref="WaterLevel"/>.</summary>
     public float LakeDepth { get; init; }
 
@@ -46,10 +52,10 @@ public readonly record struct BiomeSettings
     {
         RegionWavelength = 650f,
         WarpStrength = 80f,
-        BlendWidth = 0.12f,
-        HillsThreshold = 0.46f,
-        MountainsThreshold = 0.56f,
-        LakeThreshold = 0.63f,
+        BlendWidth = 0.18f,
+        HillsThreshold = 0.6f,
+        MountainsThreshold = 0.68f,
+        LakeThreshold = 0.68f,
         WaterLevel = 4f,
         PlainsHeight = 9f,
         PlainsRelief = 8f,
@@ -57,6 +63,8 @@ public readonly record struct BiomeSettings
         HillsRelief = 34f,
         MountainsHeight = 30f,
         LakeDepth = 8f,
+        BankWidth = 3f,
+        TreeLine = 70f,
         SnowLine = 120f,
     };
 }

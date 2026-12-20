@@ -36,11 +36,11 @@ public static class TerrainMesher
     private const uint ColorSalt = 0xC0105;
     private const int WaterVertices = 6;
 
-    /// <summary>Height band above the water level where banks fade from sand to grass.</summary>
-    private const float ShoreHeight = 1.2f;
+    /// <summary>Height above the water level drawn as sand. The fade to grass takes its last quarter.</summary>
+    private const float ShoreHeight = 2f;
 
-    /// <summary>Height over which grass fades into bare rock, above the mountain foot.</summary>
-    private const float TreeLineBand = 35f;
+    /// <summary>Half-height of the grass-to-rock transition around the tree line, in meters.</summary>
+    private const float TreeLineFade = 3f;
 
     private static readonly Vector3 LowGrass = new(0.38f, 0.54f, 0.22f);
     private static readonly Vector3 HighGrass = new(0.27f, 0.42f, 0.18f);
@@ -129,11 +129,11 @@ public static class TerrainMesher
     {
         var slope = 1f - normalY;
         var grass = Vector3.Lerp(LowGrass, HighGrass, SmoothStep(b.PlainsHeight, b.HillsHeight + b.HillsRelief, height));
-        var ground = Vector3.Lerp(grass, Rock, SmoothStep(b.MountainsHeight, b.MountainsHeight + TreeLineBand, height));
-        var albedo = Vector3.Lerp(ground, Rock, SmoothStep(0.3f, 0.5f, slope));
+        var ground = Vector3.Lerp(grass, Rock, SmoothStep(b.TreeLine - TreeLineFade, b.TreeLine + TreeLineFade, height));
+        var albedo = Vector3.Lerp(ground, Rock, SmoothStep(0.4f, 0.46f, slope)); // Short fade: crisp cliffs.
 
         // Banks: lake bed under water, sand fading into grass just above it.
-        var shore = 1f - SmoothStep(b.WaterLevel, b.WaterLevel + ShoreHeight, height);
+        var shore = 1f - SmoothStep(b.WaterLevel + (ShoreHeight * 0.75f), b.WaterLevel + ShoreHeight, height);
         albedo = Vector3.Lerp(albedo, Sand, shore * (1f - SmoothStep(0.25f, 0.4f, slope)));
         albedo = Vector3.Lerp(albedo, LakeBed, SmoothStep(b.WaterLevel, b.WaterLevel - 1.5f, height));
 

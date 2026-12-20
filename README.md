@@ -15,6 +15,8 @@ dotnet run --project src/Slowtrip.App
 dotnet run --project src/Slowtrip.App -- --benchmark 10   # uncapped, prints frame stats
 ```
 
+Each launch uses a random terrain seed (shown in the dev panel); pass `--seed <n>` to reproduce one.
+
 Controls: the mouse is captured at start and moving it looks around. Esc frees the cursor;
 while free, left-drag looks around (the cursor stays put) and a plain left click (outside the UI)
 captures it again. Cmd (macOS) / Ctrl with + / - / 0 zooms the UI in, out, or back to 100%.

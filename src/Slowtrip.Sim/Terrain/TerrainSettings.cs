@@ -32,8 +32,8 @@ public readonly record struct TerrainSettings
     public static TerrainSettings Default => new()
     {
         ChunkCells = 32,
-        ChunksX = 16,
-        ChunksZ = 16,
+        ChunksX = 15,
+        ChunksZ = 15,
         CellSize = 2f,
         Seed = 1337,
         HeightScale = 110f,
