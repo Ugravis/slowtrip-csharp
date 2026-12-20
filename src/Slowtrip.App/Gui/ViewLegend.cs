@@ -1,0 +1,112 @@
+using System.Numerics;
+using Hexa.NET.ImGui;
+using Slowtrip.Render.Terrain;
+
+namespace Slowtrip.App.Gui;
+
+/// <summary>
+/// Legend of the active terrain view, docked bottom-left. Hidden in <see cref="TerrainViewMode.Normal"/>.
+/// Colors come from <see cref="TerrainPalette"/>, like the shader's. Allocation-free.
+/// </summary>
+public static unsafe class ViewLegend
+{
+    private const ImGuiWindowFlags Flags = ImGuiWindowFlags.NoDecoration | ImGuiWindowFlags.AlwaysAutoResize
+        | ImGuiWindowFlags.NoSavedSettings | ImGuiWindowFlags.NoFocusOnAppearing | ImGuiWindowFlags.NoNav | ImGuiWindowFlags.NoInputs;
+
+    private static readonly string[] BiomeNames = ["Plains", "Hills", "Mountains", "Lake"];
+
+    public static void Draw(in TerrainView view)
+    {
+        if (view.Mode == TerrainViewMode.Normal)
+        {
+            return;
+        }
+
+        var display = ImGui.GetIO().DisplaySize;
+        ImGui.SetNextWindowPos(new Vector2(10f, display.Y - 10f), ImGuiCond.Always, new Vector2(0f, 1f));
+        ImGui.SetNextWindowBgAlpha(0.75f);
+        if (ImGui.Begin("legend"u8, Flags))
+        {
+            Span<byte> buf = stackalloc byte[96];
+            ImGui.TextUnformatted(TerrainView.Name(view.Mode));
+            ImGui.Separator();
+            switch (view.Mode)
+            {
+                case TerrainViewMode.Biomes:
+                    var biomes = TerrainPalette.BiomeColors;
+                    for (var i = 0; i < biomes.Length; i++)
+                    {
+                        Swatch(biomes[i]);
+                        ImGuiText.Line(buf, $"{BiomeNames[i]}");
+                    }
+
+                    break;
+                case TerrainViewMode.Altitude:
+                    AltitudeBar(buf, view);
+                    break;
+                case TerrainViewMode.Slope:
+                    var colors = TerrainPalette.SlopeColors;
+                    var bounds = TerrainPalette.SlopeBounds;
+                    for (var i = 0; i < colors.Length; i++)
+                    {
+                        Swatch(colors[i]);
+                        var low = i == 0 ? 0f : bounds[i - 1];
+                        if (i == colors.Length - 1)
+                        {
+                            ImGuiText.Line(buf, $"> {low:F0}°");
+                        }
+                        else
+                        {
+                            ImGuiText.Line(buf, $"{low:F0} - {bounds[i]:F0}°");
+                        }
+                    }
+
+                    break;
+            }
+
+            if (view.Contours)
+            {
+                ImGui.Separator();
+                ImGuiText.Line(buf, $"Contours every {view.ContourInterval:F0} m");
+            }
+        }
+
+        ImGui.End();
+    }
+
+    /// <summary>Color square on the current line; the caller's text follows on the same line.</summary>
+    private static void Swatch(Vector3 color)
+    {
+        var size = ImGui.GetTextLineHeight();
+        var p = ImGui.GetCursorScreenPos();
+        ImGui.GetWindowDrawList().AddRectFilled(p, p + new Vector2(size * 1.6f, size), ImGui.ColorConvertFloat4ToU32(new Vector4(color, 1f)));
+        ImGui.Dummy(new Vector2(size * 1.6f, size));
+        ImGui.SameLine();
+    }
+
+    /// <summary>Horizontal ramp with its min, middle and max altitudes underneath.</summary>
+    private static void AltitudeBar(Span<byte> buf, in TerrainView view)
+    {
+        var ramp = TerrainPalette.AltitudeRamp;
+        var height = ImGui.GetTextLineHeight();
+        var width = height * 14f;
+        var segment = width / (ramp.Length - 1);
+        var p = ImGui.GetCursorScreenPos();
+        var drawList = ImGui.GetWindowDrawList();
+        for (var i = 0; i < ramp.Length - 1; i++)
+        {
+            var left = ImGui.ColorConvertFloat4ToU32(new Vector4(ramp[i], 1f));
+            var right = ImGui.ColorConvertFloat4ToU32(new Vector4(ramp[i + 1], 1f));
+            var a = p + new Vector2(segment * i, 0f);
+            drawList.AddRectFilledMultiColor(a, a + new Vector2(segment, height), left, right, right, left);
+        }
+
+        ImGui.Dummy(new Vector2(width, height));
+        var mid = (view.AltitudeMin + view.AltitudeMax) * 0.5f;
+        ImGuiText.Line(buf, $"{view.AltitudeMin:F0} m");
+        ImGui.SameLine(width * 0.5f - (height * 0.8f));
+        ImGuiText.Line(buf, $"{mid:F0} m");
+        ImGui.SameLine(width - (height * 1.6f));
+        ImGuiText.Line(buf, $"{view.AltitudeMax:F0} m");
+    }
+}

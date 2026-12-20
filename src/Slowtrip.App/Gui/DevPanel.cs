@@ -1,5 +1,6 @@
 using System.Numerics;
 using Hexa.NET.ImGui;
+using Slowtrip.Render.Terrain;
 using Slowtrip.Sim.Terrain;
 
 namespace Slowtrip.App.Gui;
@@ -37,8 +38,9 @@ public sealed unsafe class DevPanel
         return requested;
     }
 
+    /// <param name="view">Terrain view settings, edited in place.</param>
     /// <param name="cameraSpeed">Camera base speed, edited in place.</param>
-    public void Draw(TerrainMap map, Vector3 cameraPosition, ref float cameraSpeed)
+    public void Draw(TerrainMap map, Vector3 cameraPosition, ref TerrainView view, ref float cameraSpeed)
     {
         if (!Visible)
         {
@@ -53,6 +55,7 @@ public sealed unsafe class DevPanel
             Span<byte> buf = stackalloc byte[160];
             _committed = false;
 
+            DrawView(ref view);
             DrawMap(buf, map);
             DrawRelief();
             DrawBiomes();
@@ -73,6 +76,43 @@ public sealed unsafe class DevPanel
         }
 
         ImGui.End();
+    }
+
+    private static void DrawView(ref TerrainView view)
+    {
+        if (!ImGui.CollapsingHeader("View"u8, ImGuiTreeNodeFlags.DefaultOpen))
+        {
+            return;
+        }
+
+        if (ImGui.BeginCombo("Mode (F4)"u8, TerrainView.Name(view.Mode)))
+        {
+            for (var i = 0; i < TerrainView.ModeCount; i++)
+            {
+                var mode = (TerrainViewMode)i;
+                if (ImGui.Selectable(TerrainView.Name(mode), mode == view.Mode))
+                {
+                    view.Mode = mode;
+                }
+            }
+
+            ImGui.EndCombo();
+        }
+
+        var contours = view.Contours;
+        if (ImGui.Checkbox("Contour lines (F5)"u8, ref contours))
+        {
+            view.Contours = contours;
+        }
+
+        if (contours)
+        {
+            var interval = view.ContourInterval;
+            if (ImGui.SliderFloat("Interval (m)"u8, ref interval, 1f, 50f, "%.0f"u8))
+            {
+                view.ContourInterval = Math.Clamp(interval, 1f, 50f);
+            }
+        }
     }
 
     private void DrawMap(Span<byte> buf, TerrainMap map)
@@ -168,6 +208,7 @@ public sealed unsafe class DevPanel
         var lakeDepth = b.LakeDepth;
         var bank = b.BankWidth;
         var treeLine = b.TreeLine;
+        var flatBonus = b.FlatTreeLineBonus;
         var snow = b.SnowLine;
 
         Slider("Region size (m)"u8, ref region, 100f, 3000f);
@@ -186,7 +227,8 @@ public sealed unsafe class DevPanel
         Slider("Mountains foot"u8, ref mountainsH, 0f, 80f);
         Slider("Lake depth"u8, ref lakeDepth, 0f, 40f);
         Slider("Bank width"u8, ref bank, 0f, 10f);
-        Slider("Tree line"u8, ref treeLine, 0f, 250f);
+        Slider("Tree line (steep)"u8, ref treeLine, 0f, 250f);
+        Slider("Flat ground bonus"u8, ref flatBonus, 0f, 100f);
         Slider("Snow line"u8, ref snow, 0f, 300f);
 
         _edit = _edit with
@@ -208,6 +250,7 @@ public sealed unsafe class DevPanel
                 LakeDepth = lakeDepth,
                 BankWidth = bank,
                 TreeLine = treeLine,
+                FlatTreeLineBonus = flatBonus,
                 SnowLine = snow,
             },
         };

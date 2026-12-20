@@ -27,6 +27,7 @@ public static class TerrainGenerator
         var field = new TerrainField(map.Settings);
         var settings = map.Settings;
         Parallel.For(0, map.Chunks.Length, i => FillChunk(map.Chunks[i], settings, field));
+        map.UpdateHeightRange();
     }
 
     private static void FillChunk(TerrainChunk chunk, in TerrainSettings s, TerrainField field)

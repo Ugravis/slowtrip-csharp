@@ -16,7 +16,7 @@ struct Output
 {
     float4 Clip : SV_Position;
     [[vk::location(0)]] float3 World : TEXCOORD0;
-    [[vk::location(1)]] nointerpolation float3 Normal : TEXCOORD1;
+    [[vk::location(1)]] nointerpolation float4 Normal : TEXCOORD1; // w: biome id / 127.
     [[vk::location(2)]] nointerpolation float3 Albedo : TEXCOORD2;
 };
 
@@ -25,7 +25,7 @@ Output main(Input input)
     Output o;
     o.Clip = mul(ViewProj, float4(input.Position, 1.0));
     o.World = input.Position;
-    o.Normal = input.Normal.xyz;
+    o.Normal = input.Normal;
     o.Albedo = input.Albedo.rgb;
     return o;
 }

@@ -67,6 +67,7 @@ public sealed unsafe class Game : IDisposable
         _frameRenderer = new FrameRenderer(_gpu, _terrainRenderer, _debugLines, _guiRenderer);
         _cameraController = new FreeCameraController(_window);
         _devPanel = new DevPanel(_terrain.Settings);
+        FitAltitudeRange();
 
         var center = new Vector3(_terrain.Settings.WorldSizeX * 0.5f, 0f, _terrain.Settings.WorldSizeZ * 0.5f);
         center.Y = _terrain.SampleHeight(center.X, center.Z) + 40f;
@@ -126,6 +127,9 @@ public sealed unsafe class Game : IDisposable
 
     public void ShowChunkBorders(bool visible) => _chunkDebug.Visible = visible;
 
+    public void SetView(TerrainViewMode mode, bool contours) =>
+        _terrainRenderer.View = _terrainRenderer.View with { Mode = mode, Contours = contours };
+
     public void Dispose()
     {
         _terrainRenderer.Dispose();
@@ -140,8 +144,11 @@ public sealed unsafe class Game : IDisposable
     private void DrawDevPanel()
     {
         var speed = _cameraController.Speed;
-        _devPanel.Draw(_terrain, _camera.Position, ref speed);
+        var view = _terrainRenderer.View;
+        _devPanel.Draw(_terrain, _camera.Position, ref view, ref speed);
         _cameraController.Speed = speed;
+        _terrainRenderer.View = view;
+        ViewLegend.Draw(view);
 
         if (_devPanel.TryTakeRegenerateRequest(out var settings))
         {
@@ -150,8 +157,16 @@ public sealed unsafe class Game : IDisposable
             var start = Stopwatch.GetTimestamp();
             TerrainGenerator.Regenerate(_terrain, settings);
             _devPanel.LastGenerationMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+            FitAltitudeRange();
         }
     }
+
+    /// <summary>Maps the altitude view's ramp onto the map's actual height range.</summary>
+    private void FitAltitudeRange() => _terrainRenderer.View = _terrainRenderer.View with
+    {
+        AltitudeMin = MathF.Floor(_terrain.MinHeight),
+        AltitudeMax = MathF.Ceiling(_terrain.MaxHeight),
+    };
 
     private void PollEvents()
     {
@@ -180,6 +195,15 @@ public sealed unsafe class Game : IDisposable
                     else if (e.key.scancode == SDL_Scancode.SDL_SCANCODE_F2)
                     {
                         _devPanel.Visible = !_devPanel.Visible;
+                    }
+                    else if (e.key.scancode == SDL_Scancode.SDL_SCANCODE_F4)
+                    {
+                        var view = _terrainRenderer.View;
+                        _terrainRenderer.View = view with { Mode = (TerrainViewMode)(((int)view.Mode + 1) % TerrainView.ModeCount) };
+                    }
+                    else if (e.key.scancode == SDL_Scancode.SDL_SCANCODE_F5)
+                    {
+                        _terrainRenderer.View = _terrainRenderer.View with { Contours = !_terrainRenderer.View.Contours };
                     }
                     else if (e.key.scancode == SDL_Scancode.SDL_SCANCODE_F3)
                     {

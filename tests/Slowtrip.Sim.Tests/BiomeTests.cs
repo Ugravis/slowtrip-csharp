@@ -91,6 +91,24 @@ public class BiomeTests
     }
 
     [Fact]
+    public void Generate_TracksHeightRange()
+    {
+        var map = TerrainGenerator.Generate(Small);
+        var min = float.MaxValue;
+        var max = float.MinValue;
+        foreach (var chunk in map.Chunks)
+        {
+            foreach (var h in chunk.Heights)
+            {
+                (min, max) = (MathF.Min(min, h), MathF.Max(max, h));
+            }
+        }
+
+        Assert.Equal(min, map.MinHeight);
+        Assert.Equal(max, map.MaxHeight);
+    }
+
+    [Fact]
     public void Regenerate_DifferentLayout_Throws()
     {
         var map = TerrainGenerator.Generate(Small);

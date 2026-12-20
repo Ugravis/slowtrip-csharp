@@ -8,7 +8,13 @@ struct Lighting
     float4 SunDirection;
     float4 CameraPosition;
     float4 FogColor;
+    float4 View;
+    float4 BiomeColors[4];
+    float4 AltitudeRamp[5];
+    float4 SlopeBins[6];
 };
+
+constant float3 _544 = {};
 
 struct main0_out
 {
@@ -18,16 +24,77 @@ struct main0_out
 struct main0_in
 {
     float3 input_World [[user(locn0)]];
-    float3 input_Normal [[user(locn1), flat]];
+    float4 input_Normal [[user(locn1), flat]];
     float3 input_Albedo [[user(locn2), flat]];
 };
 
-fragment main0_out main0(main0_in in [[stage_in]], constant Lighting& _27 [[buffer(0)]])
+fragment main0_out main0(main0_in in [[stage_in]], constant Lighting& _34 [[buffer(0)]])
 {
     main0_out out = {};
-    float3 _127 = fast::normalize(in.input_Normal);
-    float3 _116 = _127;
-    out._entryPointOutput = float4(mix(in.input_Albedo * ((float3(1.0, 0.949999988079071044921875, 0.85000002384185791015625) * fast::clamp(dot(_127, _27.SunDirection.xyz), 0.0, 1.0)) + (mix(float3(0.300000011920928955078125, 0.2800000011920928955078125, 0.25), float3(0.550000011920928955078125, 0.64999997615814208984375, 0.800000011920928955078125), float3((_116.y * 0.5) + 0.5)) * 0.3499999940395355224609375)), _27.FogColor.xyz, float3(1.0 - exp((-length(in.input_World - _27.CameraPosition.xyz)) * _27.CameraPosition.w))), 1.0);
+    float3 _328 = fast::normalize(in.input_Normal.xyz);
+    float3 _309 = _328;
+    int _333 = int(rint(in.input_Normal.w * 127.0));
+    bool _335 = _333 == 127;
+    int _338 = int(_34.View.x);
+    float _344 = fast::clamp(dot(_328, _34.SunDirection.xyz), 0.0, 1.0);
+    float3 _545;
+    if ((_338 == 0) || (_335 && (_338 != 1)))
+    {
+        _545 = in.input_Albedo * ((float3(1.0, 0.949999988079071044921875, 0.85000002384185791015625) * _344) + (mix(float3(0.300000011920928955078125, 0.2800000011920928955078125, 0.25), float3(0.550000011920928955078125, 0.64999997615814208984375, 0.800000011920928955078125), float3((_309.y * 0.5) + 0.5)) * 0.3499999940395355224609375));
+    }
+    else
+    {
+        float _465 = fast::clamp((in.input_World.y - _34.View.z) / fast::max(_34.View.w - _34.View.z, 0.001000000047497451305389404296875), 0.0, 1.0) * 4.0;
+        int _468 = min(int(_465), 3);
+        float3 _541;
+        do
+        {
+            float _494 = acos(fast::clamp(_309.y, 0.0, 1.0)) * 57.295780181884765625;
+            int _538;
+            _538 = 0;
+            bool _539;
+            float3 _542;
+            for (;;)
+            {
+                if (_538 < 5)
+                {
+                    if (_494 < _34.SlopeBins[_538].w)
+                    {
+                        _542 = _34.SlopeBins[_538].xyz;
+                        _539 = true;
+                        break;
+                    }
+                    _538++;
+                    continue;
+                }
+                else
+                {
+                    _542 = _544;
+                    _539 = false;
+                    break;
+                }
+            }
+            if (_539)
+            {
+                _541 = _542;
+                break;
+            }
+            _541 = _34.SlopeBins[5].xyz;
+            break;
+        } while(false);
+        _545 = select(select(_541, mix(_34.AltitudeRamp[_468].xyz, _34.AltitudeRamp[_468 + 1].xyz, float3(_465 - float(_468))), bool3(_338 == 2)), _34.BiomeColors[_335 ? 3 : clamp(_333, 0, 3)].xyz, bool3(_338 == 1)) * (0.60000002384185791015625 + (0.4000000059604644775390625 * _344));
+    }
+    float3 _546;
+    if ((_34.View.y > 0.0) && (!_335))
+    {
+        float _406 = in.input_World.y / _34.View.y;
+        _546 = mix(_545 * 0.3499999940395355224609375, _545, float3(fast::clamp(abs(fract(_406 - 0.5) - 0.5) / fast::max(fwidth(_406), 9.9999997473787516355514526367188e-05), 0.0, 1.0)));
+    }
+    else
+    {
+        _546 = _545;
+    }
+    out._entryPointOutput = float4(mix(_546, _34.FogColor.xyz, float3(1.0 - exp((-length(in.input_World - _34.CameraPosition.xyz)) * _34.CameraPosition.w))), 1.0);
     return out;
 }
 

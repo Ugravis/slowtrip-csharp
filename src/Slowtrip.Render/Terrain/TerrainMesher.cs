@@ -11,7 +11,7 @@ public struct TerrainVertex
 {
     public Vector3 Position;
 
-    /// <summary>Face normal, xyz as signed normalized bytes (BYTE4_NORM).</summary>
+    /// <summary>Face normal, xyz as signed normalized bytes (BYTE4_NORM). w byte: biome id, 127 for the water surface.</summary>
     public uint Normal;
 
     /// <summary>Face albedo, RGBA8 (UBYTE4_NORM).</summary>
@@ -35,6 +35,9 @@ public static class TerrainMesher
     private const float HueJitter = 0.02f;
     private const uint ColorSalt = 0xC0105;
     private const int WaterVertices = 6;
+
+    /// <summary>Normal w byte of water surface vertices (biome ids are 0..3). Read by terrain.frag.hlsl.</summary>
+    private const byte WaterSurfaceId = 127;
 
     /// <summary>Height above the water level drawn as sand. The fade to grass takes its last quarter.</summary>
     private const float ShoreHeight = 2f;
@@ -70,8 +73,9 @@ public static class TerrainMesher
                 var c = map.GetVertex(gx + 1, gz);
                 var d = map.GetVertex(gx + 1, gz + 1);
 
-                WriteFace(destination, ref i, a, b, c, s, LatticeHash.Hash(s.Seed, gx, gz, ColorSalt));
-                WriteFace(destination, ref i, c, b, d, s, LatticeHash.Hash(s.Seed, gx, gz, ColorSalt + 1));
+                var biome = chunk.BiomeAt(x, z);
+                WriteFace(destination, ref i, a, b, c, biome, s, LatticeHash.Hash(s.Seed, gx, gz, ColorSalt));
+                WriteFace(destination, ref i, c, b, d, biome, s, LatticeHash.Hash(s.Seed, gx, gz, ColorSalt + 1));
             }
         }
 
@@ -103,7 +107,7 @@ public static class TerrainMesher
         var c = new Vector3(x0 + size, level, z0);
         var d = new Vector3(x0 + size, level, z0 + size);
 
-        var normal = PackSnorm(Vector3.UnitY);
+        var normal = PackSnorm(Vector3.UnitY, WaterSurfaceId);
         var color = PackUnorm(Jitter(Water, LatticeHash.Hash(s.Seed, chunk.ChunkX, chunk.ChunkZ, ColorSalt + 2), WaterColorJitter));
         dst[0] = new TerrainVertex { Position = a, Normal = normal, Color = color };
         dst[1] = new TerrainVertex { Position = b, Normal = normal, Color = color };
@@ -113,12 +117,12 @@ public static class TerrainMesher
         dst[5] = new TerrainVertex { Position = d, Normal = normal, Color = color };
     }
 
-    private static void WriteFace(Span<TerrainVertex> dst, ref int i, Vector3 p0, Vector3 p1, Vector3 p2, in TerrainSettings s, ulong hash)
+    private static void WriteFace(Span<TerrainVertex> dst, ref int i, Vector3 p0, Vector3 p1, Vector3 p2, Biome biome, in TerrainSettings s, ulong hash)
     {
         var normal = Vector3.Normalize(Vector3.Cross(p1 - p0, p2 - p0));
         var albedo = Jitter(FaceAlbedo(normal.Y, (p0.Y + p1.Y + p2.Y) / 3f, s.Biomes), hash, ColorJitter);
 
-        var packedNormal = PackSnorm(normal);
+        var packedNormal = PackSnorm(normal, (byte)biome);
         var packedColor = PackUnorm(albedo);
         dst[i++] = new TerrainVertex { Position = p0, Normal = packedNormal, Color = packedColor };
         dst[i++] = new TerrainVertex { Position = p1, Normal = packedNormal, Color = packedColor };
@@ -129,7 +133,8 @@ public static class TerrainMesher
     {
         var slope = 1f - normalY;
         var grass = Vector3.Lerp(LowGrass, HighGrass, SmoothStep(b.PlainsHeight, b.HillsHeight + b.HillsRelief, height));
-        var ground = Vector3.Lerp(grass, Rock, SmoothStep(b.TreeLine - TreeLineFade, b.TreeLine + TreeLineFade, height));
+        var treeLine = b.TreeLine + (b.FlatTreeLineBonus * (1f - SmoothStep(0.03f, 0.2f, slope)));
+        var ground = Vector3.Lerp(grass, Rock, SmoothStep(treeLine - TreeLineFade, treeLine + TreeLineFade, height));
         var albedo = Vector3.Lerp(ground, Rock, SmoothStep(0.4f, 0.46f, slope)); // Short fade: crisp cliffs.
 
         // Banks: lake bed under water, sand fading into grass just above it.
@@ -157,10 +162,11 @@ public static class TerrainMesher
         return t * t * (3f - (2f * t));
     }
 
-    private static uint PackSnorm(Vector3 n) =>
+    private static uint PackSnorm(Vector3 n, byte w) =>
         (uint)(byte)(sbyte)MathF.Round(n.X * 127f)
         | ((uint)(byte)(sbyte)MathF.Round(n.Y * 127f) << 8)
-        | ((uint)(byte)(sbyte)MathF.Round(n.Z * 127f) << 16);
+        | ((uint)(byte)(sbyte)MathF.Round(n.Z * 127f) << 16)
+        | ((uint)w << 24);
 
     private static uint PackUnorm(Vector3 c) =>
         (uint)MathF.Round(Math.Clamp(c.X, 0f, 1f) * 255f)

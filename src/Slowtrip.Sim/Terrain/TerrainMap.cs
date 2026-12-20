@@ -25,6 +25,12 @@ public sealed class TerrainMap
 
     public ReadOnlySpan<TerrainChunk> Chunks => _chunks;
 
+    /// <summary>Lowest stored height, updated by the generator.</summary>
+    public float MinHeight { get; private set; }
+
+    /// <summary>Highest stored height, updated by the generator.</summary>
+    public float MaxHeight { get; private set; }
+
     public TerrainChunk GetChunk(int chunkX, int chunkZ) => _chunks[(chunkZ * Settings.ChunksX) + chunkX];
 
     /// <summary>
@@ -40,6 +46,23 @@ public sealed class TerrainMap
 
         Validate(settings);
         Settings = settings;
+    }
+
+    /// <summary>Recomputes <see cref="MinHeight"/> and <see cref="MaxHeight"/> from every chunk.</summary>
+    internal void UpdateHeightRange()
+    {
+        var min = float.MaxValue;
+        var max = float.MinValue;
+        foreach (var chunk in _chunks)
+        {
+            foreach (var h in chunk.Heights)
+            {
+                min = MathF.Min(min, h);
+                max = MathF.Max(max, h);
+            }
+        }
+
+        (MinHeight, MaxHeight) = (min, max);
     }
 
     private static void Validate(in TerrainSettings settings)

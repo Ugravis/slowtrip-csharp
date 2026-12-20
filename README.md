@@ -21,7 +21,7 @@ Controls: the mouse is captured at start and moving it looks around. Esc frees t
 while free, left-drag looks around (the cursor stays put) and a plain left click (outside the UI)
 captures it again. Cmd (macOS) / Ctrl with + / - / 0 zooms the UI in, out, or back to 100%.
 WASD moves horizontally, Space up, C down, Shift to boost, mouse wheel for speed,
-F1 to toggle the performance overlay, F2 the dev panel (terrain seed, biome parameters, regenerate), F3 to toggle chunk borders and info (or start with `--chunks`).
+F1 to toggle the performance overlay, F2 the dev panel (terrain seed, biome parameters, regenerate, view), F4 to cycle terrain views (normal, biomes, altitude, slope), F5 to toggle contour lines, F3 to toggle chunk borders and info (or start with `--chunks`).
 Close the window (Cmd+Q / Alt+F4) to quit.
 
 ### Shaders

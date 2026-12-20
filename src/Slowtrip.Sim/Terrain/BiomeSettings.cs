@@ -39,8 +39,11 @@ public readonly record struct BiomeSettings
     /// <summary>Height range around the water level flattened into beaches and shallows, in meters.</summary>
     public float BankWidth { get; init; }
 
-    /// <summary>Height above which grass gives way to bare rock.</summary>
+    /// <summary>Height above which grass gives way to bare rock on steep ground.</summary>
     public float TreeLine { get; init; }
+
+    /// <summary>Extra height, in meters, that grass reaches on flat ground: shelves and saddles stay green higher.</summary>
+    public float FlatTreeLineBonus { get; init; }
 
     /// <summary>Lake bed depth below <see cref="WaterLevel"/>.</summary>
     public float LakeDepth { get; init; }
@@ -64,7 +67,8 @@ public readonly record struct BiomeSettings
         MountainsHeight = 30f,
         LakeDepth = 8f,
         BankWidth = 3f,
-        TreeLine = 70f,
+        TreeLine = 35f,
+        FlatTreeLineBonus = 35f,
         SnowLine = 120f,
     };
 }

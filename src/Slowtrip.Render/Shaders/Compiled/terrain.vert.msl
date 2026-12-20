@@ -11,7 +11,7 @@ struct Frame
 struct main0_out
 {
     float3 _entryPointOutput_World [[user(locn0)]];
-    float3 _entryPointOutput_Normal [[user(locn1)]];
+    float4 _entryPointOutput_Normal [[user(locn1)]];
     float3 _entryPointOutput_Albedo [[user(locn2)]];
     float4 gl_Position [[position]];
 };
@@ -28,7 +28,7 @@ vertex main0_out main0(main0_in in [[stage_in]], constant Frame& _31 [[buffer(0)
     main0_out out = {};
     out.gl_Position = _31.ViewProj * float4(in.input_Position, 1.0);
     out._entryPointOutput_World = in.input_Position;
-    out._entryPointOutput_Normal = in.input_Normal.xyz;
+    out._entryPointOutput_Normal = in.input_Normal;
     out._entryPointOutput_Albedo = in.input_Albedo.xyz;
     return out;
 }
