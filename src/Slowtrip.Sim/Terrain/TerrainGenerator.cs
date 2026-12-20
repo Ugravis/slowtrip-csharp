@@ -31,9 +31,8 @@ public static class TerrainGenerator
             for (var x = 0; x < side; x++)
             {
                 // Sample from global indices so shared borders match exactly.
-                var wx = (originX + x) * (double)s.CellSize;
-                var wz = (originZ + z) * (double)s.CellSize;
-                heights[(z * side) + x] = HeightAt(noise, wx * baseFrequency, wz * baseFrequency, s);
+                var p = TerrainLattice.VertexXZ(s, originX + x, originZ + z);
+                heights[(z * side) + x] = HeightAt(noise, p.X * baseFrequency, p.Y * baseFrequency, s);
             }
         }
 

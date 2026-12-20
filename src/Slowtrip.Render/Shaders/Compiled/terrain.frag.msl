@@ -18,15 +18,16 @@ struct main0_out
 struct main0_in
 {
     float3 input_World [[user(locn0)]];
-    float3 input_Normal [[user(locn1)]];
+    float3 input_Normal [[user(locn1), flat]];
+    float3 input_Albedo [[user(locn2), flat]];
 };
 
-fragment main0_out main0(main0_in in [[stage_in]], constant Lighting& _36 [[buffer(0)]])
+fragment main0_out main0(main0_in in [[stage_in]], constant Lighting& _27 [[buffer(0)]])
 {
     main0_out out = {};
-    float3 _161 = fast::normalize(in.input_Normal);
-    float3 _145 = _161;
-    out._entryPointOutput = float4(mix(mix(mix(float3(0.25, 0.4199999868869781494140625, 0.1599999964237213134765625), float3(0.4199999868869781494140625, 0.4600000083446502685546875, 0.23999999463558197021484375), float3(fast::clamp(in.input_World.y / _36.FogColor.w, 0.0, 1.0))), float3(0.4199999868869781494140625, 0.37999999523162841796875, 0.3400000035762786865234375), float3(smoothstep(0.25, 0.449999988079071044921875, 1.0 - _145.y))) * ((float3(1.0, 0.949999988079071044921875, 0.85000002384185791015625) * fast::clamp(dot(_161, _36.SunDirection.xyz), 0.0, 1.0)) + (mix(float3(0.300000011920928955078125, 0.2800000011920928955078125, 0.25), float3(0.550000011920928955078125, 0.64999997615814208984375, 0.800000011920928955078125), float3((_145.y * 0.5) + 0.5)) * 0.3499999940395355224609375)), _36.FogColor.xyz, float3(1.0 - exp((-length(in.input_World - _36.CameraPosition.xyz)) * _36.CameraPosition.w))), 1.0);
+    float3 _127 = fast::normalize(in.input_Normal);
+    float3 _116 = _127;
+    out._entryPointOutput = float4(mix(in.input_Albedo * ((float3(1.0, 0.949999988079071044921875, 0.85000002384185791015625) * fast::clamp(dot(_127, _27.SunDirection.xyz), 0.0, 1.0)) + (mix(float3(0.300000011920928955078125, 0.2800000011920928955078125, 0.25), float3(0.550000011920928955078125, 0.64999997615814208984375, 0.800000011920928955078125), float3((_116.y * 0.5) + 0.5)) * 0.3499999940395355224609375)), _27.FogColor.xyz, float3(1.0 - exp((-length(in.input_World - _27.CameraPosition.xyz)) * _27.CameraPosition.w))), 1.0);
     return out;
 }
 

@@ -38,6 +38,9 @@ public struct Camera
         }
     }
 
+    /// <summary>Forward projected on the horizontal plane, normalized.</summary>
+    public readonly Vector3 FlatForward => new(-MathF.Sin(Yaw), 0f, -MathF.Cos(Yaw));
+
     public readonly Vector3 Right => new(MathF.Cos(Yaw), 0f, -MathF.Sin(Yaw));
 
     public readonly Matrix4x4 View => Matrix4x4.CreateLookTo(Position, Forward, Vector3.UnitY);

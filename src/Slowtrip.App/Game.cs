@@ -5,6 +5,7 @@ using SDL;
 using Slowtrip.App.Diagnostics;
 using Slowtrip.App.Gui;
 using Slowtrip.App.Input;
+using Slowtrip.App.Platform;
 using Slowtrip.Render;
 using Slowtrip.Render.Debug;
 using Slowtrip.Render.Gui;
@@ -24,6 +25,7 @@ public sealed unsafe class Game : IDisposable
     private readonly SDL_Window* _window;
     private readonly GpuContext _gpu;
     private readonly ImGuiPlatform _guiPlatform;
+    private readonly UiScale _uiScale;
     private readonly ImGuiRenderer _guiRenderer;
     private readonly TerrainMap _terrain;
     private readonly TerrainRenderer _terrainRenderer;
@@ -36,6 +38,7 @@ public sealed unsafe class Game : IDisposable
     private Camera _camera;
     private SimClock _clock = new(SimStep);
     private bool _running = true;
+    private bool _menusWarmed;
 
     public Game(bool gpuDebug)
     {
@@ -52,13 +55,14 @@ public sealed unsafe class Game : IDisposable
 
         _gpu = new GpuContext(_window, gpuDebug);
         _guiPlatform = new ImGuiPlatform(_window);
+        _uiScale = new UiScale();
         _guiRenderer = new ImGuiRenderer(_gpu);
 
         _terrain = TerrainGenerator.Generate(TerrainSettings.Default);
         _terrainRenderer = new TerrainRenderer(_gpu, _terrain);
         _debugLines = new DebugLineRenderer(_gpu);
         _chunkDebug = new ChunkDebugView(_terrain, _debugLines);
-        _frameRenderer = new FrameRenderer(_gpu, _terrainRenderer, _debugLines, _guiRenderer, _terrain.Settings.HeightScale);
+        _frameRenderer = new FrameRenderer(_gpu, _terrainRenderer, _debugLines, _guiRenderer);
         _cameraController = new FreeCameraController(_window);
 
         var center = new Vector3(_terrain.Settings.WorldSizeX * 0.5f, 0f, _terrain.Settings.WorldSizeZ * 0.5f);
@@ -93,7 +97,12 @@ public sealed unsafe class Game : IDisposable
 
             _cameraController.Update(ref _camera, dt);
             _chunkDebug.Update(_camera.Position);
-            _guiPlatform.NewFrame(dt);
+            _guiPlatform.NewFrame(dt, _cameraController.OwnsMouse);
+            if (_cameraController.Captured)
+            {
+                Crosshair.Draw();
+            }
+
             _overlay.Draw(_stats, _gpu, _terrainRenderer, _camera);
             _overlay.DrawChunkInfo(_chunkDebug, _terrain, _camera);
             ImGui.Render();
@@ -129,20 +138,22 @@ public sealed unsafe class Game : IDisposable
         SDL_Event e;
         while (SDL_PollEvent(&e))
         {
-            ImGuiPlatform.ProcessEvent(e);
+            ImGuiPlatform.ProcessEvent(e, _cameraController.OwnsMouse);
             _cameraController.ProcessEvent(e, ImGuiPlatform.WantCaptureMouse);
 
             switch ((SDL_EventType)e.type)
             {
+                case SDL_EventType.SDL_EVENT_WINDOW_FOCUS_GAINED when !_menusWarmed:
+                    AppKitWarmup.PrewarmMenus(); // Moves AppKit's first-key-press cost (~100 ms) to activation.
+                    _menusWarmed = true;
+                    break;
                 case SDL_EventType.SDL_EVENT_QUIT:
                     _running = false;
                     break;
+                case SDL_EventType.SDL_EVENT_KEY_DOWN when UiZoomShortcuts.TryHandle(e.key, _uiScale):
+                    break; // Repeats allowed: holding the shortcut keeps zooming.
                 case SDL_EventType.SDL_EVENT_KEY_DOWN when !e.key.repeat:
-                    if (e.key.scancode == SDL_Scancode.SDL_SCANCODE_ESCAPE)
-                    {
-                        _running = false;
-                    }
-                    else if (e.key.scancode == SDL_Scancode.SDL_SCANCODE_F1)
+                    if (e.key.scancode == SDL_Scancode.SDL_SCANCODE_F1)
                     {
                         _overlay.Visible = !_overlay.Visible;
                     }

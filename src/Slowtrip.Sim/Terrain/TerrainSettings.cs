@@ -23,19 +23,29 @@ public readonly record struct TerrainSettings
 
     public int Octaves { get; init; }
 
+    /// <summary>Max horizontal sample displacement, as a fraction of <see cref="CellSize"/>. Must be below 0.5.</summary>
+    public float Jitter { get; init; }
+
     public static TerrainSettings Default => new()
     {
-        ChunkCells = 64,
+        ChunkCells = 32,
         ChunksX = 8,
         ChunksZ = 8,
-        CellSize = 1f,
+        CellSize = 2f,
         Seed = 1337,
         HeightScale = 60f,
         BaseWavelength = 384f,
         Octaves = 6,
+        Jitter = 0.3f,
     };
 
     public int SamplesPerSide => ChunkCells + 1;
+
+    /// <summary>Global samples along X, across the whole map.</summary>
+    public int SamplesX => (ChunksX * ChunkCells) + 1;
+
+    /// <summary>Global samples along Z, across the whole map.</summary>
+    public int SamplesZ => (ChunksZ * ChunkCells) + 1;
 
     public float ChunkWorldSize => ChunkCells * CellSize;
 

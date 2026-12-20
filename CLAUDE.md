@@ -10,6 +10,11 @@ Base : C#, SDL3, SDL_GPU, Jolt.
    1. Sim ne référence jamais le rendu, SDL ni l'UI. La simulation se teste sans fenêtre. 
    2. Aucune allocation dans la boucle de jeu : structs, Span<T>, pools d'objets. 
 2. **Separation.** Architecture de code professionnelle. 
+3. Le projet doit être écrit de manière à ce que chaque partie puisse être réutilisable.
+
+## Réponses de l'Agent
+
+Lorsque tu parles de modifications ou d'éléments concrets du code, privilégie ou ajoute des noms techniques exacts entre backticks afin que je puise ensuite les retrouver facilement dans le code si j'en ai l'utilité.
 
 ## Interaction & Git
 
