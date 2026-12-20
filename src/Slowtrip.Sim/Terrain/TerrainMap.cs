@@ -9,13 +9,7 @@ public sealed class TerrainMap
 
     public TerrainMap(TerrainSettings settings)
     {
-        ArgumentOutOfRangeException.ThrowIfLessThan(settings.ChunkCells, 1);
-        ArgumentOutOfRangeException.ThrowIfLessThan(settings.ChunksX, 1);
-        ArgumentOutOfRangeException.ThrowIfLessThan(settings.ChunksZ, 1);
-        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(settings.CellSize, 0f);
-        ArgumentOutOfRangeException.ThrowIfNegative(settings.Jitter);
-        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(settings.Jitter, 0.5f); // Keeps cells convex.
-
+        Validate(settings);
         Settings = settings;
         _chunks = new TerrainChunk[settings.ChunksX * settings.ChunksZ];
         for (var z = 0; z < settings.ChunksZ; z++)
@@ -27,11 +21,37 @@ public sealed class TerrainMap
         }
     }
 
-    public TerrainSettings Settings { get; }
+    public TerrainSettings Settings { get; private set; }
 
     public ReadOnlySpan<TerrainChunk> Chunks => _chunks;
 
     public TerrainChunk GetChunk(int chunkX, int chunkZ) => _chunks[(chunkZ * Settings.ChunksX) + chunkX];
+
+    /// <summary>
+    /// Swaps in new generation parameters over the same chunk grid. Callers then refill every chunk.
+    /// Chunks, their buffers and their versions are kept, so renderers update in place.
+    /// </summary>
+    internal void Reconfigure(TerrainSettings settings)
+    {
+        if (!settings.SameLayout(Settings))
+        {
+            throw new ArgumentException("Chunk layout differs: build a new map instead.", nameof(settings));
+        }
+
+        Validate(settings);
+        Settings = settings;
+    }
+
+    private static void Validate(in TerrainSettings settings)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(settings.ChunkCells, 1);
+        ArgumentOutOfRangeException.ThrowIfLessThan(settings.ChunksX, 1);
+        ArgumentOutOfRangeException.ThrowIfLessThan(settings.ChunksZ, 1);
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(settings.CellSize, 0f);
+        ArgumentOutOfRangeException.ThrowIfNegative(settings.Jitter);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(settings.Jitter, 0.5f); // Keeps cells convex.
+        ArgumentOutOfRangeException.ThrowIfLessThan(settings.Octaves, 1);
+    }
 
     /// <summary>Height at a global sample index, clamped to the map bounds.</summary>
     public float GetSample(int sampleX, int sampleZ)
@@ -45,6 +65,21 @@ public sealed class TerrainMap
         var cz = Math.Min(sampleZ / cells, Settings.ChunksZ - 1);
         return GetChunk(cx, cz)[sampleX - (cx * cells), sampleZ - (cz * cells)];
     }
+
+    /// <summary>Dominant biome at a global sample index, clamped to the map bounds.</summary>
+    public Biome GetBiome(int sampleX, int sampleZ)
+    {
+        var cells = Settings.ChunkCells;
+        sampleX = Math.Clamp(sampleX, 0, Settings.ChunksX * cells);
+        sampleZ = Math.Clamp(sampleZ, 0, Settings.ChunksZ * cells);
+        var cx = Math.Min(sampleX / cells, Settings.ChunksX - 1);
+        var cz = Math.Min(sampleZ / cells, Settings.ChunksZ - 1);
+        return GetChunk(cx, cz).BiomeAt(sampleX - (cx * cells), sampleZ - (cz * cells));
+    }
+
+    /// <summary>Biome of the sample nearest to a world position (ignoring jitter), clamped to the map.</summary>
+    public Biome BiomeAt(float worldX, float worldZ) =>
+        GetBiome((int)MathF.Round(worldX / Settings.CellSize), (int)MathF.Round(worldZ / Settings.CellSize));
 
     /// <summary>World position of a global sample: jittered XZ, stored height.</summary>
     public Vector3 GetVertex(int sampleX, int sampleZ)

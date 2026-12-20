@@ -15,31 +15,42 @@ public readonly record struct TerrainSettings
 
     public ulong Seed { get; init; }
 
-    /// <summary>Peak-to-trough height range, in meters.</summary>
+    /// <summary>Mountain relief above <see cref="BiomeSettings.MountainsHeight"/>, in meters.</summary>
     public float HeightScale { get; init; }
 
-    /// <summary>Wavelength of the lowest noise octave, in meters.</summary>
+    /// <summary>Wavelength of the lowest mountain noise octave, in meters.</summary>
     public float BaseWavelength { get; init; }
 
+    /// <summary>Mountain noise octaves. Plains and hills use fewer.</summary>
     public int Octaves { get; init; }
 
     /// <summary>Max horizontal sample displacement, as a fraction of <see cref="CellSize"/>. Must be below 0.5.</summary>
     public float Jitter { get; init; }
 
+    public BiomeSettings Biomes { get; init; }
+
     public static TerrainSettings Default => new()
     {
         ChunkCells = 32,
-        ChunksX = 8,
-        ChunksZ = 8,
+        ChunksX = 16,
+        ChunksZ = 16,
         CellSize = 2f,
         Seed = 1337,
-        HeightScale = 60f,
-        BaseWavelength = 384f,
+        HeightScale = 90f,
+        BaseWavelength = 320f,
         Octaves = 6,
         Jitter = 0.3f,
+        Biomes = BiomeSettings.Default,
     };
 
     public int SamplesPerSide => ChunkCells + 1;
+
+    /// <summary>Upper bound of generated heights, for scaling debug geometry.</summary>
+    public float MaxHeight => Biomes.MountainsHeight + HeightScale;
+
+    /// <summary>True when both settings describe the same chunk grid, so a map can be regenerated in place.</summary>
+    public bool SameLayout(in TerrainSettings other) =>
+        ChunkCells == other.ChunkCells && ChunksX == other.ChunksX && ChunksZ == other.ChunksZ && CellSize == other.CellSize;
 
     /// <summary>Global samples along X, across the whole map.</summary>
     public int SamplesX => (ChunksX * ChunkCells) + 1;
