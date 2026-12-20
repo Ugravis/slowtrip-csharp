@@ -15,9 +15,12 @@ dotnet run --project src/Slowtrip.App
 dotnet run --project src/Slowtrip.App -- --benchmark 10   # uncapped, prints frame stats
 ```
 
-Controls: hold right mouse to look, WASD to move, Q/E down/up, Shift to boost,
-mouse wheel for speed, F1 to toggle the performance overlay, F3 to toggle chunk borders and info
-(or start with `--chunks`), Esc to quit.
+Controls: the mouse is captured at start and moving it looks around. Esc frees the cursor;
+while free, left-drag looks around (the cursor stays put) and a plain left click (outside the UI)
+captures it again. Cmd (macOS) / Ctrl with + / - / 0 zooms the UI in, out, or back to 100%.
+WASD moves horizontally, Space up, C down, Shift to boost, mouse wheel for speed,
+F1 to toggle the performance overlay, F3 to toggle chunk borders and info (or start with `--chunks`).
+Close the window (Cmd+Q / Alt+F4) to quit.
 
 ### Shaders
 
