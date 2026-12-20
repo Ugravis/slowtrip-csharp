@@ -1,0 +1,72 @@
+name: Release
+
+# NativeAOT builds only on version tags. Daily builds stay JIT.
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+*']
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  aot:
+    name: AOT ${{ matrix.rid }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest,  rid: linux-x64 }
+          - { os: windows-latest, rid: win-x64 }
+          - { os: macos-latest,   rid: osx-arm64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      - run: dotnet test --solution Slowtrip.slnx -c Release
+      - name: Publish NativeAOT
+        shell: bash
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          dotnet publish src/Slowtrip.App -c Release -r ${{ matrix.rid }} \
+            -p:Version="$version" -o "publish/slowtrip-${{ matrix.rid }}"
+      - name: Archive
+        shell: bash
+        run: |
+          cd publish
+          name="slowtrip-${GITHUB_REF_NAME}-${{ matrix.rid }}"
+          if [[ "${{ runner.os }}" == "Windows" ]]; then
+            7z a "../$name.zip" "./slowtrip-${{ matrix.rid }}/*" -xr'!*.pdb'
+          else
+            tar --exclude='*.dbg' --exclude='*.dSYM' -czf "../$name.tar.gz" -C "slowtrip-${{ matrix.rid }}" .
+          fi
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.rid }}
+          path: slowtrip-*.*
+          if-no-files-found: error
+
+  release:
+    needs: aot
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          merge-multiple: true
+      - name: Checksums
+        run: sha256sum slowtrip-* > SHA256SUMS.txt
+      - uses: softprops/action-gh-release@v3
+        with:
+          generate_release_notes: true
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          files: |
+            slowtrip-*
+            SHA256SUMS.txt

@@ -1,0 +1,14 @@
+name: Feature
+description: New feature or improvement
+labels: ["type: feat"]
+body:
+  - type: textarea
+    id: goal
+    attributes: { label: Goal, description: What problem does it solve? }
+    validations: { required: true }
+  - type: textarea
+    id: proposal
+    attributes: { label: Proposal }
+  - type: textarea
+    id: perf
+    attributes: { label: Performance considerations, description: Hot path? Allocations? Frame budget? }

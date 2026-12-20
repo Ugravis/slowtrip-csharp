@@ -1,0 +1,29 @@
+/notes
+notes.md
+.claude/settings.local.json
+.claude/hooks/log-prompt.py
+
+# Claude Code (local only)
+.claude/settings.local.json
+
+# .NET
+bin/
+obj/
+artifacts/
+publish/
+*.user
+*.suo
+TestResults/
+*.trx
+*.coverage
+
+# IDE
+.vs/
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.DotSettings.user
+
+# OS
+.DS_Store
+Thumbs.db

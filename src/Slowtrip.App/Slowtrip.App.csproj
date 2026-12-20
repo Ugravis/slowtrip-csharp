@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>slowtrip</AssemblyName>
+    <!-- Only affects `dotnet publish`; daily builds stay JIT. Enables AOT analyzers on build. -->
+    <PublishAot>true</PublishAot>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Slowtrip.Sim/Slowtrip.Sim.csproj" />
+  </ItemGroup>
+</Project>

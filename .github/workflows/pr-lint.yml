@@ -1,0 +1,35 @@
+name: PR lint
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  pull-requests: read
+
+jobs:
+  conventional:
+    name: Conventional Commits
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # PR title becomes the merge commit title.
+      - uses: amannn/action-semantic-pull-request@v6
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # Merge commits keep every commit: lint them too.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Lint commit messages
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          re='^(feat|fix|perf|refactor|docs|test|build|ci|chore|style|revert)(\([a-z0-9._-]+\))?!?: .+'
+          bad=0
+          while IFS= read -r msg; do
+            [[ "$msg" =~ ^Merge\  ]] && continue
+            if ! [[ "$msg" =~ $re ]]; then echo "::error::Not a Conventional Commit: $msg"; bad=1; fi
+          done < <(git log --format=%s "$BASE..$HEAD")
+          exit $bad

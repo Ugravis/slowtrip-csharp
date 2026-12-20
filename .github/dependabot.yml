@@ -1,0 +1,19 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: develop
+    schedule: { interval: weekly }
+    commit-message: { prefix: ci }
+    labels: [dependencies, "type: ci"]
+    groups:
+      actions: { patterns: ["*"] }
+
+  - package-ecosystem: nuget
+    directory: /
+    target-branch: develop
+    schedule: { interval: weekly }
+    commit-message: { prefix: build }
+    labels: [dependencies, "type: build"]
+    groups:
+      nuget: { patterns: ["*"] }

@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Slowtrip.App/Slowtrip.App.csproj" />
+    <Project Path="src/Slowtrip.Sim/Slowtrip.Sim.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Slowtrip.Sim.Tests/Slowtrip.Sim.Tests.csproj" />
+  </Folder>
+</Solution>
