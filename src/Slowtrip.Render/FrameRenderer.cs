@@ -16,6 +16,8 @@ public readonly record struct RenderTimings(double RecordMs, double SwapchainWai
 public sealed unsafe class FrameRenderer
 {
     private static readonly Vector3 FogColor = new(0.62f, 0.72f, 0.82f);
+    public const float DefaultFogDensity = 0.0025f;
+
     private static readonly Vector3 SunDirection = Vector3.Normalize(new Vector3(0.4f, 0.8f, 0.3f));
 
     private readonly GpuContext _gpu;
@@ -30,6 +32,9 @@ public sealed unsafe class FrameRenderer
         _debugLines = debugLines;
         _gui = gui;
     }
+
+    /// <summary>Exponential fog density per meter. 0 disables fog.</summary>
+    public float FogDensity { get; set; } = DefaultFogDensity;
 
     public RenderTimings Render(in Camera camera, ImDrawDataPtr drawData)
     {
@@ -91,7 +96,7 @@ public sealed unsafe class FrameRenderer
         var lighting = new TerrainLighting
         {
             SunDirection = new Vector4(SunDirection, 0f),
-            CameraPositionAndFogDensity = new Vector4(camera.Position, 0.0025f),
+            CameraPositionAndFogDensity = new Vector4(camera.Position, FogDensity),
             FogColor = new Vector4(FogColor, 1f),
         };
         var viewProjection = camera.ViewProjection(width / (float)height);

@@ -93,7 +93,7 @@ float4 main(Input input) : SV_Target0
         float majorPixels = abs(frac(hm - 0.5) - 0.5) / max(fwidth(hm), 1e-4);
         float minorLine = 1.0 - saturate(pixels - 0.25);
         float majorLine = 1.0 - saturate(majorPixels - 1.25);
-        color *= 1.0 - (0.55 * max(minorLine, majorLine));
+        color = lerp(color, float3(1.0, 1.0, 1.0), 0.6 * max(minorLine, majorLine)); // White lines.
     }
 
     float dist = length(input.World - CameraPosition.xyz);
