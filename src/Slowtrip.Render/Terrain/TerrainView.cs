@@ -53,6 +53,12 @@ public record struct TerrainView
     /// <summary>Spawn rectangle, outlined in white on the ground. Zero size hides it.</summary>
     public SpawnZone Spawn { get; set; }
 
+    /// <summary>Parking row, outlined like the spawn and split along X into <see cref="ParkingSlots"/> equal slots. Zero size hides it.</summary>
+    public SpawnZone Parking { get; set; }
+
+    /// <summary>Number of slots of <see cref="Parking"/>; 0 hides it.</summary>
+    public int ParkingSlots { get; set; }
+
     /// <summary>Spawn outline width, in meters.</summary>
     public const float SpawnLineWidth = 0.1f;
 
@@ -117,6 +123,7 @@ public struct TerrainFragmentUniforms
     public Vector4 Markings;
     public Vector4 SpawnRect;
     public Vector4 GridOrigin;
+    public Vector4 ParkingRect;
 
     /// <summary>Palette part: constant, filled once.</summary>
     public static TerrainFragmentUniforms WithPalette()
@@ -144,7 +151,10 @@ public struct TerrainFragmentUniforms
     {
         View = new Vector4((float)view.Mode, view.Contours ? MathF.Max(view.ContourInterval, 0.1f) : 0f, view.AltitudeMin, view.AltitudeMax);
         View2 = new Vector4(Math.Max(view.MajorContourEvery, 1), view.WaterLevel, 0f, 0f);
-        Markings = new Vector4(view.GridSpacing, TerrainView.SpawnLineWidth, TerrainView.SpawnLineOpacity, 0f);
+        var parking = view.Parking;
+        var slots = parking.Size.X > 0f && parking.Size.Y > 0f ? view.ParkingSlots : 0;
+        Markings = new Vector4(view.GridSpacing, TerrainView.SpawnLineWidth, TerrainView.SpawnLineOpacity, slots);
+        ParkingRect = new Vector4(parking.Center.X, parking.Center.Y, parking.Size.X * 0.5f, parking.Size.Y * 0.5f);
         GridOrigin = new Vector4(view.GridOrigin, 0f, 0f);
         var spawn = view.Spawn;
         SpawnRect = new Vector4(spawn.Center.X, spawn.Center.Y, spawn.Size.X * 0.5f, spawn.Size.Y * 0.5f);

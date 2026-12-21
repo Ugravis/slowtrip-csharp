@@ -12,9 +12,12 @@ public static class VertexPacking
         | ((uint)(byte)(sbyte)MathF.Round(n.Z * 127f) << 16);
 
     /// <summary>RGB to unsigned bytes (UBYTE4_NORM), alpha 255.</summary>
-    public static uint PackUnorm(Vector3 c) =>
+    public static uint PackUnorm(Vector3 c) => PackUnorm(c, 1f);
+
+    /// <summary>RGB and alpha to unsigned bytes (UBYTE4_NORM).</summary>
+    public static uint PackUnorm(Vector3 c, float alpha) =>
         (uint)MathF.Round(Math.Clamp(c.X, 0f, 1f) * 255f)
         | ((uint)MathF.Round(Math.Clamp(c.Y, 0f, 1f) * 255f) << 8)
         | ((uint)MathF.Round(Math.Clamp(c.Z, 0f, 1f) * 255f) << 16)
-        | (255u << 24);
+        | ((uint)MathF.Round(Math.Clamp(alpha, 0f, 1f) * 255f) << 24);
 }

@@ -11,9 +11,10 @@ cbuffer Lighting : register(b0, space3)
     float4 BiomeColors[4]; // rgb, indexed by Biome.
     float4 AltitudeRamp[5]; // rgb, evenly spaced over the altitude range.
     float4 SlopeStops[6]; // rgb, a: angle in degrees. Linear ramp between stops.
-    float4 Markings; // x: floor grid spacing, 0 = off. y: spawn outline width. z: spawn outline opacity.
+    float4 Markings; // x: floor grid spacing, 0 = off. y: spawn outline width. z: spawn outline opacity. w: parking slot count, 0 = off.
     float4 SpawnRect; // xy: centre (world XZ). zw: half size, 0 = off.
     float4 GridOrigin; // xy: world XZ of the grid's axis lines.
+    float4 ParkingRect; // xy: centre (world XZ). zw: half size. Split along X into Markings.w equal slots.
 };
 
 // Flat shading: normal and albedo are constant per face (baked by TerrainMesher). No shadows.
@@ -95,6 +96,19 @@ float SpawnOutline(float2 p)
     return saturate((max(width, fw) * 0.5 - abs(sd)) / fw + 0.5) * saturate(width / fw);
 }
 
+// Coverage of the parking row: its outline plus the lines between slots, drawn like the spawn outline.
+float ParkingLines(float2 p)
+{
+    float2 local = p - ParkingRect.xy;
+    float2 q = abs(local) - ParkingRect.zw;
+    float slot = 2.0 * ParkingRect.z / Markings.w;
+    float divider = (abs(frac((local.x + ParkingRect.z) / slot + 0.5) - 0.5) * slot) * (q.y <= 0.0 ? 1.0 : 1e4);
+    float sd = min(abs(max(q.x, q.y)), max(divider, q.x));
+    float fw = max(fwidth(sd), 1e-4);
+    float width = Markings.y;
+    return saturate((max(width, fw) * 0.5 - sd) / fw + 0.5) * saturate(width / fw);
+}
+
 float4 main(Input input) : SV_Target0
 {
     float3 n = normalize(input.Normal); // SNORM8 quantization.
@@ -145,6 +159,11 @@ float4 main(Input input) : SV_Target0
     if (SpawnRect.z > 0.0)
     {
         color = lerp(color, float3(1.0, 1.0, 1.0), Markings.z * SpawnOutline(input.World.xz));
+    }
+
+    if (Markings.w > 0.0)
+    {
+        color = lerp(color, float3(1.0, 1.0, 1.0), Markings.z * ParkingLines(input.World.xz));
     }
 
     float dist = length(input.World - CameraPosition.xyz);

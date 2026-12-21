@@ -7,9 +7,10 @@ using static SDL.SDL3;
 namespace Slowtrip.Render.Props;
 
 /// <summary>
-/// Draws static, world-space, flat-shaded props as one vertex buffer and one draw call. The mesh
-/// is rebuilt between <see cref="BeginMesh"/> and <see cref="EndMesh"/> only when props move, and
-/// uploaded on the next frame. Fixed capacity, no allocation after construction.
+/// Draws world-space, flat-shaded props as one vertex buffer and one draw call. The mesh is rebuilt
+/// between <see cref="BeginMesh"/> and <see cref="EndMesh"/> when props move (every frame for moving
+/// ones), and uploaded on the next frame. Translucent: alpha-blended, both faces, no depth write;
+/// draw it after opaque geometry. Fixed capacity, no allocation after construction.
 /// </summary>
 public sealed unsafe class PropRenderer : IDisposable
 {
@@ -22,7 +23,7 @@ public sealed unsafe class PropRenderer : IDisposable
     private int _uploadedCount;
     private bool _dirty;
 
-    public PropRenderer(GpuContext gpu, int maxVertices)
+    public PropRenderer(GpuContext gpu, int maxVertices, bool translucent = false)
     {
         _gpu = gpu;
         _vertices = new PropVertex[maxVertices];
@@ -31,8 +32,10 @@ public sealed unsafe class PropRenderer : IDisposable
         _vertexBuffer = SDL_CreateGPUBuffer(gpu.Device, &bufferInfo);
         var transferInfo = new SDL_GPUTransferBufferCreateInfo { usage = SDL_GPUTransferBufferUsage.SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, size = bytes };
         _transfer = SDL_CreateGPUTransferBuffer(gpu.Device, &transferInfo);
-        _pipeline = CreatePipeline(gpu);
+        _pipeline = CreatePipeline(gpu, translucent);
     }
+
+    public int Capacity => _vertices.Length;
 
     public int Triangles => _uploadedCount / 3;
 
@@ -96,7 +99,7 @@ public sealed unsafe class PropRenderer : IDisposable
         SDL_ReleaseGPUGraphicsPipeline(_gpu.Device, _pipeline);
     }
 
-    private static SDL_GPUGraphicsPipeline* CreatePipeline(GpuContext gpu)
+    private static SDL_GPUGraphicsPipeline* CreatePipeline(GpuContext gpu, bool translucent)
     {
         var vs = gpu.LoadShader("prop.vert", SDL_GPUShaderStage.SDL_GPU_SHADERSTAGE_VERTEX, uniformBuffers: 1, samplers: 0);
         var fs = gpu.LoadShader("prop.frag", SDL_GPUShaderStage.SDL_GPU_SHADERSTAGE_FRAGMENT, uniformBuffers: 1, samplers: 0);
@@ -127,6 +130,19 @@ public sealed unsafe class PropRenderer : IDisposable
             offset = (uint)Marshal.OffsetOf<PropVertex>(nameof(PropVertex.Color)),
         };
         var colorTarget = new SDL_GPUColorTargetDescription { format = gpu.SwapchainFormat };
+        if (translucent)
+        {
+            colorTarget.blend_state = new SDL_GPUColorTargetBlendState
+            {
+                enable_blend = true,
+                src_color_blendfactor = SDL_GPUBlendFactor.SDL_GPU_BLENDFACTOR_SRC_ALPHA,
+                dst_color_blendfactor = SDL_GPUBlendFactor.SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA,
+                color_blend_op = SDL_GPUBlendOp.SDL_GPU_BLENDOP_ADD,
+                src_alpha_blendfactor = SDL_GPUBlendFactor.SDL_GPU_BLENDFACTOR_ONE,
+                dst_alpha_blendfactor = SDL_GPUBlendFactor.SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA,
+                alpha_blend_op = SDL_GPUBlendOp.SDL_GPU_BLENDOP_ADD,
+            };
+        }
 
         var info = new SDL_GPUGraphicsPipelineCreateInfo
         {
@@ -143,14 +159,14 @@ public sealed unsafe class PropRenderer : IDisposable
             rasterizer_state = new SDL_GPURasterizerState
             {
                 fill_mode = SDL_GPUFillMode.SDL_GPU_FILLMODE_FILL,
-                cull_mode = SDL_GPUCullMode.SDL_GPU_CULLMODE_BACK,
+                cull_mode = translucent ? SDL_GPUCullMode.SDL_GPU_CULLMODE_NONE : SDL_GPUCullMode.SDL_GPU_CULLMODE_BACK,
                 front_face = SDL_GPUFrontFace.SDL_GPU_FRONTFACE_COUNTER_CLOCKWISE,
             },
             depth_stencil_state = new SDL_GPUDepthStencilState
             {
                 compare_op = SDL_GPUCompareOp.SDL_GPU_COMPAREOP_GREATER_OR_EQUAL, // Reversed-Z.
                 enable_depth_test = true,
-                enable_depth_write = true,
+                enable_depth_write = !translucent,
             },
             target_info = new SDL_GPUGraphicsPipelineTargetInfo
             {
