@@ -69,6 +69,12 @@ public enum TextId
     BiomeMountains,
     BiomeLake,
 
+    SectionDebug,
+    ShowChunks,
+    ShowColliders,
+    ShowTerrainColliders,
+    ShowCenterOfMass,
+
     SectionCamera,
     CameraSpeed,
     Ground,

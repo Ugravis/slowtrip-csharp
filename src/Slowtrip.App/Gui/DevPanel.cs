@@ -37,6 +37,18 @@ public sealed unsafe class DevPanel
     /// <summary>Width of the panel last frame, 0 before the first draw: other panels align on it.</summary>
     public float Width { get; private set; }
 
+    /// <summary>Chunk borders (<see cref="Slowtrip.App.Diagnostics.ChunkDebugView"/>); also toggled with F3.</summary>
+    public bool ShowChunks { get; set; }
+
+    /// <summary>Vehicle and pedestrian collision shapes (<see cref="Slowtrip.App.Diagnostics.ColliderDebugView"/>); also toggled with F7.</summary>
+    public bool ShowColliders { get; set; }
+
+    /// <summary>Terrain collision mesh of the camera's chunk.</summary>
+    public bool ShowTerrainColliders { get; set; }
+
+    /// <summary>Vehicles' centre of mass, drawn as a sphere.</summary>
+    public bool ShowCenterOfMass { get; set; } = true;
+
     /// <summary>Regenerates as soon as an edit is committed.</summary>
     public bool AutoRegenerate { get; set; } = true;
 
@@ -77,6 +89,7 @@ public sealed unsafe class DevPanel
                 Span<byte> buf = stackalloc byte[160];
                 DrawInterface();
                 DrawView(ref view);
+                DrawDebug();
                 DrawMap(buf, map);
                 DrawRelief();
                 DrawBiomes();
@@ -146,6 +159,44 @@ public sealed unsafe class DevPanel
             var major = view.MajorContourEvery;
             UiWidgets.Slider(UiText.Label(TextId.MajorContourEvery), ref major, 1, 10);
             view.MajorContourEvery = major;
+        }
+
+        UiWidgets.EndSection();
+    }
+
+    private void DrawDebug()
+    {
+        if (!UiWidgets.BeginSection(UiText.Label(TextId.SectionDebug)))
+        {
+            return;
+        }
+
+        var chunks = ShowChunks;
+        UiWidgets.RowLabel(UiText.Text(TextId.ShowChunks));
+        if (UiWidgets.Checkbox("##chunks"u8, ref chunks))
+        {
+            ShowChunks = chunks;
+        }
+
+        var colliders = ShowColliders;
+        UiWidgets.RowLabel(UiText.Text(TextId.ShowColliders));
+        if (UiWidgets.Checkbox("##colliders"u8, ref colliders))
+        {
+            ShowColliders = colliders;
+        }
+
+        var terrainColliders = ShowTerrainColliders;
+        UiWidgets.RowLabel(UiText.Text(TextId.ShowTerrainColliders));
+        if (UiWidgets.Checkbox("##terrainColliders"u8, ref terrainColliders))
+        {
+            ShowTerrainColliders = terrainColliders;
+        }
+
+        var centerOfMass = ShowCenterOfMass;
+        UiWidgets.RowLabel(UiText.Text(TextId.ShowCenterOfMass));
+        if (UiWidgets.Checkbox("##centerOfMass"u8, ref centerOfMass))
+        {
+            ShowCenterOfMass = centerOfMass;
         }
 
         UiWidgets.EndSection();

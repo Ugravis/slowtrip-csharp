@@ -37,6 +37,9 @@ public sealed unsafe class Game : IDisposable
     private readonly DebugLineRenderer _debugLines;
     private readonly LabelRenderer _labels;
     private readonly ChunkDebugView _chunkDebug;
+    private readonly DebugLineRenderer _colliderLines;
+    private readonly DebugLineRenderer _terrainColliderLines;
+    private readonly ColliderDebugView _colliderDebug;
     private readonly FrameRenderer _frameRenderer;
     private readonly FreeCameraController _cameraController;
     private readonly FrameStats _stats = new();
@@ -81,7 +84,10 @@ public sealed unsafe class Game : IDisposable
         _debugLines = new DebugLineRenderer(_gpu);
         _labels = new LabelRenderer(_gpu);
         _chunkDebug = new ChunkDebugView(Terrain, _debugLines);
-        _frameRenderer = new FrameRenderer(_gpu, _active.TerrainRenderer, _active.PropRenderer, _debugLines, _labels, _guiRenderer);
+        _colliderLines = new DebugLineRenderer(_gpu, 8_192, overlay: true);
+        _terrainColliderLines = new DebugLineRenderer(_gpu, 8_192);
+        _colliderDebug = new ColliderDebugView(_terrainColliderLines, _colliderLines);
+        _frameRenderer = new FrameRenderer(_gpu, _active.TerrainRenderer, _active.PropRenderer, [_debugLines, _terrainColliderLines, _colliderLines], _labels, _guiRenderer);
         _frameRenderer.Bind(_active.TerrainRenderer, _active.PropRenderer, _active.VehicleRenderer);
         _cameraController = new FreeCameraController(_window);
         _player = new PlayerController(_window, _active);
@@ -157,10 +163,19 @@ public sealed unsafe class Game : IDisposable
                 _mapCameraController.Update(ref _mapCamera);
             }
 
+            _active.VehicleRenderer.ShowCenterOfMass = _devPanel.ShowCenterOfMass;
             _active.VehicleRenderer.Build(_active.Fleet.Vehicles, alpha, ref _frameRenderer.Lights);
 
             var camera = ActiveCamera;
+            if (_chunkDebug.Visible != _devPanel.ShowChunks)
+            {
+                _chunkDebug.Visible = _devPanel.ShowChunks; // Setter forces a rebuild: only on change.
+            }
+
             _chunkDebug.Update(camera.Position);
+            _colliderDebug.ShowBodies = _devPanel.ShowColliders;
+            _colliderDebug.ShowTerrain = _devPanel.ShowTerrainColliders;
+            _colliderDebug.Update(_active, alpha, camera.Position);
             _guiPlatform.NewFrame(dt, CameraOwnsMouse);
             if ((_cameraMode == CameraMode.Fly && _cameraController.Captured) || (_cameraMode == CameraMode.Player && _player.OnFoot && _player.Captured))
             {
@@ -192,7 +207,9 @@ public sealed unsafe class Game : IDisposable
 
     public void SetVSync(bool enabled) => _gpu.SetVSync(enabled);
 
-    public void ShowChunkBorders(bool visible) => _chunkDebug.Visible = visible;
+    public void ShowChunkBorders(bool visible) => _devPanel.ShowChunks = visible;
+
+    public void ShowColliders(bool visible) => _devPanel.ShowColliders = visible;
 
     public void SetView(TerrainViewMode mode, bool contours) =>
         _active.TerrainRenderer.View = _active.TerrainRenderer.View with { Mode = mode, Contours = contours };
@@ -205,6 +222,8 @@ public sealed unsafe class Game : IDisposable
         }
 
         _debugLines.Dispose();
+        _colliderLines.Dispose();
+        _terrainColliderLines.Dispose();
         _labels.Dispose();
         _guiRenderer.Dispose();
         _guiPlatform.Dispose();
@@ -514,6 +533,14 @@ public sealed unsafe class Game : IDisposable
                     {
                         _active.TerrainRenderer.View = _active.TerrainRenderer.View with { Contours = !_active.TerrainRenderer.View.Contours };
                     }
+                    else if (e.key.scancode == SDL_Scancode.SDL_SCANCODE_F3)
+                    {
+                        _devPanel.ShowChunks = !_devPanel.ShowChunks;
+                    }
+                    else if (e.key.scancode == SDL_Scancode.SDL_SCANCODE_F7)
+                    {
+                        _devPanel.ShowColliders = !_devPanel.ShowColliders;
+                    }
                     else if (e.key.scancode == SDL_Scancode.SDL_SCANCODE_F6)
                     {
                         SetCameraMode(_cameraMode == CameraMode.Map ? CameraMode.Fly : CameraMode.Map);
@@ -525,10 +552,6 @@ public sealed unsafe class Game : IDisposable
                     else if (!ImGui.GetIO().WantCaptureKeyboard)
                     {
                         HandleGameKey(e.key.scancode, e.key.mod);
-                    }
-                    else if (e.key.scancode == SDL_Scancode.SDL_SCANCODE_F3)
-                    {
-                        _chunkDebug.Visible = !_chunkDebug.Visible;
                     }
 
                     break;

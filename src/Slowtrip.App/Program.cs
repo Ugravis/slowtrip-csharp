@@ -2,17 +2,18 @@ using Slowtrip.App;
 
 using Slowtrip.Sim.Terrain;
 
-// Usage: slowtrip [--map world|lab] [--benchmark <seconds>] [--seed <n>] [--chunks]
-//   --map:       map to start on: world (procedural relief, default) or lab (flat grey grid).
+// Usage: slowtrip [--map lab|world] [--benchmark <seconds>] [--seed <n>] [--chunks] [--colliders]
+//   --map:       map to start on: lab (flat grey grid, default) or world (procedural relief).
 //   --benchmark: runs uncapped (no VSync) for N seconds, then prints frame statistics.
 //                Uses the default seed unless --seed is given, so runs stay comparable.
 //   --seed:      terrain seed. Without it (and outside benchmarks), a random seed per launch.
 //   --chunks:    starts with chunk borders visible (same as F3).
+//   --colliders: starts with collision shapes visible (same as F7).
 //   --view:      starts in a terrain view: normal, biomes, altitude or slope (same as F4).
 //   --contours:  starts with contour lines (same as F5).
 var benchmarkSeconds = 0.0;
 ulong? seedArg = null;
-var map = MapKind.World;
+var map = MapKind.Lab;
 var view = Slowtrip.Render.Terrain.TerrainViewMode.Normal;
 for (var i = 0; i < args.Length - 1; i++)
 {
@@ -51,6 +52,7 @@ if (benchmarkSeconds > 0)
 }
 
 game.ShowChunkBorders(showChunks);
+game.ShowColliders(args.Contains("--colliders"));
 game.SetView(view, args.Contains("--contours"));
 game.Run(benchmarkSeconds);
 
