@@ -1,0 +1,236 @@
+using System.Numerics;
+using Slowtrip.Physics;
+using Slowtrip.Vehicles.Definitions;
+
+namespace Slowtrip.Vehicles.Simulation;
+
+/// <summary>
+/// One simulated vehicle: a Jolt rigid body carried by ray-cast wheels. Per-wheel state lives in
+/// arrays sized once at creation: stepping allocates nothing. Keeps the last two step poses so the
+/// renderer can interpolate between them.
+/// </summary>
+public sealed partial class Vehicle
+{
+    private readonly WheelLayout[] _layout;
+    private readonly WheelState[] _wheels;
+    private readonly WheelPose[] _pose;
+    private readonly WheelPose[] _previousPose;
+    private readonly float[] _rollCenterHeight; // Per axle.
+    private readonly float[] _axleSideForce; // Per axle: last step's tire side forces, body right axis.
+    private readonly int _drivenWheels;
+    private PowertrainState _powertrain;
+    private Vector3 _position;
+    private Vector3 _previousPosition;
+    private Quaternion _rotation;
+    private Quaternion _previousRotation;
+
+    public Vehicle(VehicleDefinition definition, PhysicsWorld world, Vector3 position, Quaternion rotation)
+    {
+        Definition = definition;
+        _layout = BuildLayout(definition, world.Gravity.Length());
+        _wheels = new WheelState[definition.WheelCount];
+        _pose = new WheelPose[definition.WheelCount];
+        _previousPose = new WheelPose[definition.WheelCount];
+        _rollCenterHeight = new float[definition.Axles.Length];
+        _axleSideForce = new float[definition.Axles.Length];
+        for (var a = 0; a < definition.Axles.Length; a++)
+        {
+            var axle = definition.Axles[a];
+            _drivenWheels += axle.Driven ? 2 : 0;
+            _rollCenterHeight[a] = axle.Suspension.RollCenterHeight
+                ?? (axle.Suspension.Kind == SuspensionKind.SolidAxle ? axle.Wheel.Radius : 0.1f);
+        }
+
+        Body = world.CreateDynamicBody(BodyDesc(definition), position, rotation);
+        Teleport(position, rotation);
+    }
+
+    public VehicleDefinition Definition { get; }
+
+    public PhysicsBody Body { get; }
+
+    /// <summary>Driver inputs, read every step. Zero for vehicles nobody drives.</summary>
+    public VehicleControls Controls { get; set; }
+
+    public bool HandbrakeEngaged { get; set; } = true;
+
+    public bool EngineRunning => _powertrain.Running;
+
+    /// <summary>-1 reverse, 0 neutral, 1..n forward.</summary>
+    public int Gear => _powertrain.Gear;
+
+    public float EngineRpm => _powertrain.EngineRpm;
+
+    /// <summary>Signed speed along the vehicle's heading, m/s.</summary>
+    public float ForwardSpeed { get; private set; }
+
+    /// <summary>Pedal positions after ramping, 0..1.</summary>
+    public float Throttle { get; private set; }
+
+    public float Brake { get; private set; }
+
+    public ReadOnlySpan<WheelLayout> Layout => _layout;
+
+    public ReadOnlySpan<WheelState> Wheels => _wheels;
+
+    public void ToggleEngine()
+    {
+        _powertrain.Running = !_powertrain.Running;
+        _powertrain.Gear = _powertrain.Running ? 1 : PowertrainState.Neutral;
+        _powertrain.ShiftTimer = 0f;
+        if (_powertrain.Running)
+        {
+            _powertrain.EngineRpm = Definition.Powertrain.IdleRpm;
+        }
+
+        Body.Wake();
+    }
+
+    public void ToggleHandbrake()
+    {
+        HandbrakeEngaged = !HandbrakeEngaged;
+        Body.Wake();
+    }
+
+    /// <summary>Puts the vehicle at rest at a pose: suspension at ride height, wheels still.</summary>
+    public void Teleport(Vector3 position, Quaternion rotation)
+    {
+        Body.Reset(position, rotation);
+        for (var i = 0; i < _wheels.Length; i++)
+        {
+            _wheels[i] = new WheelState
+            {
+                Compression = _layout[i].StaticCompression,
+                SpringCompression = _layout[i].StaticCompression,
+                PreviousSpringCompression = _layout[i].StaticCompression,
+            };
+        }
+
+        _position = _previousPosition = position;
+        _rotation = _previousRotation = rotation;
+        Snapshot();
+        _pose.CopyTo(_previousPose, 0);
+    }
+
+    /// <summary>Records the pose reached by the last physics step. Call once per step, after it.</summary>
+    public void EndStep()
+    {
+        _previousPosition = _position;
+        _previousRotation = _rotation;
+        _pose.CopyTo(_previousPose, 0);
+        _position = Body.Position;
+        _rotation = Body.Rotation;
+        Snapshot();
+    }
+
+    /// <summary>Body pose between the last two steps (see <see cref="Interpolate"/>).</summary>
+    public void InterpolateBody(float alpha, out Vector3 position, out Quaternion rotation)
+    {
+        position = Vector3.Lerp(_previousPosition, _position, alpha);
+        rotation = Quaternion.Slerp(_previousRotation, _rotation, alpha);
+    }
+
+    /// <summary>
+    /// Pose between the last two steps: <paramref name="alpha"/> 0 is the previous step, 1 the last.
+    /// <paramref name="wheels"/> must hold <see cref="VehicleDefinition.WheelCount"/> entries.
+    /// </summary>
+    public void Interpolate(float alpha, out Vector3 position, out Quaternion rotation, Span<WheelPose> wheels)
+    {
+        InterpolateBody(alpha, out position, out rotation);
+        for (var i = 0; i < _pose.Length; i++)
+        {
+            ref readonly var a = ref _previousPose[i];
+            ref readonly var b = ref _pose[i];
+            wheels[i] = new WheelPose
+            {
+                Center = Vector3.Lerp(a.Center, b.Center, alpha),
+                Steer = float.Lerp(a.Steer, b.Steer, alpha),
+                Spin = float.Lerp(a.Spin, b.Spin, alpha),
+                Camber = float.Lerp(a.Camber, b.Camber, alpha),
+                SpringCompression = float.Lerp(a.SpringCompression, b.SpringCompression, alpha),
+                InContact = b.InContact,
+            };
+        }
+    }
+
+    private void Snapshot()
+    {
+        const float WrapAt = 64f * MathF.Tau; // Keeps spin angles small for float precision.
+        for (var i = 0; i < _wheels.Length; i++)
+        {
+            ref var w = ref _wheels[i];
+            if (MathF.Abs(w.SpinAngle) > WrapAt)
+            {
+                var wrap = MathF.CopySign(WrapAt, w.SpinAngle);
+                w.SpinAngle -= wrap;
+                _previousPose[i].Spin -= wrap;
+            }
+
+            _pose[i] = new WheelPose
+            {
+                Center = WheelCenter(i, w.Compression),
+                Steer = w.Steer,
+                Spin = w.SpinAngle,
+                Camber = w.Camber,
+                SpringCompression = w.SpringCompression,
+                InContact = w.InContact,
+            };
+        }
+    }
+
+    /// <summary>Wheel centre in vehicle space at a given compression.</summary>
+    private Vector3 WheelCenter(int wheel, float compression)
+    {
+        ref readonly var l = ref _layout[wheel];
+        var travel = Definition.Axles[l.Axle].Suspension.Travel;
+        return l.Mount - new Vector3(0f, travel - compression, 0f);
+    }
+
+    private static WheelLayout[] BuildLayout(VehicleDefinition d, float gravity)
+    {
+        var layout = new WheelLayout[d.WheelCount];
+        var front = d.Axles[0].Forward;
+        var rear = d.Axles[^1].Forward;
+        var frontShare = Math.Clamp((d.Chassis.CenterOfMassForward - rear) / (front - rear), 0f, 1f);
+        for (var a = 0; a < d.Axles.Length; a++)
+        {
+            var axle = d.Axles[a];
+            var s = axle.Suspension;
+
+            // Two axles: lever rule on the centre of mass. More: an even split (good enough for ride height).
+            var axleShare = d.Axles.Length == 2 ? (a == 0 ? frontShare : 1f - frontShare) : 1f / d.Axles.Length;
+            var wheelLoad = d.Mass * gravity * axleShare * 0.5f;
+            var staticCompression = MathF.Min(wheelLoad / s.Stiffness, 0.85f * s.Travel);
+            var solid = s.Kind == SuspensionKind.SolidAxle;
+            var extraDroop = solid ? 0.6f * s.Travel : 0f;
+            for (var side = 0; side < 2; side++)
+            {
+                var sign = side == 0 ? -1f : 1f;
+                layout[(a * 2) + side] = new WheelLayout
+                {
+                    Mount = new Vector3(sign * axle.Track * 0.5f, axle.Wheel.Radius + s.Travel - staticCompression, -axle.Forward),
+                    Side = sign,
+                    Axle = a,
+                    Reach = s.Travel + extraDroop + axle.Wheel.Radius,
+                    MinCompression = -extraDroop,
+                    StaticCompression = staticCompression,
+                };
+            }
+        }
+
+        return layout;
+    }
+
+    private static DynamicBodyDesc BodyDesc(VehicleDefinition d)
+    {
+        var c = d.Chassis;
+        var bottom = c.CollisionBottom;
+        return new DynamicBodyDesc(
+            BoxCenter: new Vector3(0f, (bottom + c.Height) * 0.5f, -c.BodyForward),
+            BoxHalfExtents: new Vector3(c.Width * 0.5f, (c.Height - bottom) * 0.5f, c.Length * 0.5f),
+            CenterOfMass: new Vector3(0f, c.CenterOfMassHeight, -c.CenterOfMassForward),
+            Mass: d.Mass,
+            InertiaBoxSize: new Vector3(c.Width, c.Height * 0.75f, c.Length),
+            Friction: 0.6f);
+    }
+}
