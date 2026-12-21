@@ -1,0 +1,116 @@
+using System.Numerics;
+using JoltPhysicsSharp;
+
+namespace Slowtrip.Physics;
+
+/// <summary>
+/// Handle to a dynamic rigid body of a <see cref="PhysicsWorld"/>. Every member is allocation-free.
+/// Forces apply to the next <see cref="PhysicsWorld.Step"/> only. Not thread-safe: use between steps.
+/// </summary>
+public sealed class PhysicsBody
+{
+    private readonly Body _body;
+    private readonly BodyInterface _bodies;
+
+    internal PhysicsBody(Body body, BodyInterface bodies, float mass)
+    {
+        _body = body;
+        _bodies = bodies;
+        Mass = mass;
+    }
+
+    internal BodyID Id => _body.ID;
+
+    public float Mass { get; }
+
+    /// <summary>False once asleep: no motion until woken by a force, a contact or <see cref="Wake"/>.</summary>
+    public bool IsActive => _body.IsActive;
+
+    public Vector3 Position
+    {
+        get
+        {
+            _body.GetPosition(out var p);
+            return p;
+        }
+    }
+
+    public Quaternion Rotation
+    {
+        get
+        {
+            _body.GetRotation(out var q);
+            return q;
+        }
+    }
+
+    public Vector3 CenterOfMass
+    {
+        get
+        {
+            _body.GetCenterOfMassPosition(out var p);
+            return p;
+        }
+    }
+
+    public Vector3 LinearVelocity
+    {
+        get
+        {
+            _body.GetLinearVelocity(out var v);
+            return v;
+        }
+    }
+
+    public Vector3 AngularVelocity
+    {
+        get
+        {
+            _body.GetAngularVelocity(out var w);
+            return w;
+        }
+    }
+
+    /// <summary>Velocity of a world-space point attached to the body.</summary>
+    public Vector3 PointVelocity(Vector3 point)
+    {
+        _body.GetPointVelocity(point, out var v);
+        return v;
+    }
+
+    /// <summary>World-space inverse inertia tensor (row-vector convention: w = L * M).</summary>
+    public Matrix4x4 InverseInertia
+    {
+        get
+        {
+            _body.GetInverseInertia(out var m);
+            return m;
+        }
+    }
+
+    /// <summary>
+    /// Mass seen by an impulse along <paramref name="direction"/> (unit) at <paramref name="point"/>:
+    /// 1 / (1/m + (r x d) . I⁻¹ (r x d)).
+    /// </summary>
+    public float EffectiveMass(Vector3 point, Vector3 direction)
+    {
+        var rxd = Vector3.Cross(point - CenterOfMass, direction);
+        var angular = Vector3.Dot(rxd, Vector3.TransformNormal(rxd, InverseInertia));
+        return 1f / ((1f / Mass) + angular);
+    }
+
+    public void AddForce(Vector3 force, Vector3 point) => _body.AddForceAtPosition(force, point);
+
+    public void AddForce(Vector3 force) => _body.AddForce(force);
+
+    public void AddTorque(Vector3 torque) => _body.AddTorque(torque);
+
+    public void Wake() => _bodies.ActivateBody(_body.ID);
+
+    /// <summary>Teleports the body, stops it and wakes it (it may be dropped in the air).</summary>
+    public void Reset(Vector3 position, Quaternion rotation)
+    {
+        _bodies.SetPositionRotationAndVelocity(_body.ID, position, rotation, Vector3.Zero, Vector3.Zero);
+        _bodies.ActivateBody(_body.ID);
+    }
+}
