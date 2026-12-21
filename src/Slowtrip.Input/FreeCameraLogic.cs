@@ -181,9 +181,7 @@ public sealed class FreeCameraLogic
     /// <summary>Applies accumulated look motion and movement to <paramref name="camera"/>.</summary>
     public void Update(ref Camera camera, in CameraMoveInput move, float dt)
     {
-        var look = TakeLook();
-        camera.Yaw -= look.X * LookSensitivity;
-        camera.Pitch = Math.Clamp(camera.Pitch - (look.Y * LookSensitivity), -PitchLimit, PitchLimit);
+        ApplyLook(ref camera, TakeLook());
 
         // Horizontal and vertical are independent: WASD and view pitch never change altitude.
         var horizontal = (camera.FlatForward * move.Forward) + (camera.Right * move.Right);
@@ -194,6 +192,14 @@ public sealed class FreeCameraLogic
 
         var boost = move.Boost ? BoostFactor : 1f;
         camera.Position += (horizontal + (Vector3.UnitY * Math.Clamp(move.Up, -1f, 1f))) * (Speed * boost * dt);
+    }
+
+    /// <summary>Turns <paramref name="camera"/> by mouse motion in pixels: yaw free, pitch within <see cref="PitchLimit"/>, no roll.</summary>
+    public static void ApplyLook(ref Camera camera, Vector2 look)
+    {
+        camera.Yaw -= look.X * LookSensitivity;
+        camera.Pitch = Math.Clamp(camera.Pitch - (look.Y * LookSensitivity), -PitchLimit, PitchLimit);
+        camera.Roll = 0f;
     }
 
     private void SetCaptured(bool captured)
