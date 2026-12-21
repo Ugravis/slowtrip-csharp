@@ -1,6 +1,7 @@
 using System.Numerics;
 using System.Runtime.InteropServices;
 using SDL;
+using Slowtrip.Render.Lighting;
 using Slowtrip.Render.Terrain;
 using static SDL.SDL3;
 
@@ -39,8 +40,14 @@ public sealed unsafe class PropRenderer : IDisposable
 
     public int Triangles => _uploadedCount / 3;
 
-    /// <summary>Starts a new mesh over the whole capacity. Finish with <see cref="EndMesh"/>.</summary>
-    public PropMeshBuilder BeginMesh() => new(_vertices);
+    /// <summary>Vertices of the last mesh ended.</summary>
+    public int Count => _count;
+
+    /// <summary>
+    /// Starts a new mesh over the whole capacity, keeping the first <paramref name="keep"/> vertices
+    /// of the previous one (at most <see cref="Count"/>). Finish with <see cref="EndMesh"/>.
+    /// </summary>
+    public PropMeshBuilder BeginMesh(int keep = 0) => new(_vertices, Math.Clamp(keep, 0, _count));
 
     public void EndMesh(in PropMeshBuilder builder)
     {
@@ -75,7 +82,7 @@ public sealed unsafe class PropRenderer : IDisposable
         SDL_UploadToGPUBuffer(copyPass, &source, &region, true);
     }
 
-    public void Draw(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, in Matrix4x4 viewProjection, in TerrainLighting lighting)
+    public void Draw(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, in Matrix4x4 viewProjection, in TerrainLighting lighting, in SceneLights lights)
     {
         if (_uploadedCount == 0)
         {
@@ -84,8 +91,10 @@ public sealed unsafe class PropRenderer : IDisposable
 
         var vp = viewProjection;
         var light = lighting;
+        var spots = lights;
         SDL_PushGPUVertexUniformData(cmd, 0, (IntPtr)(&vp), (uint)sizeof(Matrix4x4));
         SDL_PushGPUFragmentUniformData(cmd, 0, (IntPtr)(&light), (uint)sizeof(TerrainLighting));
+        SDL_PushGPUFragmentUniformData(cmd, 1, (IntPtr)(&spots), (uint)sizeof(SceneLights));
         SDL_BindGPUGraphicsPipeline(pass, _pipeline);
         var binding = new SDL_GPUBufferBinding { buffer = _vertexBuffer };
         SDL_BindGPUVertexBuffers(pass, 0, &binding, 1);
@@ -102,7 +111,7 @@ public sealed unsafe class PropRenderer : IDisposable
     private static SDL_GPUGraphicsPipeline* CreatePipeline(GpuContext gpu, bool translucent)
     {
         var vs = gpu.LoadShader("prop.vert", SDL_GPUShaderStage.SDL_GPU_SHADERSTAGE_VERTEX, uniformBuffers: 1, samplers: 0);
-        var fs = gpu.LoadShader("prop.frag", SDL_GPUShaderStage.SDL_GPU_SHADERSTAGE_FRAGMENT, uniformBuffers: 1, samplers: 0);
+        var fs = gpu.LoadShader("prop.frag", SDL_GPUShaderStage.SDL_GPU_SHADERSTAGE_FRAGMENT, uniformBuffers: 2, samplers: 0);
 
         var bufferDesc = new SDL_GPUVertexBufferDescription
         {

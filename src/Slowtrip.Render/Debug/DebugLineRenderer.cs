@@ -47,9 +47,15 @@ public sealed unsafe class DebugLineRenderer : IDisposable
 
     public static uint Rgba(byte r, byte g, byte b, byte a = 255) => r | ((uint)g << 8) | ((uint)b << 16) | ((uint)a << 24);
 
-    public void Clear()
+    /// <summary>Vertices (two per line) added so far.</summary>
+    public int VertexCount => _count;
+
+    public void Clear() => Truncate(0);
+
+    /// <summary>Keeps the first <paramref name="vertexCount"/> vertices; lines added next follow them.</summary>
+    public void Truncate(int vertexCount)
     {
-        _count = 0;
+        _count = Math.Clamp(vertexCount, 0, _count) & ~1;
         _dirty = true;
     }
 

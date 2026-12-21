@@ -17,6 +17,8 @@ cbuffer Lighting : register(b0, space3)
     float4 ParkingRect; // xy: centre (world XZ). zw: half size. Split along X into Markings.w equal slots.
 };
 
+#include "lighting.hlsli"
+
 // Flat shading: normal and albedo are constant per face (baked by TerrainMesher). No shadows.
 struct Input
 {
@@ -120,7 +122,7 @@ float4 main(Input input) : SV_Target0
     if (mode == 0 || (water && mode != 1))
     {
         float3 sky = lerp(float3(0.30, 0.28, 0.25), float3(0.55, 0.65, 0.80), n.y * 0.5 + 0.5);
-        color = input.Albedo * (sun * float3(1.0, 0.95, 0.85) + sky * 0.35);
+        color = input.Albedo * (sun * float3(1.0, 0.95, 0.85) + sky * 0.35 + SpotLighting(input.World, n));
     }
     else
     {

@@ -13,6 +13,7 @@ struct main0_out
     float3 _entryPointOutput_World [[user(locn0)]];
     float3 _entryPointOutput_Normal [[user(locn1)]];
     float4 _entryPointOutput_Albedo [[user(locn2)]];
+    float _entryPointOutput_Emissive [[user(locn3)]];
     float4 gl_Position [[position]];
 };
 
@@ -30,6 +31,7 @@ vertex main0_out main0(main0_in in [[stage_in]], constant Frame& _31 [[buffer(0)
     out._entryPointOutput_World = in.input_Position;
     out._entryPointOutput_Normal = in.input_Normal.xyz;
     out._entryPointOutput_Albedo = in.input_Albedo;
+    out._entryPointOutput_Emissive = in.input_Normal.w;
     return out;
 }
 

@@ -1,6 +1,7 @@
 using System.Numerics;
 using System.Runtime.InteropServices;
 using SDL;
+using Slowtrip.Render.Lighting;
 using Slowtrip.Sim.Terrain;
 using static SDL.SDL3;
 
@@ -99,7 +100,7 @@ public sealed unsafe class TerrainRenderer : IDisposable
         }
     }
 
-    public void Draw(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, in Matrix4x4 viewProjection, in TerrainLighting lighting)
+    public void Draw(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, in Matrix4x4 viewProjection, in TerrainLighting lighting, in SceneLights lights)
     {
         DrawCalls = 0;
         Triangles = 0;
@@ -111,6 +112,9 @@ public sealed unsafe class TerrainRenderer : IDisposable
         {
             SDL_PushGPUFragmentUniformData(cmd, 0, (IntPtr)uniforms, (uint)sizeof(TerrainFragmentUniforms));
         }
+
+        var spots = lights;
+        SDL_PushGPUFragmentUniformData(cmd, 1, (IntPtr)(&spots), (uint)sizeof(SceneLights));
 
         SDL_BindGPUGraphicsPipeline(pass, _pipeline);
 
@@ -156,7 +160,7 @@ public sealed unsafe class TerrainRenderer : IDisposable
     private static SDL_GPUGraphicsPipeline* CreatePipeline(GpuContext gpu)
     {
         var vs = gpu.LoadShader("terrain.vert", SDL_GPUShaderStage.SDL_GPU_SHADERSTAGE_VERTEX, uniformBuffers: 1, samplers: 0);
-        var fs = gpu.LoadShader("terrain.frag", SDL_GPUShaderStage.SDL_GPU_SHADERSTAGE_FRAGMENT, uniformBuffers: 1, samplers: 0);
+        var fs = gpu.LoadShader("terrain.frag", SDL_GPUShaderStage.SDL_GPU_SHADERSTAGE_FRAGMENT, uniformBuffers: 2, samplers: 0);
 
         var bufferDesc = new SDL_GPUVertexBufferDescription
         {

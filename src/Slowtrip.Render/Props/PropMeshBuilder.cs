@@ -26,9 +26,11 @@ public ref struct PropMeshBuilder
 {
     private readonly Span<PropVertex> _vertices;
 
-    public PropMeshBuilder(Span<PropVertex> destination)
+    /// <param name="start">Vertices already in <paramref name="destination"/> to keep: appending starts after them.</param>
+    public PropMeshBuilder(Span<PropVertex> destination, int start = 0)
     {
         _vertices = destination;
+        Count = start;
         Alpha = 1f;
     }
 
@@ -37,6 +39,9 @@ public ref struct PropMeshBuilder
 
     /// <summary>Opacity of the primitives added next; below 1 only on a translucent <see cref="PropRenderer"/>.</summary>
     public float Alpha { get; set; }
+
+    /// <summary>Primitives added next glow at their color, unlit (lamps). Flagged in the normal's w byte.</summary>
+    public bool Emissive { get; set; }
 
     /// <summary>Side quads plus two caps.</summary>
     public static int CylinderVertexCount(int segments) => segments * 12;
@@ -216,7 +221,7 @@ public ref struct PropMeshBuilder
             normal = -normal;
         }
 
-        var n = VertexPacking.PackSnorm(normal);
+        var n = PackNormal(normal);
         var col = VertexPacking.PackUnorm(color, Alpha);
         _vertices[Count++] = new PropVertex { Position = p0, Normal = n, Color = col };
         _vertices[Count++] = new PropVertex { Position = p1, Normal = n, Color = col };
@@ -232,10 +237,12 @@ public ref struct PropMeshBuilder
         }
 
         var col = VertexPacking.PackUnorm(color, Alpha);
-        _vertices[Count++] = new PropVertex { Position = p0, Normal = VertexPacking.PackSnorm(Vector3.Normalize(p0 - center)), Color = col };
-        _vertices[Count++] = new PropVertex { Position = p1, Normal = VertexPacking.PackSnorm(Vector3.Normalize(p1 - center)), Color = col };
-        _vertices[Count++] = new PropVertex { Position = p2, Normal = VertexPacking.PackSnorm(Vector3.Normalize(p2 - center)), Color = col };
+        _vertices[Count++] = new PropVertex { Position = p0, Normal = PackNormal(Vector3.Normalize(p0 - center)), Color = col };
+        _vertices[Count++] = new PropVertex { Position = p1, Normal = PackNormal(Vector3.Normalize(p1 - center)), Color = col };
+        _vertices[Count++] = new PropVertex { Position = p2, Normal = PackNormal(Vector3.Normalize(p2 - center)), Color = col };
     }
+
+    private readonly uint PackNormal(Vector3 n) => VertexPacking.PackSnorm(n) | (Emissive ? 0x7F000000u : 0u);
 
     private static Vector3 Perpendicular(Vector3 direction) =>
         Vector3.Normalize(Vector3.Cross(direction, MathF.Abs(direction.Y) < 0.9f ? Vector3.UnitY : Vector3.UnitX));
@@ -254,10 +261,10 @@ public ref struct PropMeshBuilder
     /// <summary>Quad between two rings; each vertex's normal points away from its ring's centre.</summary>
     private void SmoothQuad(Vector3 a0, Vector3 a1, Vector3 b1, Vector3 b0, Vector3 centerA, Vector3 centerB, uint color)
     {
-        var na0 = VertexPacking.PackSnorm(Vector3.Normalize(a0 - centerA));
-        var na1 = VertexPacking.PackSnorm(Vector3.Normalize(a1 - centerA));
-        var nb0 = VertexPacking.PackSnorm(Vector3.Normalize(b0 - centerB));
-        var nb1 = VertexPacking.PackSnorm(Vector3.Normalize(b1 - centerB));
+        var na0 = PackNormal(Vector3.Normalize(a0 - centerA));
+        var na1 = PackNormal(Vector3.Normalize(a1 - centerA));
+        var nb0 = PackNormal(Vector3.Normalize(b0 - centerB));
+        var nb1 = PackNormal(Vector3.Normalize(b1 - centerB));
         _vertices[Count++] = new PropVertex { Position = a0, Normal = na0, Color = color };
         _vertices[Count++] = new PropVertex { Position = a1, Normal = na1, Color = color };
         _vertices[Count++] = new PropVertex { Position = b1, Normal = nb1, Color = color };

@@ -4,8 +4,10 @@ using Hexa.NET.ImGui;
 using SDL;
 using Slowtrip.Render.Debug;
 using Slowtrip.Render.Gui;
+using Slowtrip.Render.Lighting;
 using Slowtrip.Render.Props;
 using Slowtrip.Render.Terrain;
+using Slowtrip.Render.Text;
 using Slowtrip.Render.Vehicles;
 using static SDL.SDL3;
 
@@ -27,12 +29,15 @@ public sealed unsafe class FrameRenderer
     private TerrainRenderer _terrain;
     private readonly ImGuiRenderer _gui;
     private readonly DebugLineRenderer _debugLines;
+    private readonly LabelRenderer _labels;
     private PropRenderer _props;
     private VehicleDevRenderer? _vehicles;
+    private SceneLights _lights;
 
-    public FrameRenderer(GpuContext gpu, TerrainRenderer terrain, PropRenderer props, DebugLineRenderer debugLines, ImGuiRenderer gui)
+    public FrameRenderer(GpuContext gpu, TerrainRenderer terrain, PropRenderer props, DebugLineRenderer debugLines, LabelRenderer labels, ImGuiRenderer gui)
     {
         _gpu = gpu;
+        _labels = labels;
         _terrain = terrain;
         _props = props;
         _debugLines = debugLines;
@@ -46,6 +51,9 @@ public sealed unsafe class FrameRenderer
         _props = props;
         _vehicles = vehicles;
     }
+
+    /// <summary>Dynamic lights of the next frame; refill every frame (e.g. <see cref="VehicleDevRenderer.Build"/>).</summary>
+    public ref SceneLights Lights => ref _lights;
 
     /// <summary>Exponential fog density per meter. 0 disables fog.</summary>
     public float FogDensity { get; set; } = DefaultFogDensity;
@@ -65,6 +73,7 @@ public sealed unsafe class FrameRenderer
         _vehicles?.Upload(copy);
         _debugLines.Upload(copy);
         _gui.Upload(copy, drawData);
+        _labels.Upload(copy);
         SDL_EndGPUCopyPass(copy);
 
         // Blocks while the swapchain is saturated: with VSync on, this is where frame pacing waits.
@@ -116,11 +125,12 @@ public sealed unsafe class FrameRenderer
             FogColor = new Vector4(FogColor, 1f),
         };
         var viewProjection = camera.ViewProjection(width / (float)height);
-        _terrain.Draw(cmd, pass, viewProjection, lighting);
-        _props.Draw(cmd, pass, viewProjection, lighting);
-        _vehicles?.DrawOpaque(cmd, pass, viewProjection, lighting);
+        _terrain.Draw(cmd, pass, viewProjection, lighting, _lights);
+        _props.Draw(cmd, pass, viewProjection, lighting, _lights);
+        _vehicles?.DrawOpaque(cmd, pass, viewProjection, lighting, _lights);
         _debugLines.Draw(cmd, pass, viewProjection);
-        _vehicles?.DrawTranslucent(cmd, pass, viewProjection, lighting); // After every opaque draw.
+        _vehicles?.DrawTranslucent(cmd, pass, viewProjection, lighting, _lights); // After every opaque draw.
+        _labels.Draw(cmd, pass, viewProjection); // After the UI upload: the font atlas is up to date.
         _gui.Draw(cmd, pass, drawData);
 
         SDL_EndGPURenderPass(pass);
