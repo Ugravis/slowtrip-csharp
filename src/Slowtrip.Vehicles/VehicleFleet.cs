@@ -183,6 +183,17 @@ public sealed class VehicleFleet
         vehicle.Teleport(position, Quaternion.CreateFromAxisAngle(Vector3.UnitY, yaw));
     }
 
+    /// <summary>
+    /// Puts <paramref name="vehicle"/> at rest on the ground at <paramref name="xz"/>, facing
+    /// <paramref name="heading"/> (unit XZ direction). Engine and lights stay as they are.
+    /// </summary>
+    public void Place(Vehicle vehicle, Vector2 xz, Vector2 heading)
+    {
+        var yaw = MathF.Atan2(-heading.X, -heading.Y); // About +Y, 0 facing -Z.
+        var position = new Vector3(xz.X, GroundHeight(xz.X, xz.Y) + SpawnLift, xz.Y);
+        vehicle.Teleport(position, Quaternion.CreateFromAxisAngle(Vector3.UnitY, yaw));
+    }
+
     /// <summary>Puts every vehicle back in its slot, at rest.</summary>
     public void ResetToParking()
     {

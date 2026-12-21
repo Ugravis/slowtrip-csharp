@@ -29,6 +29,7 @@ public sealed partial class Vehicle
         {
             if (!WantsToMove())
             {
+                StopWheelProxy(dt);
                 return;
             }
 
@@ -74,6 +75,20 @@ public sealed partial class Vehicle
         if (speed > 0.1f)
         {
             Body.AddForce(-0.5f * AirDensity * Definition.Chassis.DragArea * speed * velocity);
+        }
+
+        // Wheel stand-ins go where the body is heading, over this step: they push the cones.
+        _wheelProxy.MoveKinematic(position + (velocity * dt), Quaternion.Normalize(rotation), dt);
+        _wheelProxyMoving = true;
+    }
+
+    /// <summary>Brings the wheel stand-ins to rest where the body is, once: a kinematic body keeps its last velocity.</summary>
+    private void StopWheelProxy(float dt)
+    {
+        if (_wheelProxyMoving)
+        {
+            _wheelProxy.MoveKinematic(Body.Position, Body.Rotation, dt);
+            _wheelProxyMoving = false;
         }
     }
 

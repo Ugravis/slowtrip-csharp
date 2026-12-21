@@ -69,7 +69,7 @@ public sealed unsafe class GameWorld : IDisposable
         _terrainColliderLines = new DebugLineRenderer(_gpu, 8_192);
         _colliderDebug = new ColliderDebugView(_terrainColliderLines, _colliderLines);
         _frameRenderer.BindOverlays([_debugLines, _terrainColliderLines, _colliderLines], _labels);
-        _frameRenderer.Bind(_active.TerrainRenderer, _active.PropRenderer, _active.VehicleRenderer);
+        _frameRenderer.Bind(_active.TerrainRenderer, _active.PropRenderer, _active.VehicleRenderer, _active.CourseRenderer, _active.GroundText);
         _cameraController = new FreeCameraController(window);
         _player = new PlayerController(window, _active);
         _cameraController.ReleaseCursor(); // Starts in the vehicle: its camera owns the cursor.
@@ -151,6 +151,7 @@ public sealed unsafe class GameWorld : IDisposable
         var alpha = (float)_clock.Alpha;
         _active.VehicleRenderer.ShowCenterOfMass = _devPanel.ShowCenterOfMass;
         _active.VehicleRenderer.Build(_active.Fleet.Vehicles, alpha, ref _frameRenderer.Lights);
+        _active.UpdateProps();
 
         var camera = Camera;
         if (_chunkDebug.Visible != _devPanel.ShowChunks)
@@ -187,6 +188,7 @@ public sealed unsafe class GameWorld : IDisposable
 
         _labels.Begin(camera.Position, UiFonts.Bold); // Inside the ImGui frame: may bake glyphs.
         _active.AddParkingLabels(_labels);
+        _active.PaintGroundText(UiFonts.Bold);
     }
 
     /// <summary>
@@ -393,7 +395,7 @@ public sealed unsafe class GameWorld : IDisposable
         // View mode and contours are a global preference; the rest of the view is per map.
         var view = previous.TerrainRenderer.View;
         _active.TerrainRenderer.View = _active.TerrainRenderer.View with { Mode = view.Mode, Contours = view.Contours };
-        _frameRenderer.Bind(_active.TerrainRenderer, _active.PropRenderer, _active.VehicleRenderer);
+        _frameRenderer.Bind(_active.TerrainRenderer, _active.PropRenderer, _active.VehicleRenderer, _active.CourseRenderer, _active.GroundText);
         _chunkDebug.Bind(Terrain);
         _mapCameraController.GroundHeight = Terrain.SampleHeight;
         _player.Bind(_active);
@@ -560,10 +562,29 @@ public sealed unsafe class GameWorld : IDisposable
         if (!_player.OnFoot)
         {
             HandleHudClicks(VehicleHud.Draw(ActiveVehicle, UiText.Text(_catalog.NameOf(ActiveVehicle.Definition))));
+            DrawStationHud();
         }
         else if (_player.TryGetPromptAnchor(out var anchor) && camera.Project(anchor, ImGui.GetIO().DisplaySize, out var screen))
         {
             InteractionPrompt.Draw(screen, "E"u8, UiText.Text(TextId.InteractDrive));
+        }
+    }
+
+    /// <summary>Station menu and Restart, on maps with stations: both put the vehicle at a station's start.</summary>
+    private void DrawStationHud()
+    {
+        if (_active.Course == null)
+        {
+            return;
+        }
+
+        var current = _active.StationAt(ActiveVehicle.Body.Position);
+        var picked = StationHud.Draw(_active.Course.Stations, current, out var restart);
+        var target = picked >= 0 ? picked : restart ? current : -1;
+        if (target >= 0)
+        {
+            _active.SendToStation(target);
+            _player.OnVehicleChanged(); // Cameras jump with the vehicle.
         }
     }
 

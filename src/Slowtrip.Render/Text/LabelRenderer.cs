@@ -23,8 +23,9 @@ public struct LabelVertex
 /// camera about the vertical axis. Glyphs come from the ImGui font atlas (baked at
 /// <see cref="BakeSize"/> pixels), so any UI font and language works. Depth-tested, alpha-blended,
 /// no depth write: draw after the opaque and translucent geometry, before the UI.
-/// Rebuilt every frame from <see cref="Begin"/> on (a few hundred vertices);
-/// fixed capacity, no allocation after construction.
+/// Rebuilt every frame from <see cref="Begin"/> on (a few hundred vertices), or kept across frames
+/// (text painted on the ground, <see cref="AddFlat"/>) and uploaded only when changed; fixed
+/// capacity, no allocation after construction.
 /// </summary>
 public sealed unsafe class LabelRenderer : IDisposable
 {
@@ -47,6 +48,8 @@ public sealed unsafe class LabelRenderer : IDisposable
     private readonly LabelVertex[] _vertices;
     private int _count;
     private int _uploadedCount;
+    private bool _dirty;
+    private Vector2 _atlasUvScale;
     private Vector3 _camera;
     private ImFontPtr _font;
     private ImFontBakedPtr _baked;
@@ -80,9 +83,42 @@ public sealed unsafe class LabelRenderer : IDisposable
     public void Begin(Vector3 cameraPosition, ImFontPtr font)
     {
         _count = 0;
+        _dirty = true;
         _camera = cameraPosition;
         _font = font;
         _baked = font.GetFontBaked(BakeSize);
+        _atlasUvScale = font.ContainerAtlas.TexUvScale;
+    }
+
+    /// <summary>
+    /// True when labels built since <see cref="Begin"/> no longer match the font atlas (it was
+    /// resized, so glyph coordinates moved), or <paramref name="font"/> is another one: rebuild them.
+    /// For renderers kept across frames.
+    /// </summary>
+    public bool IsStale(ImFontPtr font) =>
+        _font.Handle != font.Handle || _font.ContainerAtlas.TexUvScale != _atlasUvScale;
+
+    /// <summary>
+    /// Text lying in the plane of <paramref name="right"/> and <paramref name="up"/> (on the ground, say),
+    /// centred on <paramref name="anchor"/>, without a panel or fading: <paramref name="textHeight"/>
+    /// meters tall, shrunk to fit <paramref name="maxWidth"/>. Dropped when the capacity is reached.
+    /// </summary>
+    public void AddFlat(Vector3 anchor, Vector3 right, Vector3 up, ReadOnlySpan<byte> utf8, float textHeight, float maxWidth, uint textColor)
+    {
+        if (_baked.Handle == null || _count + (utf8.Length * VerticesPerQuad) > _vertices.Length)
+        {
+            return;
+        }
+
+        var width = TextWidth(utf8);
+        var scale = textHeight / BakeSize;
+        if (width * scale > maxWidth && maxWidth > 0f)
+        {
+            scale = maxWidth / width;
+        }
+
+        AddGlyphs(anchor, right, up, utf8, scale, width, textColor);
+        _dirty = true;
     }
 
     /// <summary>
@@ -104,15 +140,7 @@ public sealed unsafe class LabelRenderer : IDisposable
         var right = flat.LengthSquared() > 1e-6f ? Vector3.Normalize(new Vector3(toCamera.Z, 0f, -toCamera.X)) : Vector3.UnitX;
         var fade = Math.Clamp((FadeEnd - distance) / (FadeEnd - FadeStart), 0f, 1f);
 
-        // Width in atlas pixels; glyph quads are relative to the pen, y down from the line top.
-        var width = 0f;
-        var rest = utf8;
-        while (Rune.DecodeFromUtf8(rest, out var rune, out var used) == System.Buffers.OperationStatus.Done)
-        {
-            rest = rest[used..];
-            width += new ImFontGlyphPtr(_baked.FindGlyph((uint)rune.Value)).AdvanceX;
-        }
-
+        var width = TextWidth(utf8);
         var scale = textHeight / BakeSize;
         var panelWidth = (width * scale) + (2f * PaddingX * textHeight);
         if (panelWidth > maxWidth && maxWidth > 0f)
@@ -132,36 +160,21 @@ public sealed unsafe class LabelRenderer : IDisposable
 
         var white = _font.ContainerAtlas.TexUvWhitePixel;
         var panel = WithAlpha(panelColor, PanelAlpha * fade);
-        AddQuad(anchor, right, -panelWidth * 0.5f, panelHeight * 0.5f, panelWidth * 0.5f, -panelHeight * 0.5f, white, white, panel);
+        AddQuad(anchor, right, Vector3.UnitY, -panelWidth * 0.5f, panelHeight * 0.5f, panelWidth * 0.5f, -panelHeight * 0.5f, white, white, panel);
 
-        var text = WithAlpha(textColor, TextAlpha * fade);
-        var penX = -width * scale * 0.5f;
-        var top = lineHeight * 0.5f;
-        rest = utf8;
-        while (Rune.DecodeFromUtf8(rest, out var rune, out var used) == System.Buffers.OperationStatus.Done)
-        {
-            rest = rest[used..];
-            var g = new ImFontGlyphPtr(_baked.FindGlyph((uint)rune.Value));
-            if (g.Visible != 0)
-            {
-                AddQuad(
-                    anchor,
-                    right,
-                    penX + (g.X0 * scale),
-                    top - (g.Y0 * scale),
-                    penX + (g.X1 * scale),
-                    top - (g.Y1 * scale),
-                    new Vector2(g.U0, g.V0),
-                    new Vector2(g.U1, g.V1),
-                    text);
-            }
-
-            penX += g.AdvanceX * scale;
-        }
+        AddGlyphs(anchor, right, Vector3.UnitY, utf8, scale, width, WithAlpha(textColor, TextAlpha * fade));
+        _dirty = true;
     }
 
+    /// <summary>Copies the labels to the GPU if they changed since the last upload.</summary>
     public void Upload(SDL_GPUCopyPass* copyPass)
     {
+        if (!_dirty)
+        {
+            return;
+        }
+
+        _dirty = false;
         _uploadedCount = _count;
         if (_count == 0)
         {
@@ -216,13 +229,45 @@ public sealed unsafe class LabelRenderer : IDisposable
     private static uint WithAlpha(uint rgba, float alpha) =>
         (rgba & 0x00FFFFFFu) | ((uint)MathF.Round((rgba >> 24) * Math.Clamp(alpha, 0f, 1f)) << 24);
 
-    /// <summary>Rectangle in the sign's plane: x along <paramref name="right"/>, y up, from <paramref name="anchor"/>.</summary>
-    private void AddQuad(Vector3 anchor, Vector3 right, float x0, float y0, float x1, float y1, Vector2 uv0, Vector2 uv1, uint color)
+    /// <summary>Text width in atlas pixels.</summary>
+    private float TextWidth(ReadOnlySpan<byte> utf8)
     {
-        var a = anchor + (right * x0) + (Vector3.UnitY * y0); // Top left.
-        var b = anchor + (right * x1) + (Vector3.UnitY * y0);
-        var c = anchor + (right * x1) + (Vector3.UnitY * y1);
-        var d = anchor + (right * x0) + (Vector3.UnitY * y1);
+        var width = 0f;
+        while (Rune.DecodeFromUtf8(utf8, out var rune, out var used) == System.Buffers.OperationStatus.Done)
+        {
+            utf8 = utf8[used..];
+            width += new ImFontGlyphPtr(_baked.FindGlyph((uint)rune.Value)).AdvanceX;
+        }
+
+        return width;
+    }
+
+    /// <summary>One quad per visible glyph, the line centred on <paramref name="anchor"/>. Glyph quads are relative to the pen, y down from the line top.</summary>
+    private void AddGlyphs(Vector3 anchor, Vector3 right, Vector3 up, ReadOnlySpan<byte> utf8, float scale, float width, uint color)
+    {
+        var penX = -width * scale * 0.5f;
+        var top = BakeSize * scale * 0.5f;
+        while (Rune.DecodeFromUtf8(utf8, out var rune, out var used) == System.Buffers.OperationStatus.Done)
+        {
+            utf8 = utf8[used..];
+            var g = new ImFontGlyphPtr(_baked.FindGlyph((uint)rune.Value));
+            if (g.Visible != 0)
+            {
+                AddQuad(anchor, right, up, penX + (g.X0 * scale), top - (g.Y0 * scale), penX + (g.X1 * scale), top - (g.Y1 * scale),
+                    new Vector2(g.U0, g.V0), new Vector2(g.U1, g.V1), color);
+            }
+
+            penX += g.AdvanceX * scale;
+        }
+    }
+
+    /// <summary>Rectangle in the plane of <paramref name="right"/> and <paramref name="up"/>, from <paramref name="anchor"/>.</summary>
+    private void AddQuad(Vector3 anchor, Vector3 right, Vector3 up, float x0, float y0, float x1, float y1, Vector2 uv0, Vector2 uv1, uint color)
+    {
+        var a = anchor + (right * x0) + (up * y0); // Top left.
+        var b = anchor + (right * x1) + (up * y0);
+        var c = anchor + (right * x1) + (up * y1);
+        var d = anchor + (right * x0) + (up * y1);
         var va = new LabelVertex { Position = a, Uv = uv0, Color = color };
         var vb = new LabelVertex { Position = b, Uv = new Vector2(uv1.X, uv0.Y), Color = color };
         var vc = new LabelVertex { Position = c, Uv = uv1, Color = color };

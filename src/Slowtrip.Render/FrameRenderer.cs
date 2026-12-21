@@ -33,6 +33,8 @@ public sealed unsafe class FrameRenderer
     private LabelRenderer? _labels;
     private PropRenderer? _props;
     private VehicleDevRenderer? _vehicles;
+    private PropRenderer? _course;
+    private LabelRenderer? _groundText;
     private SceneLights _lights;
 
     /// <summary>Draws the UI only until a scene is bound (<see cref="Bind"/>, <see cref="BindOverlays"/>).</summary>
@@ -49,12 +51,17 @@ public sealed unsafe class FrameRenderer
         _labels = labels;
     }
 
-    /// <summary>Draws another scene from the next frame on, e.g. after a map switch.</summary>
-    public void Bind(TerrainRenderer terrain, PropRenderer props, VehicleDevRenderer? vehicles)
+    /// <summary>
+    /// Draws another scene from the next frame on, e.g. after a map switch. <paramref name="course"/>:
+    /// static course geometry and markings; <paramref name="groundText"/>: text painted on the ground.
+    /// </summary>
+    public void Bind(TerrainRenderer terrain, PropRenderer props, VehicleDevRenderer? vehicles, PropRenderer? course = null, LabelRenderer? groundText = null)
     {
         _terrain = terrain;
         _props = props;
         _vehicles = vehicles;
+        _course = course;
+        _groundText = groundText;
     }
 
     /// <summary>Dynamic lights of the next frame; refill every frame (e.g. <see cref="VehicleDevRenderer.Build"/>).</summary>
@@ -82,6 +89,8 @@ public sealed unsafe class FrameRenderer
         {
             _terrain!.Upload(copy);
             _props!.Upload(copy);
+            _course?.Upload(copy);
+            _groundText?.Upload(copy);
             _vehicles?.Upload(copy);
             foreach (var lines in _debugLines)
             {
@@ -157,7 +166,9 @@ public sealed unsafe class FrameRenderer
         var viewProjection = camera.ViewProjection(width / (float)height);
         _terrain!.Draw(cmd, pass, viewProjection, lighting, _lights);
         _props!.Draw(cmd, pass, viewProjection, lighting, _lights);
+        _course?.Draw(cmd, pass, viewProjection, lighting, _lights);
         _vehicles?.DrawOpaque(cmd, pass, viewProjection, lighting, _lights);
+        _groundText?.Draw(cmd, pass, viewProjection); // On the ground, under the translucent parts: after every opaque draw.
         DrawLines(cmd, pass, viewProjection, overlay: false);
         _vehicles?.DrawTranslucent(cmd, pass, viewProjection, lighting, _lights); // After every opaque draw.
         DrawLines(cmd, pass, viewProjection, overlay: true); // Over the whole scene.

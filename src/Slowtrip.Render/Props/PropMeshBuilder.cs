@@ -1,5 +1,6 @@
 using System.Numerics;
 using System.Runtime.InteropServices;
+using Slowtrip.Sim.Courses;
 
 namespace Slowtrip.Render.Props;
 
@@ -199,6 +200,60 @@ public ref struct PropMeshBuilder
                 if (r != rings - 1)
                 {
                     AddSmoothTriangle(a, c, d, center, color);
+                }
+            }
+        }
+    }
+
+    /// <summary>Normal w byte (about 0.5) of surfaces showing the 1 m grid; 1 is emissive.</summary>
+    private const uint GridFlag = 0x40000000u;
+
+    /// <summary>Expands an indexed course mesh: its vertex normals and colors as they are, gridded vertices flagged.</summary>
+    public void AddCourseMesh(CourseMesh mesh)
+    {
+        var vertices = mesh.Vertices;
+        foreach (var index in mesh.Indices)
+        {
+            var v = vertices[index];
+            var normal = VertexPacking.PackSnorm(v.Normal) | (v.Grid ? GridFlag : 0u);
+            _vertices[Count++] = new PropVertex { Position = v.Position, Normal = normal, Color = VertexPacking.PackUnorm(v.Color, Alpha) };
+        }
+    }
+
+    /// <summary>Traffic cone vertices: <see cref="BoxVertexCount"/> for the base plus three bands and a top cap.</summary>
+    public static int ConeVertexCount(int segments) => BoxVertexCount + (segments * 21);
+
+    /// <summary>
+    /// Traffic cone standing on <paramref name="transform"/>'s origin, along its local Y: a square
+    /// base plate, then a flat-shaded tapered body, orange with a white band.
+    /// </summary>
+    public void AddCone(in Matrix4x4 transform, float height, float baseHalfWidth, float bottomRadius, float topRadius, int segments, Vector3 color, Vector3 bandColor)
+    {
+        const float Plate = 0.03f;
+        AddBox(Matrix4x4.CreateTranslation(0f, Plate * 0.5f, 0f) * transform, new Vector3(baseHalfWidth, Plate * 0.5f, baseHalfWidth), color * 0.6f);
+        ReadOnlySpan<float> bands = [Plate, 0.45f, 0.7f, 1f]; // Fractions of the height.
+        var axisTop = Vector3.Transform(new Vector3(0f, height, 0f), transform);
+        var axisBottom = Vector3.Transform(Vector3.Zero, transform);
+        for (var b = 0; b < 3; b++)
+        {
+            var y0 = b == 0 ? Plate : bands[b] * height;
+            var y1 = bands[b + 1] * height;
+            var r0 = float.Lerp(bottomRadius, topRadius, y0 / height);
+            var r1 = float.Lerp(bottomRadius, topRadius, y1 / height);
+            var bandCol = b == 1 ? bandColor : color;
+            for (var s = 0; s < segments; s++)
+            {
+                var (sin0, cos0) = MathF.SinCos(MathF.Tau * s / segments);
+                var (sin1, cos1) = MathF.SinCos(MathF.Tau * (s + 1) / segments);
+                var a0 = Vector3.Transform(new Vector3(cos0 * r0, y0, sin0 * r0), transform);
+                var a1 = Vector3.Transform(new Vector3(cos1 * r0, y0, sin1 * r0), transform);
+                var b0 = Vector3.Transform(new Vector3(cos0 * r1, y1, sin0 * r1), transform);
+                var b1 = Vector3.Transform(new Vector3(cos1 * r1, y1, sin1 * r1), transform);
+                var inside = Vector3.Lerp(axisBottom, axisTop, (y0 + y1) * 0.5f / height);
+                AddQuad(a0, a1, b1, b0, inside, bandCol);
+                if (b == 2)
+                {
+                    AddTriangle(axisTop, b0, b1, axisBottom, color);
                 }
             }
         }
