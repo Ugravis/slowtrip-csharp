@@ -1,5 +1,6 @@
 using System.Numerics;
 using SDL;
+using Slowtrip.Render.Lighting;
 using Slowtrip.Render.Debug;
 using Slowtrip.Render.Props;
 using Slowtrip.Render.Terrain;
@@ -11,7 +12,10 @@ namespace Slowtrip.Render.Vehicles;
 /// <summary>
 /// Dev look of vehicles: the body as edges only, the frame as a faint translucent ladder under it,
 /// arms and leaf springs in the same faint style, and wheels, axles and coil springs as shaded
-/// solids. Rebuilt every frame from poses interpolated between the last two simulation steps. Fixed capacity, no allocation after construction.
+/// solids, plus head and tail lamps. Rebuilt every frame from poses interpolated between the last
+/// two simulation steps, except vehicles at rest (<see cref="Vehicle.AtRest"/>): built once, at the
+/// start of the buffers, and kept while the set of resting vehicles stays the same. Fixed capacity,
+/// no allocation after construction.
 /// </summary>
 public sealed unsafe class VehicleDevRenderer : IDisposable
 {
@@ -45,6 +49,11 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
     private static readonly Vector3 SpringColor = new(0.95f, 0.76f, 0.16f);
     private static readonly Vector3 LeafColor = new(0.92f, 0.56f, 0.16f);
     private static readonly Vector3 MountColor = new(0.30f, 0.31f, 0.34f);
+    private static readonly Vector3 HeadLensColor = new(0.78f, 0.80f, 0.82f);
+    private static readonly Vector3 HeadGlowColor = new(1f, 0.97f, 0.88f);
+    private static readonly Vector3 TailLensColor = new(0.55f, 0.05f, 0.04f);
+    private static readonly Vector3 TailGlowColor = new(1f, 0f, 0.01f); // Pure red: any green reads as orange.
+    private static readonly Vector3 HeadlightColor = new(1f, 0.95f, 0.85f);
     private static readonly uint EdgeColor = DebugLineRenderer.Rgba(235, 240, 248);
     private static readonly uint FrameEdgeColor = DebugLineRenderer.Rgba(95, 100, 110, 150);
 
@@ -52,6 +61,14 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
     private readonly PropRenderer _shell;
     private readonly DebugLineRenderer _lines;
     private readonly WheelPose[] _wheels = new WheelPose[MaxWheelsPerVehicle];
+
+    // Prefix of the buffers holding the vehicles at rest, and what it was built from.
+    private bool _cacheValid;
+    private ulong _cachedRest; // Bit per vehicle index.
+    private ulong _cachedLit; // Headlamps of those, when built.
+    private int _cachedSolid;
+    private int _cachedShell;
+    private int _cachedLines;
 
     public VehicleDevRenderer(GpuContext gpu, int maxVehicles = 32)
     {
@@ -62,34 +79,69 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
 
     public int Triangles => _solid.Triangles + _shell.Triangles;
 
-    /// <summary>Rebuilds every vehicle at <paramref name="alpha"/> between the last two steps.</summary>
-    public void Build(ReadOnlySpan<Vehicle> vehicles, float alpha)
+    /// <summary>
+    /// Builds every vehicle at <paramref name="alpha"/> between the last two steps, and fills
+    /// <paramref name="lights"/> with the headlamps that are on (two spots per vehicle, while the budget lasts).
+    /// </summary>
+    public void Build(ReadOnlySpan<Vehicle> vehicles, float alpha, ref SceneLights lights)
     {
-        var solid = _solid.BeginMesh();
-        var shell = _shell.BeginMesh();
-        shell.Alpha = FrameAlpha;
-        _lines.Clear();
-        foreach (var vehicle in vehicles)
+        ulong rest = 0, lit = 0;
+        var count = Math.Min(vehicles.Length, 64);
+        for (var i = 0; i < count; i++)
         {
-            var d = vehicle.Definition;
-            if (d.WheelCount > MaxWheelsPerVehicle || solid.Count + SolidVerticesPerVehicle > _solid.Capacity || shell.Count + ShellVerticesPerVehicle > _shell.Capacity)
+            rest |= vehicles[i].AtRest ? 1ul << i : 0ul;
+            lit |= vehicles[i].HeadlightsOn ? 1ul << i : 0ul;
+        }
+
+        // Resting vehicles: the cached prefix while the same ones rest with the same lamps; else rebuilt first.
+        PropMeshBuilder solid, shell;
+        if (_cacheValid && rest == _cachedRest && (lit & rest) == _cachedLit)
+        {
+            solid = _solid.BeginMesh(_cachedSolid);
+            shell = _shell.BeginMesh(_cachedShell);
+            _lines.Truncate(_cachedLines);
+        }
+        else
+        {
+            solid = _solid.BeginMesh();
+            shell = _shell.BeginMesh();
+            _lines.Clear();
+            for (var i = 0; i < count; i++)
             {
-                continue;
+                if ((rest & (1ul << i)) != 0)
+                {
+                    AddVehicle(ref solid, ref shell, vehicles[i], alpha);
+                }
             }
 
-            var wheels = _wheels.AsSpan(0, d.WheelCount);
-            vehicle.Interpolate(alpha, out var position, out var rotation, wheels);
-            var world = Matrix4x4.CreateFromQuaternion(rotation) * Matrix4x4.CreateTranslation(position);
-            AddBody(d, world);
-            AddFrame(ref shell, d, world);
-            for (var a = 0; a < d.Axles.Length; a++)
+            _cacheValid = true;
+            _cachedRest = rest;
+            _cachedLit = lit & rest;
+            _cachedSolid = solid.Count;
+            _cachedShell = shell.Count;
+            _cachedLines = _lines.VertexCount;
+        }
+
+        for (var i = 0; i < vehicles.Length; i++)
+        {
+            if (i >= 64 || (rest & (1ul << i)) == 0)
             {
-                AddAxle(ref solid, ref shell, d, a, wheels, vehicle.Layout, world);
+                AddVehicle(ref solid, ref shell, vehicles[i], alpha);
             }
         }
 
         _solid.EndMesh(solid);
         _shell.EndMesh(shell);
+
+        lights.Clear();
+        foreach (var vehicle in vehicles)
+        {
+            if (vehicle.HeadlightsOn)
+            {
+                vehicle.InterpolateBody(alpha, out var position, out var rotation);
+                AddHeadlights(ref lights, vehicle.Definition.Lights, position, rotation);
+            }
+        }
     }
 
     public void Upload(SDL_GPUCopyPass* copyPass)
@@ -100,13 +152,13 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
     }
 
     /// <summary>Opaque parts. Draw with the other opaque geometry.</summary>
-    public void DrawOpaque(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, in Matrix4x4 viewProjection, in TerrainLighting lighting) =>
-        _solid.Draw(cmd, pass, viewProjection, lighting);
+    public void DrawOpaque(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, in Matrix4x4 viewProjection, in TerrainLighting lighting, in SceneLights lights) =>
+        _solid.Draw(cmd, pass, viewProjection, lighting, lights);
 
     /// <summary>Translucent frame, then the body and frame edges on top. Draw after all opaque geometry.</summary>
-    public void DrawTranslucent(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, in Matrix4x4 viewProjection, in TerrainLighting lighting)
+    public void DrawTranslucent(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, in Matrix4x4 viewProjection, in TerrainLighting lighting, in SceneLights lights)
     {
-        _shell.Draw(cmd, pass, viewProjection, lighting);
+        _shell.Draw(cmd, pass, viewProjection, lighting, lights);
         _lines.Draw(cmd, pass, viewProjection);
     }
 
@@ -115,6 +167,60 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
         _solid.Dispose();
         _shell.Dispose();
         _lines.Dispose();
+    }
+
+    private void AddVehicle(ref PropMeshBuilder solid, ref PropMeshBuilder shell, Vehicle vehicle, float alpha)
+    {
+        var d = vehicle.Definition;
+        if (d.WheelCount > MaxWheelsPerVehicle || solid.Count + SolidVerticesPerVehicle > _solid.Capacity || shell.Count + ShellVerticesPerVehicle > _shell.Capacity)
+        {
+            return;
+        }
+
+        var wheels = _wheels.AsSpan(0, d.WheelCount);
+        vehicle.Interpolate(alpha, out var position, out var rotation, wheels);
+        var world = Matrix4x4.CreateFromQuaternion(rotation) * Matrix4x4.CreateTranslation(position);
+        shell.Alpha = FrameAlpha;
+        AddBody(d, world);
+        AddFrame(ref shell, d, world);
+        for (var a = 0; a < d.Axles.Length; a++)
+        {
+            AddAxle(ref solid, ref shell, d, a, wheels, vehicle.Layout, world);
+        }
+
+        AddLamps(ref solid, vehicle, world);
+    }
+
+    /// <summary>Lamp faces: head and tail lamps glow while the headlights are on.</summary>
+    private static void AddLamps(ref PropMeshBuilder solid, Vehicle vehicle, in Matrix4x4 world)
+    {
+        var lights = vehicle.Definition.Lights;
+        var on = vehicle.HeadlightsOn;
+        solid.Emissive = on;
+        for (var side = -1f; side <= 1f; side += 2f)
+        {
+            AddLamp(ref solid, lights.Head, side, world, on ? HeadGlowColor : HeadLensColor);
+            AddLamp(ref solid, lights.Tail, side, world, on ? TailGlowColor : TailLensColor);
+        }
+
+        solid.Emissive = false;
+    }
+
+    private static void AddLamp(ref PropMeshBuilder solid, LampDefinition lamp, float side, in Matrix4x4 world, Vector3 color) =>
+        solid.AddBox(Matrix4x4.CreateTranslation(lamp.Position(side)) * world, new Vector3(lamp.Width * 0.5f, lamp.FaceHeight * 0.5f, lamp.Depth * 0.5f), color);
+
+    /// <summary>One spot per headlamp, pitched down by <see cref="LightsDefinition.HeadPitch"/>.</summary>
+    private static void AddHeadlights(ref SceneLights lights, LightsDefinition d, Vector3 position, Quaternion rotation)
+    {
+        var pitch = d.HeadPitch * (MathF.PI / 180f);
+        var direction = Vector3.Transform(new Vector3(0f, -MathF.Sin(pitch), -MathF.Cos(pitch)), rotation);
+        var inner = d.HeadInnerAngle * (MathF.PI / 180f);
+        var outer = d.HeadOuterAngle * (MathF.PI / 180f);
+        for (var side = -1f; side <= 1f; side += 2f)
+        {
+            var lamp = position + Vector3.Transform(d.Head.Position(side), rotation);
+            lights.TryAddSpot(lamp, direction, d.HeadRange, inner, outer, HeadlightColor * d.HeadIntensity);
+        }
     }
 
     /// <summary>

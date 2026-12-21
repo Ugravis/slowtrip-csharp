@@ -23,6 +23,7 @@ public sealed partial class Vehicle
     private Vector3 _previousPosition;
     private Quaternion _rotation;
     private Quaternion _previousRotation;
+    private int _restSnapshots; // EndStep calls since the body fell asleep, capped at 2.
 
     public Vehicle(VehicleDefinition definition, PhysicsWorld world, Vector3 position, Quaternion rotation)
     {
@@ -53,6 +54,25 @@ public sealed partial class Vehicle
     public VehicleControls Controls { get; set; }
 
     public bool HandbrakeEngaged { get; set; } = true;
+
+    /// <summary>
+    /// Left by its driver: handbrake on, engine off, no inputs. Once Jolt puts the body to sleep it
+    /// costs nothing: no forces, no ground probes, no pose snapshots (see <see cref="AtRest"/>). A
+    /// contact still wakes it, and it settles again under its handbrake.
+    /// </summary>
+    public bool Frozen { get; private set; } = true;
+
+    /// <summary>
+    /// Frozen, asleep, and both step poses equal: its pose (interpolated or not) cannot change until
+    /// something wakes it.
+    /// </summary>
+    public bool AtRest => Frozen && _restSnapshots == 2 && !Body.IsActive;
+
+    /// <summary>Headlamps (and tail lamps) on. Set through <see cref="VehicleFleet.SetHeadlights"/>, which caps how many vehicles are lit.</summary>
+    public bool HeadlightsOn { get; internal set; }
+
+    /// <summary>When the headlamps were last switched on: a fleet-wide counter, larger is newer.</summary>
+    internal long HeadlightsSince { get; set; }
 
     public bool EngineRunning => _powertrain.Running;
 
@@ -86,10 +106,51 @@ public sealed partial class Vehicle
         Body.Wake();
     }
 
+    /// <summary>The driver leaves: handbrake on, engine off, inputs released. Lights stay as they are.</summary>
+    public void Freeze()
+    {
+        if (Frozen)
+        {
+            return;
+        }
+
+        Controls = VehicleControls.None;
+        HandbrakeEngaged = true;
+        StopEngine();
+        Frozen = true;
+        Body.Wake(); // Settles under the handbrake, then Jolt puts it to sleep.
+    }
+
+    /// <summary>A driver takes the wheel; the vehicle stays parked until they start it.</summary>
+    public void Unfreeze() => Frozen = false;
+
+    /// <summary>Back to the initial state at a pose: frozen, parked, engine and lights off.</summary>
+    public void ResetState(Vector3 position, Quaternion rotation)
+    {
+        Controls = VehicleControls.None;
+        HandbrakeEngaged = true;
+        StopEngine();
+        _powertrain.EngineRpm = 0f;
+        HeadlightsOn = false;
+        Frozen = true;
+        _steer = 0f;
+        Throttle = 0f;
+        Brake = 0f;
+        ForwardSpeed = 0f;
+        Teleport(position, rotation);
+    }
+
     public void ToggleHandbrake()
     {
         HandbrakeEngaged = !HandbrakeEngaged;
         Body.Wake();
+    }
+
+    private void StopEngine()
+    {
+        _powertrain.Running = false;
+        _powertrain.Gear = PowertrainState.Neutral;
+        _powertrain.ShiftTimer = 0f; // The engine spins down by itself (Powertrain.Step).
     }
 
     /// <summary>Puts the vehicle at rest at a pose: suspension at ride height, wheels still.</summary>
@@ -108,6 +169,7 @@ public sealed partial class Vehicle
 
         _position = _previousPosition = position;
         _rotation = _previousRotation = rotation;
+        _restSnapshots = 0;
         Snapshot();
         _pose.CopyTo(_previousPose, 0);
     }
@@ -115,6 +177,20 @@ public sealed partial class Vehicle
     /// <summary>Records the pose reached by the last physics step. Call once per step, after it.</summary>
     public void EndStep()
     {
+        // Asleep: the pose cannot change. Two snapshots make both step poses equal, then nothing to do.
+        if (Body.IsActive)
+        {
+            _restSnapshots = 0;
+        }
+        else if (_restSnapshots == 2)
+        {
+            return;
+        }
+        else
+        {
+            _restSnapshots++;
+        }
+
         _previousPosition = _position;
         _previousRotation = _rotation;
         _pose.CopyTo(_previousPose, 0);

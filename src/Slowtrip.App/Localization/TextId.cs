@@ -96,4 +96,5 @@ public enum TextId
 
     HudEngine,
     HudHandbrake,
+    HudHeadlights,
 }

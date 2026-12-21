@@ -1,10 +1,13 @@
 using System.Numerics;
 using Slowtrip.App.Input;
+using Slowtrip.App.Localization;
 using Slowtrip.App.Vehicles;
 using Slowtrip.Physics;
 using Slowtrip.Render;
+using Slowtrip.Render.Lighting;
 using Slowtrip.Render.Props;
 using Slowtrip.Render.Terrain;
+using Slowtrip.Render.Text;
 using Slowtrip.Render.Vehicles;
 using Slowtrip.Sim;
 using Slowtrip.Sim.Terrain;
@@ -25,9 +28,15 @@ public sealed class MapSession : IDisposable
     private const float SlotMargin = 0.5f; // Around the largest vehicle, per side.
     private const float SpawnBorder = 2f; // Flat ground around the parking row.
     private const float MannequinSpace = 4f; // Flat ground ahead of the parking row, for the mannequin.
+    private const float LabelLift = 1.1f; // Sign centre above the tallest vehicle's roof.
+    private const float LabelTextHeight = 0.2f;
+    private const float LabelSideMargin = 0.15f; // Between the signs of neighbouring slots.
 
     private readonly Vector2[] _footprints;
     private readonly Vector2 _parkingSize;
+    private readonly VehicleCatalog _catalog;
+    private readonly Vector3[] _labelAnchors;
+    private readonly float _labelLift;
 
     public MapSession(GpuContext gpu, in TerrainSettings settings, VehicleCatalog catalog)
     {
@@ -38,12 +47,21 @@ public sealed class MapSession : IDisposable
             _footprints[i] = new Vector2(definitions[i].Chassis.Width, definitions[i].Chassis.Length);
         }
 
+        _catalog = catalog;
+        _labelAnchors = new Vector3[definitions.Length];
+        foreach (var d in definitions)
+        {
+            _labelLift = MathF.Max(_labelLift, d.Chassis.Height + LabelLift);
+        }
+
         _parkingSize = ParkingLayout.Measure(_footprints, SlotMargin);
         Map = new MapInstance(WithParking(settings));
         Physics = new PhysicsWorld();
         TerrainCollider.Build(Physics, Map.Terrain);
         Fleet = new VehicleFleet(Physics, definitions, ParkingLayout.Create(_footprints, ParkingCenter(), SlotMargin), Terrain.SampleHeight);
-        Fleet.Select(Math.Max(Fleet.IndexOf(VehicleCatalog.StartVehicleId), 0));
+        Fleet.MaxLitVehicles = SceneLights.MaxSpots / 2; // Two headlamps each.
+        StartVehicleIndex = Math.Max(Fleet.IndexOf(VehicleCatalog.StartVehicleId), 0);
+        Fleet.Select(StartVehicleIndex);
 
         TerrainRenderer = new TerrainRenderer(gpu, Map.Terrain);
         PropRenderer = new PropRenderer(gpu, MannequinMesh.VertexCount + ((definitions.Length + 3) * PropMeshBuilder.BoxVertexCount));
@@ -58,6 +76,9 @@ public sealed class MapSession : IDisposable
     public PhysicsWorld Physics { get; }
 
     public VehicleFleet Fleet { get; }
+
+    /// <summary>Vehicle active when the map starts or is reset.</summary>
+    public int StartVehicleIndex { get; }
 
     public TerrainRenderer TerrainRenderer { get; }
 
@@ -86,6 +107,20 @@ public sealed class MapSession : IDisposable
         TerrainCollider.Build(Physics, Terrain);
         Fleet.ResetToParking();
         SyncWithMap();
+    }
+
+    /// <summary>Back to the starting state: vehicles parked, engines and lights off, the start vehicle active. The terrain stays.</summary>
+    public void Reset() => Fleet.Reset(StartVehicleIndex);
+
+    /// <summary>A sign above each parking slot with the name of the vehicle it belongs to.</summary>
+    public void AddParkingLabels(LabelRenderer labels)
+    {
+        var vehicles = Fleet.Vehicles;
+        var maxWidth = Fleet.Parking.SlotSize.X - (2f * LabelSideMargin);
+        for (var i = 0; i < vehicles.Length; i++)
+        {
+            labels.Add(_labelAnchors[i], UiText.Text(_catalog.NameOf(vehicles[i].Definition)), LabelTextHeight, maxWidth);
+        }
     }
 
     public void Dispose()
@@ -118,6 +153,11 @@ public sealed class MapSession : IDisposable
     {
         var s = Terrain.Settings;
         var slots = Fleet.Parking.SlotCenters;
+        for (var i = 0; i < slots.Length; i++)
+        {
+            _labelAnchors[i] = new Vector3(slots[i].X, Terrain.SampleHeight(slots[i].X, slots[i].Y) + _labelLift, slots[i].Y);
+        }
+
         TerrainRenderer.View = TerrainRenderer.View with
         {
             AltitudeMin = MathF.Floor(Terrain.MinHeight),

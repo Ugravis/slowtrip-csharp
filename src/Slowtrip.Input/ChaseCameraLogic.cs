@@ -39,7 +39,7 @@ public sealed class ChaseCameraLogic
     /// <summary>Mouse motion while orbiting, in pixels.</summary>
     public void Orbit(Vector2 delta)
     {
-        _orbitYaw -= delta.X * LookSensitivity;
+        _orbitYaw = WrapAngle(_orbitYaw - (delta.X * LookSensitivity)); // Recentring takes the short way back.
         Pitch = Math.Clamp(Pitch - (delta.Y * LookSensitivity), MinPitch, MaxPitch);
         _idle = 0f;
     }
