@@ -54,6 +54,7 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
     private static readonly Vector3 TailLensColor = new(0.55f, 0.05f, 0.04f);
     private static readonly Vector3 TailGlowColor = new(1f, 0f, 0.01f); // Pure red: any green reads as orange.
     private static readonly Vector3 HeadlightColor = new(1f, 0.95f, 0.85f);
+    private const float CenterOfMassRadius = 0.08f;
     private static readonly uint EdgeColor = DebugLineRenderer.Rgba(235, 240, 248);
     private static readonly uint FrameEdgeColor = DebugLineRenderer.Rgba(95, 100, 110, 150);
 
@@ -64,6 +65,7 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
 
     // Prefix of the buffers holding the vehicles at rest, and what it was built from.
     private bool _cacheValid;
+    private bool _showCenterOfMass = true;
     private ulong _cachedRest; // Bit per vehicle index.
     private ulong _cachedLit; // Headlamps of those, when built.
     private int _cachedSolid;
@@ -78,6 +80,20 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
     }
 
     public int Triangles => _solid.Triangles + _shell.Triangles;
+
+    /// <summary>Draws each vehicle's centre of mass as a sphere in the mannequin's colour.</summary>
+    public bool ShowCenterOfMass
+    {
+        get => _showCenterOfMass;
+        set
+        {
+            if (value != _showCenterOfMass)
+            {
+                _showCenterOfMass = value;
+                _cacheValid = false; // Resting vehicles are cached with or without it.
+            }
+        }
+    }
 
     /// <summary>
     /// Builds every vehicle at <paramref name="alpha"/> between the last two steps, and fills
@@ -189,6 +205,10 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
         }
 
         AddLamps(ref solid, vehicle, world);
+        if (_showCenterOfMass)
+        {
+            solid.AddSphere(Vector3.Transform(d.Chassis.CenterOfMass, world), CenterOfMassRadius, SphereRings, SphereSegments, MannequinMesh.DefaultColor);
+        }
     }
 
     /// <summary>Lamp faces: head and tail lamps glow while the headlights are on.</summary>

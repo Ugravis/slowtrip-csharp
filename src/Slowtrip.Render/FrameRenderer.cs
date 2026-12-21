@@ -28,13 +28,13 @@ public sealed unsafe class FrameRenderer
     private readonly GpuContext _gpu;
     private TerrainRenderer _terrain;
     private readonly ImGuiRenderer _gui;
-    private readonly DebugLineRenderer _debugLines;
+    private readonly DebugLineRenderer[] _debugLines;
     private readonly LabelRenderer _labels;
     private PropRenderer _props;
     private VehicleDevRenderer? _vehicles;
     private SceneLights _lights;
 
-    public FrameRenderer(GpuContext gpu, TerrainRenderer terrain, PropRenderer props, DebugLineRenderer debugLines, LabelRenderer labels, ImGuiRenderer gui)
+    public FrameRenderer(GpuContext gpu, TerrainRenderer terrain, PropRenderer props, DebugLineRenderer[] debugLines, LabelRenderer labels, ImGuiRenderer gui)
     {
         _gpu = gpu;
         _labels = labels;
@@ -71,7 +71,11 @@ public sealed unsafe class FrameRenderer
         _terrain.Upload(copy);
         _props.Upload(copy);
         _vehicles?.Upload(copy);
-        _debugLines.Upload(copy);
+        foreach (var lines in _debugLines)
+        {
+            lines.Upload(copy);
+        }
+
         _gui.Upload(copy, drawData);
         _labels.Upload(copy);
         SDL_EndGPUCopyPass(copy);
@@ -128,11 +132,23 @@ public sealed unsafe class FrameRenderer
         _terrain.Draw(cmd, pass, viewProjection, lighting, _lights);
         _props.Draw(cmd, pass, viewProjection, lighting, _lights);
         _vehicles?.DrawOpaque(cmd, pass, viewProjection, lighting, _lights);
-        _debugLines.Draw(cmd, pass, viewProjection);
+        DrawLines(cmd, pass, viewProjection, overlay: false);
         _vehicles?.DrawTranslucent(cmd, pass, viewProjection, lighting, _lights); // After every opaque draw.
+        DrawLines(cmd, pass, viewProjection, overlay: true); // Over the whole scene.
         _labels.Draw(cmd, pass, viewProjection); // After the UI upload: the font atlas is up to date.
         _gui.Draw(cmd, pass, drawData);
 
         SDL_EndGPURenderPass(pass);
+    }
+
+    private void DrawLines(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, in Matrix4x4 viewProjection, bool overlay)
+    {
+        foreach (var lines in _debugLines)
+        {
+            if (lines.Overlay == overlay)
+            {
+                lines.Draw(cmd, pass, viewProjection);
+            }
+        }
     }
 }

@@ -64,6 +64,12 @@
   "BiomeMountains": "Montagnes",
   "BiomeLake": "Lac",
 
+  "SectionDebug": "Debug",
+  "ShowChunks": "Bordures de chunks (F3)",
+  "ShowColliders": "Colliders véhicules (F7)",
+  "ShowTerrainColliders": "Colliders terrain",
+  "ShowCenterOfMass": "Centre de gravité",
+
   "SectionCamera": "Caméra",
   "CameraSpeed": "Vitesse (m/s)",
   "Ground": "Sol",

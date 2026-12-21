@@ -318,7 +318,7 @@ public sealed partial class Vehicle
         ];
         return new DynamicBodyDesc(
             Boxes: boxes,
-            CenterOfMass: new Vector3(0f, c.CenterOfMassHeight, -c.CenterOfMassForward),
+            CenterOfMass: c.CenterOfMass,
             Mass: d.Mass,
             InertiaBoxSize: new Vector3(c.Width, c.Height * 0.75f, c.Length),
             Friction: 0.6f);
