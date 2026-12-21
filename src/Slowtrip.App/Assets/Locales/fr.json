@@ -97,5 +97,22 @@
 
   "HudEngine": "Moteur (I)",
   "HudHandbrake": "Frein à main (P)",
-  "HudHeadlights": "Phares (L)"
+  "HudHeadlights": "Phares (L)",
+
+  "MenuPlay": "Jouer",
+  "MenuResume": "Reprendre",
+  "MenuSettings": "Paramètres",
+  "MenuStats": "Statistiques",
+  "MenuRestart": "Recommencer",
+  "MenuQuit": "Quitter",
+  "MenuBack": "Retour",
+  "MenuCancel": "Annuler",
+  "MenuPaused": "Pause",
+  "ConfirmRestart": "Recommencer depuis le début ? La progression et les statistiques seront perdues.",
+  "ConfirmQuit": "Revenir au menu de démarrage ? La progression et les statistiques seront perdues.",
+
+  "StatPlayTime": "Temps de jeu",
+  "StatEngineTime": "Moteur allumé",
+  "StatDistance": "Distance parcourue",
+  "StatMaxSpeed": "Vitesse max"
 }

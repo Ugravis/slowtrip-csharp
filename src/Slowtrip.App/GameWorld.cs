@@ -1,0 +1,588 @@
+using System.Diagnostics;
+using System.Numerics;
+using Hexa.NET.ImGui;
+using SDL;
+using Slowtrip.App.Diagnostics;
+using Slowtrip.App.Gui;
+using Slowtrip.App.Input;
+using Slowtrip.App.Localization;
+using Slowtrip.App.Vehicles;
+using Slowtrip.Gameplay.Stats;
+using Slowtrip.Input;
+using Slowtrip.Render;
+using Slowtrip.Render.Debug;
+using Slowtrip.Render.Props;
+using Slowtrip.Render.Terrain;
+using Slowtrip.Render.Text;
+using Slowtrip.Sim;
+using Slowtrip.Sim.Terrain;
+using Slowtrip.Vehicles.Simulation;
+
+namespace Slowtrip.App;
+
+/// <summary>
+/// A game in progress: maps, player, cameras, fixed-step simulation, statistics, in-game UI and dev
+/// tools. Created when the player first presses Play; the shell (<see cref="Game"/>) freezes it by
+/// no longer calling <see cref="Update"/>.
+/// </summary>
+public sealed unsafe class GameWorld : IDisposable
+{
+    private const double SimStep = 1.0 / 120.0; // Vehicle suspensions and tires need 120 Hz to stay stiff and stable.
+
+    private readonly GpuContext _gpu;
+    private readonly FrameRenderer _frameRenderer;
+    private readonly MapSession?[] _sessions = new MapSession?[2]; // Indexed by MapKind; created on first visit.
+    private readonly DebugLineRenderer _debugLines;
+    private readonly LabelRenderer _labels;
+    private readonly ChunkDebugView _chunkDebug;
+    private readonly DebugLineRenderer _colliderLines;
+    private readonly DebugLineRenderer _terrainColliderLines;
+    private readonly ColliderDebugView _colliderDebug;
+    private readonly FreeCameraController _cameraController;
+    private readonly PerfOverlay _overlay = new();
+    private readonly DevPanel _devPanel;
+    private readonly MapCameraController _mapCameraController;
+    private readonly PlayerController _player;
+    private readonly VehicleCatalog _catalog;
+    private readonly MapKind _startMap;
+    private readonly ulong _seed; // Seed of maps generated on first visit.
+    private MapSession _active;
+    private Camera _flyCamera;
+    private Camera _mapCamera;
+    private CameraMode _cameraMode = CameraMode.Player;
+    private SimClock _clock = new(SimStep);
+    private PlayStats _stats;
+    private bool _captureOnResume;
+
+    public GameWorld(SDL_Window* window, GpuContext gpu, FrameRenderer frameRenderer, GameOptions options)
+    {
+        _gpu = gpu;
+        _frameRenderer = frameRenderer;
+        _seed = options.Seed;
+        _startMap = options.Map;
+        _catalog = VehicleCatalog.Load();
+        _active = _sessions[(int)_startMap] = new MapSession(_gpu, TerrainSettings.For(_startMap) with { Seed = _seed }, _catalog);
+        _debugLines = new DebugLineRenderer(_gpu);
+        _labels = new LabelRenderer(_gpu);
+        _chunkDebug = new ChunkDebugView(Terrain, _debugLines);
+        _colliderLines = new DebugLineRenderer(_gpu, 8_192, overlay: true);
+        _terrainColliderLines = new DebugLineRenderer(_gpu, 8_192);
+        _colliderDebug = new ColliderDebugView(_terrainColliderLines, _colliderLines);
+        _frameRenderer.BindOverlays([_debugLines, _terrainColliderLines, _colliderLines], _labels);
+        _frameRenderer.Bind(_active.TerrainRenderer, _active.PropRenderer, _active.VehicleRenderer);
+        _cameraController = new FreeCameraController(window);
+        _player = new PlayerController(window, _active);
+        _cameraController.ReleaseCursor(); // Starts in the vehicle: its camera owns the cursor.
+        _active.Fleet.Enter();
+        _mapCameraController = new MapCameraController(window) { GroundHeight = Terrain.SampleHeight };
+        _devPanel = new DevPanel(Terrain.Settings)
+        {
+            ShowChunks = options.ShowChunks,
+            ShowColliders = options.ShowColliders,
+        };
+        _active.TerrainRenderer.View = _active.TerrainRenderer.View with { Mode = options.View, Contours = options.Contours };
+        ResetCameras();
+    }
+
+    /// <summary>Statistics of the current game.</summary>
+    public ref readonly PlayStats Stats => ref _stats;
+
+    public Camera Camera => _cameraMode switch
+    {
+        CameraMode.Player => _player.Camera,
+        CameraMode.Fly => _flyCamera,
+        _ => _mapCamera,
+    };
+
+    /// <summary>True when the camera takes the mouse (captured or dragging): ImGui then ignores it.</summary>
+    public bool CameraOwnsMouse => _cameraMode switch
+    {
+        CameraMode.Player => _player.OwnsMouse,
+        CameraMode.Fly => _cameraController.OwnsMouse,
+        _ => _mapCameraController.OwnsMouse,
+    };
+
+    /// <summary>True while the cursor is captured: Escape then frees it instead of pausing.</summary>
+    public bool CursorCaptured => _cameraMode switch
+    {
+        CameraMode.Player => _player.Captured,
+        CameraMode.Fly => _cameraController.Captured,
+        _ => false,
+    };
+
+    private TerrainMap Terrain => _active.Terrain;
+
+    private Vehicle ActiveVehicle => _active.Fleet.Active;
+
+    /// <summary>Input, fixed-step simulation and cameras for one frame of <paramref name="dt"/> seconds.</summary>
+    /// <param name="keyboardFree">False when the UI takes the keyboard: no driving or walking input.</param>
+    public void Update(float dt, bool keyboardFree)
+    {
+        if (_cameraMode == CameraMode.Player)
+        {
+            _player.ReadInput(keyboardFree);
+        }
+        else
+        {
+            _player.ClearInput();
+        }
+
+        var steps = _clock.Advance(dt);
+        for (var i = 0; i < steps; i++)
+        {
+            _active.Tick((float)SimStep); // Only the shown map runs; others stay frozen.
+            RecordStats((float)SimStep);
+        }
+
+        _player.UpdateCameras((float)_clock.Alpha, dt, _cameraMode == CameraMode.Player);
+        if (_cameraMode == CameraMode.Fly)
+        {
+            _cameraController.Update(ref _flyCamera, dt);
+        }
+        else if (_cameraMode == CameraMode.Map)
+        {
+            _mapCameraController.Update(ref _mapCamera);
+        }
+    }
+
+    /// <summary>Scene buffers of the frame: vehicles, lights, debug lines. Also while paused.</summary>
+    public void PrepareScene()
+    {
+        var alpha = (float)_clock.Alpha;
+        _active.VehicleRenderer.ShowCenterOfMass = _devPanel.ShowCenterOfMass;
+        _active.VehicleRenderer.Build(_active.Fleet.Vehicles, alpha, ref _frameRenderer.Lights);
+
+        var camera = Camera;
+        if (_chunkDebug.Visible != _devPanel.ShowChunks)
+        {
+            _chunkDebug.Visible = _devPanel.ShowChunks; // Setter forces a rebuild: only on change.
+        }
+
+        _chunkDebug.Update(camera.Position);
+        _colliderDebug.ShowBodies = _devPanel.ShowColliders;
+        _colliderDebug.ShowTerrain = _devPanel.ShowTerrainColliders;
+        _colliderDebug.Update(_active, alpha, camera.Position);
+    }
+
+    /// <summary>In-game UI, inside the ImGui frame. <paramref name="hud"/> false (paused): world labels only.</summary>
+    public void DrawUi(FrameStats frameStats, bool hud)
+    {
+        var camera = Camera;
+        if (hud)
+        {
+            if ((_cameraMode == CameraMode.Fly && _cameraController.Captured) || (_cameraMode == CameraMode.Player && _player.OnFoot && _player.Captured))
+            {
+                Crosshair.Draw();
+            }
+
+            if (_cameraMode == CameraMode.Player)
+            {
+                DrawPlayerUi(camera);
+            }
+
+            _overlay.Draw(frameStats, _gpu, _active.TerrainRenderer, camera);
+            _overlay.DrawChunkInfo(_chunkDebug, Terrain, camera);
+            DrawPanels(camera.Position);
+        }
+
+        _labels.Begin(camera.Position, UiFonts.Bold); // Inside the ImGui frame: may bake glyphs.
+        _active.AddParkingLabels(_labels);
+    }
+
+    /// <summary>
+    /// The simulation freezes (the shell stops calling <see cref="Update"/>): the cursor is freed,
+    /// and <see cref="Resume"/> gives it back as it was.
+    /// </summary>
+    public void Pause()
+    {
+        _captureOnResume = CursorCaptured;
+        _player.ReleaseCursor();
+        _cameraController.ReleaseCursor();
+        _mapCameraController.Cancel();
+        _player.ClearInput();
+    }
+
+    /// <summary>Back from the pause: the cursor is captured again only if it was when the game paused.</summary>
+    public void Resume()
+    {
+        if (_captureOnResume)
+        {
+            CaptureCursor();
+        }
+    }
+
+    /// <summary>The first-person cameras (player, fly) take the cursor; the map camera leaves it free.</summary>
+    public void CaptureCursor()
+    {
+        if (_cameraMode == CameraMode.Player)
+        {
+            _player.Capture();
+        }
+        else if (_cameraMode == CameraMode.Fly)
+        {
+            _cameraController.Capture();
+        }
+    }
+
+    /// <summary>Cmd+R (Ctrl+R), or Restart: the shown map back to its starting state, statistics at zero.</summary>
+    public void Restart()
+    {
+        ResetMap();
+        _stats.Reset();
+    }
+
+    /// <summary>A new game: every visited map back to its starting state, on the start map, statistics at zero.</summary>
+    public void NewGame()
+    {
+        foreach (var session in _sessions)
+        {
+            session?.Reset();
+            session?.Fleet.Leave(); // Only the shown map's vehicle is driven.
+        }
+
+        if (Terrain.Settings.Kind != _startMap)
+        {
+            SwitchMap(_startMap);
+        }
+
+        foreach (var session in _sessions)
+        {
+            if (session != null)
+            {
+                session.Views = null; // Default camera poses on the next visit.
+            }
+        }
+
+        Restart();
+    }
+
+    /// <summary>Game keys and controller input; the shell keeps window, menu and zoom events.</summary>
+    public void ProcessEvent(in SDL_Event e)
+    {
+        switch (_cameraMode)
+        {
+            case CameraMode.Player:
+                _player.ProcessEvent(e, ImGuiPlatform.WantCaptureMouse);
+                break;
+            case CameraMode.Fly:
+                _cameraController.ProcessEvent(e, ImGuiPlatform.WantCaptureMouse);
+                break;
+            default:
+                _mapCameraController.ProcessEvent(e, ImGuiPlatform.WantCaptureMouse);
+                break;
+        }
+
+        if ((SDL_EventType)e.type != SDL_EventType.SDL_EVENT_KEY_DOWN || e.key.repeat)
+        {
+            return;
+        }
+
+        switch (e.key.scancode)
+        {
+            case SDL_Scancode.SDL_SCANCODE_F1:
+                _overlay.CycleMode();
+                break;
+            case SDL_Scancode.SDL_SCANCODE_F2:
+                _devPanel.Visible = !_devPanel.Visible;
+                break;
+            case SDL_Scancode.SDL_SCANCODE_F3:
+                _devPanel.ShowChunks = !_devPanel.ShowChunks;
+                break;
+            case SDL_Scancode.SDL_SCANCODE_F4:
+                var view = _active.TerrainRenderer.View;
+                _active.TerrainRenderer.View = view with { Mode = (TerrainViewMode)(((int)view.Mode + 1) % TerrainView.ModeCount) };
+                break;
+            case SDL_Scancode.SDL_SCANCODE_F5:
+                _active.TerrainRenderer.View = _active.TerrainRenderer.View with { Contours = !_active.TerrainRenderer.View.Contours };
+                break;
+            case SDL_Scancode.SDL_SCANCODE_F6:
+                SetCameraMode(_cameraMode == CameraMode.Map ? CameraMode.Fly : CameraMode.Map);
+                break;
+            case SDL_Scancode.SDL_SCANCODE_F7:
+                _devPanel.ShowColliders = !_devPanel.ShowColliders;
+                break;
+            case SDL_Scancode.SDL_SCANCODE_R when (e.key.mod & (SDL_Keymod.SDL_KMOD_GUI | SDL_Keymod.SDL_KMOD_CTRL)) != 0:
+                Restart();
+                break;
+            default:
+                if (!ImGui.GetIO().WantCaptureKeyboard)
+                {
+                    HandleGameKey(e.key.scancode, e.key.mod);
+                }
+
+                break;
+        }
+    }
+
+    public void Dispose()
+    {
+        foreach (var session in _sessions)
+        {
+            session?.Dispose();
+        }
+
+        _debugLines.Dispose();
+        _colliderLines.Dispose();
+        _terrainColliderLines.Dispose();
+        _labels.Dispose();
+    }
+
+    /// <summary>One simulation step of the player's statistics: driving, or walking (horizontal speed).</summary>
+    private void RecordStats(float dt)
+    {
+        var fleet = _active.Fleet;
+        if (fleet.Driving)
+        {
+            _stats.Step(dt, fleet.Active.Body.LinearVelocity.Length(), driving: true, fleet.Active.EngineRunning);
+        }
+        else if (_active.OnFoot)
+        {
+            var v = _active.Pedestrian.Velocity;
+            _stats.Step(dt, new Vector2(v.X, v.Z).Length(), driving: false, engineRunning: false);
+        }
+        else
+        {
+            _stats.Step(dt, 0f, driving: false, engineRunning: false);
+        }
+    }
+
+    private void DrawPanels(Vector3 cameraPosition)
+    {
+        var mode = _cameraMode;
+        var map = Terrain.Settings.Kind;
+        var devPanelTop = QuickActionsPanel.Draw(ref mode, ref map, out var fitMap, _devPanel.Width) + 6f;
+        SetCameraMode(mode);
+        if (map != Terrain.Settings.Kind)
+        {
+            SwitchMap(map);
+        }
+
+        if (fitMap)
+        {
+            FrameMap();
+        }
+
+        var speed = _cameraController.Speed;
+        var view = _active.TerrainRenderer.View;
+        _devPanel.Draw(Terrain, cameraPosition, ref view, ref speed, devPanelTop);
+        _cameraController.Speed = speed;
+        _active.TerrainRenderer.View = view;
+        ViewLegend.Draw(view);
+
+        if (_devPanel.TryTakeRegenerateRequest(out var settings))
+        {
+            Regenerate(settings);
+        }
+    }
+
+    /// <summary>
+    /// Shows another map. The current one stays resident and frozen with its camera poses; the
+    /// other is generated on its first visit (same seed), then found exactly as it was left.
+    /// </summary>
+    private void SwitchMap(MapKind map)
+    {
+        var previous = _active;
+        previous.Views = new CameraViews(_flyCamera, _mapCamera, _mapCameraController.Pose);
+        previous.Fleet.Leave(); // Its vehicle freezes until the player comes back.
+        _mapCameraController.Cancel();
+
+        var start = Stopwatch.GetTimestamp();
+        _active = _sessions[(int)map] ??= new MapSession(_gpu, TerrainSettings.For(map) with { Seed = _seed }, _catalog);
+        _devPanel.LastGenerationMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+
+        // View mode and contours are a global preference; the rest of the view is per map.
+        var view = previous.TerrainRenderer.View;
+        _active.TerrainRenderer.View = _active.TerrainRenderer.View with { Mode = view.Mode, Contours = view.Contours };
+        _frameRenderer.Bind(_active.TerrainRenderer, _active.PropRenderer, _active.VehicleRenderer);
+        _chunkDebug.Bind(Terrain);
+        _mapCameraController.GroundHeight = Terrain.SampleHeight;
+        _player.Bind(_active);
+        _devPanel.Reset(Terrain.Settings);
+        if (_cameraMode == CameraMode.Player && !_active.OnFoot)
+        {
+            _active.Fleet.Enter();
+        }
+
+        if (_active.Views is { } views)
+        {
+            _flyCamera = views.Fly;
+            _mapCamera = views.Map;
+            _mapCameraController.Pose = views.MapOrbit;
+        }
+        else
+        {
+            ResetCameras();
+        }
+    }
+
+    /// <summary>Default views: fly camera above the spawn, map camera framing the whole map.</summary>
+    private void ResetCameras()
+    {
+        var center = new Vector3(Terrain.Settings.WorldSizeX * 0.5f, 0f, Terrain.Settings.WorldSizeZ * 0.5f);
+        center.Y = Terrain.SampleHeight(center.X, center.Z) + 40f;
+        _flyCamera = Camera.Create(center, yaw: MathF.PI * 0.25f, pitch: -0.35f);
+        _mapCamera = Camera.Create(center, yaw: 0f, pitch: MapCameraLogic.MinPitch);
+        FrameMap();
+    }
+
+    /// <summary>
+    /// Regenerates the shown map in place: chunk versions bump and the renderer remeshes over the
+    /// next frames, keeping the old meshes on screen meanwhile.
+    /// </summary>
+    private void Regenerate(in TerrainSettings settings)
+    {
+        var start = Stopwatch.GetTimestamp();
+        _active.Regenerate(settings);
+        _devPanel.LastGenerationMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+    }
+
+    /// <summary>
+    /// The shown map back to its starting state, driving the start vehicle. The
+    /// terrain is kept: nothing in the game changes it.
+    /// </summary>
+    private void ResetMap()
+    {
+        _active.Reset();
+        SetCameraMode(CameraMode.Player);
+        _player.OnVehicleChanged();
+        _player.Capture();
+        ResetCameras();
+    }
+
+    /// <summary>
+    /// Switches controller. Fly starts from the player's view when leaving it, else keeps its last
+    /// pose. Player and Fly start with the cursor captured (pointer mode); Map has a free cursor and
+    /// no fog. Leaving the player camera at the wheel leaves the vehicle, which freezes
+    /// (<see cref="Slowtrip.Vehicles.VehicleFleet.Leave"/>); coming back takes the wheel again, or
+    /// finds the player on foot where they were.
+    /// </summary>
+    private void SetCameraMode(CameraMode mode)
+    {
+        if (mode == _cameraMode)
+        {
+            return;
+        }
+
+        if (_cameraMode == CameraMode.Fly)
+        {
+            _cameraController.ReleaseCursor();
+        }
+        else if (_cameraMode == CameraMode.Player)
+        {
+            _player.ReleaseCursor();
+            _active.Fleet.Leave();
+        }
+
+        _mapCameraController.Cancel();
+        if (mode == CameraMode.Fly && _cameraMode == CameraMode.Player)
+        {
+            _flyCamera = _player.Camera;
+            _flyCamera.Roll = 0f;
+        }
+
+        _cameraMode = mode;
+        if (mode == CameraMode.Player)
+        {
+            if (!_active.OnFoot)
+            {
+                _active.Fleet.Enter();
+            }
+
+            _player.Capture();
+        }
+        else if (mode == CameraMode.Fly)
+        {
+            _cameraController.Capture();
+        }
+
+        _frameRenderer.FogDensity = mode == CameraMode.Map ? 0f : FrameRenderer.DefaultFogDensity;
+    }
+
+    /// <summary>Map camera: top-down view of the whole map.</summary>
+    private void FrameMap()
+    {
+        var s = Terrain.Settings;
+        var height = (Terrain.MinHeight + Terrain.MaxHeight) * 0.5f;
+        _mapCameraController.Frame(Vector2.Zero, new Vector2(s.WorldSizeX, s.WorldSizeZ), height, _mapCamera.FovY);
+    }
+
+    /// <summary>
+    /// F: player/fly camera; leaving fly with F drops the player on foot right there (they fall).
+    /// Shift+F or Cmd+F (Ctrl+F): back to the player where they were. Tab, shift+Tab: next/previous
+    /// vehicle (not on foot). R: recover (upright, dropped from 1.5 m). At the wheel: I engine,
+    /// P parking brake, L headlights, V chase/cockpit view, C get out. On foot: E get in, Space jump.
+    /// </summary>
+    private void HandleGameKey(SDL_Scancode key, SDL_Keymod mod)
+    {
+        var player = _cameraMode == CameraMode.Player;
+        var driving = player && !_active.OnFoot;
+        if (player && _player.HandleKey(key))
+        {
+            return;
+        }
+
+        switch (key)
+        {
+            case SDL_Scancode.SDL_SCANCODE_F when player:
+                SetCameraMode(CameraMode.Fly);
+                break;
+            case SDL_Scancode.SDL_SCANCODE_F:
+                var back = (mod & (SDL_Keymod.SDL_KMOD_SHIFT | SDL_Keymod.SDL_KMOD_GUI | SDL_Keymod.SDL_KMOD_CTRL)) != 0;
+                if (_cameraMode == CameraMode.Fly && !back)
+                {
+                    _player.DropAt(_flyCamera);
+                }
+
+                SetCameraMode(CameraMode.Player);
+                break;
+            case SDL_Scancode.SDL_SCANCODE_TAB when !_active.OnFoot:
+                _active.Fleet.SelectNext((mod & SDL_Keymod.SDL_KMOD_SHIFT) != 0 ? -1 : 1);
+                _player.OnVehicleChanged();
+                break;
+            case SDL_Scancode.SDL_SCANCODE_I when driving:
+                ActiveVehicle.ToggleEngine();
+                break;
+            case SDL_Scancode.SDL_SCANCODE_P when driving:
+                ActiveVehicle.ToggleHandbrake();
+                break;
+            case SDL_Scancode.SDL_SCANCODE_L when driving:
+                _active.Fleet.ToggleHeadlights(ActiveVehicle);
+                break;
+            case SDL_Scancode.SDL_SCANCODE_R:
+                _active.Fleet.Recover(ActiveVehicle);
+                break;
+        }
+    }
+
+    /// <summary>At the wheel, the vehicle HUD; on foot, the prompt of what the player faces.</summary>
+    private void DrawPlayerUi(in Camera camera)
+    {
+        if (!_player.OnFoot)
+        {
+            HandleHudClicks(VehicleHud.Draw(ActiveVehicle, UiText.Text(_catalog.NameOf(ActiveVehicle.Definition))));
+        }
+        else if (_player.TryGetPromptAnchor(out var anchor) && camera.Project(anchor, ImGui.GetIO().DisplaySize, out var screen))
+        {
+            InteractionPrompt.Draw(screen, "E"u8, UiText.Text(TextId.InteractDrive));
+        }
+    }
+
+    /// <summary>HUD lights act like their keys: I, P, L.</summary>
+    private void HandleHudClicks(VehicleHudActions clicked)
+    {
+        if ((clicked & VehicleHudActions.Engine) != 0)
+        {
+            ActiveVehicle.ToggleEngine();
+        }
+
+        if ((clicked & VehicleHudActions.Handbrake) != 0)
+        {
+            ActiveVehicle.ToggleHandbrake();
+        }
+
+        if ((clicked & VehicleHudActions.Headlights) != 0)
+        {
+            _active.Fleet.ToggleHeadlights(ActiveVehicle);
+        }
+    }
+}
