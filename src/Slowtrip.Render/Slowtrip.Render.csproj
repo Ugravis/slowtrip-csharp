@@ -9,6 +9,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../Slowtrip.Sim/Slowtrip.Sim.csproj" />
+    <ProjectReference Include="../Slowtrip.Vehicles/Slowtrip.Vehicles.csproj" />
   </ItemGroup>
   <ItemGroup>
     <!-- Built by scripts/compile-shaders.sh. Resource name: Shaders/<file>. -->

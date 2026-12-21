@@ -75,6 +75,27 @@ public sealed class FreeCameraLogic
     /// <summary>Look motion accumulated since the last <see cref="Update"/>, in pixels.</summary>
     public Vector2 PendingLook => _lookDelta;
 
+    /// <summary>Returns the look motion accumulated since the last call, and clears it.</summary>
+    public Vector2 TakeLook()
+    {
+        var look = _lookDelta;
+        _lookDelta = Vector2.Zero;
+        return look;
+    }
+
+    /// <summary>Locks the cursor so mouse motion drives the view (e.g. at startup).</summary>
+    public CursorActions Capture()
+    {
+        if (Captured)
+        {
+            return CursorActions.None;
+        }
+
+        Pressing = false;
+        SetCaptured(true);
+        return CursorActions.Capture;
+    }
+
     public CursorActions OnEscape()
     {
         if (!Captured)
@@ -160,9 +181,9 @@ public sealed class FreeCameraLogic
     /// <summary>Applies accumulated look motion and movement to <paramref name="camera"/>.</summary>
     public void Update(ref Camera camera, in CameraMoveInput move, float dt)
     {
-        camera.Yaw -= _lookDelta.X * LookSensitivity;
-        camera.Pitch = Math.Clamp(camera.Pitch - (_lookDelta.Y * LookSensitivity), -PitchLimit, PitchLimit);
-        _lookDelta = Vector2.Zero;
+        var look = TakeLook();
+        camera.Yaw -= look.X * LookSensitivity;
+        camera.Pitch = Math.Clamp(camera.Pitch - (look.Y * LookSensitivity), -PitchLimit, PitchLimit);
 
         // Horizontal and vertical are independent: WASD and view pitch never change altitude.
         var horizontal = (camera.FlatForward * move.Forward) + (camera.Right * move.Right);

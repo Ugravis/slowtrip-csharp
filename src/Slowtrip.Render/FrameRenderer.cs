@@ -6,6 +6,7 @@ using Slowtrip.Render.Debug;
 using Slowtrip.Render.Gui;
 using Slowtrip.Render.Props;
 using Slowtrip.Render.Terrain;
+using Slowtrip.Render.Vehicles;
 using static SDL.SDL3;
 
 namespace Slowtrip.Render;
@@ -27,6 +28,7 @@ public sealed unsafe class FrameRenderer
     private readonly ImGuiRenderer _gui;
     private readonly DebugLineRenderer _debugLines;
     private PropRenderer _props;
+    private VehicleDevRenderer? _vehicles;
 
     public FrameRenderer(GpuContext gpu, TerrainRenderer terrain, PropRenderer props, DebugLineRenderer debugLines, ImGuiRenderer gui)
     {
@@ -38,10 +40,11 @@ public sealed unsafe class FrameRenderer
     }
 
     /// <summary>Draws another scene from the next frame on, e.g. after a map switch.</summary>
-    public void Bind(TerrainRenderer terrain, PropRenderer props)
+    public void Bind(TerrainRenderer terrain, PropRenderer props, VehicleDevRenderer? vehicles)
     {
         _terrain = terrain;
         _props = props;
+        _vehicles = vehicles;
     }
 
     /// <summary>Exponential fog density per meter. 0 disables fog.</summary>
@@ -59,6 +62,7 @@ public sealed unsafe class FrameRenderer
         var copy = SDL_BeginGPUCopyPass(cmd);
         _terrain.Upload(copy);
         _props.Upload(copy);
+        _vehicles?.Upload(copy);
         _debugLines.Upload(copy);
         _gui.Upload(copy, drawData);
         SDL_EndGPUCopyPass(copy);
@@ -114,7 +118,9 @@ public sealed unsafe class FrameRenderer
         var viewProjection = camera.ViewProjection(width / (float)height);
         _terrain.Draw(cmd, pass, viewProjection, lighting);
         _props.Draw(cmd, pass, viewProjection, lighting);
+        _vehicles?.DrawOpaque(cmd, pass, viewProjection, lighting);
         _debugLines.Draw(cmd, pass, viewProjection);
+        _vehicles?.DrawTranslucent(cmd, pass, viewProjection, lighting); // After every opaque draw.
         _gui.Draw(cmd, pass, drawData);
 
         SDL_EndGPURenderPass(pass);

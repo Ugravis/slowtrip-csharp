@@ -1,0 +1,48 @@
+// Same pickup on beam axles: coil-sprung solid axle at the front, leaf-sprung solid axle at the rear.
+{
+  "id": "pickup_solid",
+  "nameKey": "VehiclePickupSolid",
+  "mass": 2250,
+  "chassis": {
+    "length": 5.37,
+    "width": 1.92,
+    "height": 1.88,
+    "collisionBottom": 0.52,
+    "bodyForward": -0.12,
+    "centerOfMassHeight": 0.8,
+    "centerOfMassForward": 0.2,
+    "cabLength": 2.06,
+    "beltHeight": 1.33,
+    "dragArea": 1.4
+  },
+  "axles": [
+    {
+      "forward": 1.635,
+      "track": 1.6,
+      "maxSteer": 32,
+      "driven": false,
+      "brakeTorque": 2800,
+      "suspension": { "kind": "SolidAxle", "spring": "Coil", "stiffness": 56000, "damping": 4400, "travel": 0.26, "springTrack": 1.1 },
+      "wheel": { "radius": 0.39, "width": 0.265, "inertia": 2.2 }
+    },
+    {
+      "forward": -1.635,
+      "track": 1.6,
+      "driven": true,
+      "brakeTorque": 1600,
+      "handbrakeTorque": 1800,
+      "suspension": { "kind": "SolidAxle", "spring": "Leaf", "stiffness": 44000, "damping": 3200, "travel": 0.28, "springTrack": 1.15, "leafFriction": 0.08 },
+      "wheel": { "radius": 0.39, "width": 0.265, "inertia": 2.2 }
+    }
+  ],
+  "powertrain": {
+    "maxTorque": 500,
+    "peakTorqueRpm": 1900,
+    "idleRpm": 750,
+    "maxRpm": 4000,
+    "gears": [4.17, 2.34, 1.52, 1.14, 0.87, 0.69],
+    "reverseGear": 3.4,
+    "finalDrive": 3.73
+  },
+  "tire": { "friction": 0.9 }
+}

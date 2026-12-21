@@ -7,6 +7,7 @@ using Slowtrip.App.Gui;
 using Slowtrip.App.Input;
 using Slowtrip.App.Localization;
 using Slowtrip.App.Platform;
+using Slowtrip.App.Vehicles;
 using Slowtrip.Input;
 using Slowtrip.Render;
 using Slowtrip.Render.Debug;
@@ -15,6 +16,7 @@ using Slowtrip.Render.Props;
 using Slowtrip.Render.Terrain;
 using Slowtrip.Sim;
 using Slowtrip.Sim.Terrain;
+using Slowtrip.Vehicles.Simulation;
 using static SDL.SDL3;
 
 namespace Slowtrip.App;
@@ -22,7 +24,7 @@ namespace Slowtrip.App;
 /// <summary>Owns the window and runs the main loop: input, fixed-step simulation, render.</summary>
 public sealed unsafe class Game : IDisposable
 {
-    private const double SimStep = 1.0 / 60.0;
+    private const double SimStep = 1.0 / 120.0; // Vehicle suspensions and tires need 120 Hz to stay stiff and stable.
     private const double MaxFrameSeconds = 0.25; // Avoids the spiral of death after a stall.
 
     private readonly SDL_Window* _window;
@@ -39,10 +41,13 @@ public sealed unsafe class Game : IDisposable
     private readonly PerfOverlay _overlay = new();
     private readonly DevPanel _devPanel;
     private readonly MapCameraController _mapCameraController;
+    private readonly ChaseCameraController _chaseController;
+    private readonly VehicleCatalog _catalog;
     private MapSession _active;
     private Camera _flyCamera;
     private Camera _mapCamera;
-    private CameraMode _cameraMode = CameraMode.Fly;
+    private Camera _chaseCamera = Camera.Create(Vector3.Zero, 0f, 0f);
+    private CameraMode _cameraMode = CameraMode.Vehicle;
     private readonly ulong _seed; // Seed of maps generated on first visit.
     private SimClock _clock = new(SimStep);
     private bool _running = true;
@@ -69,11 +74,17 @@ public sealed unsafe class Game : IDisposable
         _guiRenderer = new ImGuiRenderer(_gpu);
 
         _seed = seed;
-        _active = _sessions[(int)map] = new MapSession(_gpu, TerrainSettings.For(map) with { Seed = seed });
+        _catalog = VehicleCatalog.Load();
+        _active = _sessions[(int)map] = new MapSession(_gpu, TerrainSettings.For(map) with { Seed = seed }, _catalog);
         _debugLines = new DebugLineRenderer(_gpu);
         _chunkDebug = new ChunkDebugView(Terrain, _debugLines);
         _frameRenderer = new FrameRenderer(_gpu, _active.TerrainRenderer, _active.PropRenderer, _debugLines, _guiRenderer);
+        _frameRenderer.Bind(_active.TerrainRenderer, _active.PropRenderer, _active.VehicleRenderer);
         _cameraController = new FreeCameraController(_window);
+        _chaseController = new ChaseCameraController(_window);
+        _cameraController.ReleaseCursor(); // Starts in the vehicle: its camera owns the cursor.
+        _chaseController.Capture();
+        _chaseController.GroundHeight = Terrain.SampleHeight;
         _mapCameraController = new MapCameraController(_window) { GroundHeight = Terrain.SampleHeight };
         UiText.Load();
         _devPanel = new DevPanel(Terrain.Settings);
@@ -82,9 +93,21 @@ public sealed unsafe class Game : IDisposable
 
     private TerrainMap Terrain => _active.Terrain;
 
-    private Camera ActiveCamera => _cameraMode == CameraMode.Fly ? _flyCamera : _mapCamera;
+    private Camera ActiveCamera => _cameraMode switch
+    {
+        CameraMode.Vehicle => _chaseCamera,
+        CameraMode.Fly => _flyCamera,
+        _ => _mapCamera,
+    };
 
-    private bool CameraOwnsMouse => _cameraMode == CameraMode.Fly ? _cameraController.OwnsMouse : _mapCameraController.OwnsMouse;
+    private bool CameraOwnsMouse => _cameraMode switch
+    {
+        CameraMode.Vehicle => _chaseController.OwnsMouse,
+        CameraMode.Fly => _cameraController.OwnsMouse,
+        _ => _mapCameraController.OwnsMouse,
+    };
+
+    private Vehicle ActiveVehicle => _active.Fleet.Active;
 
     /// <summary>Runs until the window closes, or for <paramref name="maxSeconds"/> when positive.</summary>
     public void Run(double maxSeconds = 0)
@@ -105,20 +128,27 @@ public sealed unsafe class Game : IDisposable
 
             var updateStart = Stopwatch.GetTimestamp();
             var dt = (float)Math.Min(frameSeconds, MaxFrameSeconds);
+            var drives = _cameraMode == CameraMode.Vehicle && !ImGui.GetIO().WantCaptureKeyboard;
+            ActiveVehicle.Controls = drives ? VehicleInput.Read() : VehicleControls.None;
             var steps = _clock.Advance(dt);
             for (var i = 0; i < steps; i++)
             {
-                _active.Map.Tick((float)SimStep); // Only the shown map runs; others stay frozen.
+                _active.Tick((float)SimStep); // Only the shown map runs; others stay frozen.
             }
 
+            var alpha = (float)_clock.Alpha;
+            ActiveVehicle.InterpolateBody(alpha, out var vehiclePosition, out var vehicleRotation);
+            _chaseController.Update(ref _chaseCamera, vehiclePosition, Vector3.Transform(-Vector3.UnitZ, vehicleRotation), ActiveVehicle.ForwardSpeed, dt);
             if (_cameraMode == CameraMode.Fly)
             {
                 _cameraController.Update(ref _flyCamera, dt);
             }
-            else
+            else if (_cameraMode == CameraMode.Map)
             {
                 _mapCameraController.Update(ref _mapCamera);
             }
+
+            _active.VehicleRenderer.Build(_active.Fleet.Vehicles, alpha);
 
             var camera = ActiveCamera;
             _chunkDebug.Update(camera.Position);
@@ -126,6 +156,11 @@ public sealed unsafe class Game : IDisposable
             if (_cameraMode == CameraMode.Fly && _cameraController.Captured)
             {
                 Crosshair.Draw();
+            }
+
+            if (_cameraMode == CameraMode.Vehicle)
+            {
+                VehicleHud.Draw(ActiveVehicle, UiText.Text(_catalog.NameOf(ActiveVehicle.Definition)));
             }
 
             _overlay.Draw(_stats, _gpu, _active.TerrainRenderer, camera);
@@ -206,15 +241,17 @@ public sealed unsafe class Game : IDisposable
         _mapCameraController.Cancel();
 
         var start = Stopwatch.GetTimestamp();
-        _active = _sessions[(int)map] ??= new MapSession(_gpu, TerrainSettings.For(map) with { Seed = _seed });
+        _active = _sessions[(int)map] ??= new MapSession(_gpu, TerrainSettings.For(map) with { Seed = _seed }, _catalog);
         _devPanel.LastGenerationMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
 
         // View mode and contours are a global preference; the rest of the view is per map.
         var view = previous.TerrainRenderer.View;
         _active.TerrainRenderer.View = _active.TerrainRenderer.View with { Mode = view.Mode, Contours = view.Contours };
-        _frameRenderer.Bind(_active.TerrainRenderer, _active.PropRenderer);
+        _frameRenderer.Bind(_active.TerrainRenderer, _active.PropRenderer, _active.VehicleRenderer);
         _chunkDebug.Bind(Terrain);
         _mapCameraController.GroundHeight = Terrain.SampleHeight;
+        _chaseController.GroundHeight = Terrain.SampleHeight;
+        _chaseController.Reset();
         _devPanel.Reset(Terrain.Settings);
 
         if (_active.Views is { } views)
@@ -250,7 +287,10 @@ public sealed unsafe class Game : IDisposable
         _devPanel.LastGenerationMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
     }
 
-    /// <summary>Switches controller: Fly keeps its last pose and starts with a free cursor; Map has no fog.</summary>
+    /// <summary>
+    /// Switches controller. Fly starts from the chase view when leaving the vehicle, else keeps its
+    /// last pose, with a free cursor; Map has no fog.
+    /// </summary>
     private void SetCameraMode(CameraMode mode)
     {
         if (mode == _cameraMode)
@@ -258,13 +298,19 @@ public sealed unsafe class Game : IDisposable
             return;
         }
 
-        if (mode == CameraMode.Map)
+        if (_cameraMode == CameraMode.Fly)
         {
             _cameraController.ReleaseCursor();
         }
-        else
+        else if (_cameraMode == CameraMode.Vehicle)
         {
-            _mapCameraController.Cancel();
+            _chaseController.ReleaseCursor();
+        }
+
+        _mapCameraController.Cancel();
+        if (mode == CameraMode.Fly && _cameraMode == CameraMode.Vehicle)
+        {
+            _flyCamera = _chaseCamera;
         }
 
         _cameraMode = mode;
@@ -279,19 +325,47 @@ public sealed unsafe class Game : IDisposable
         _mapCameraController.Frame(Vector2.Zero, new Vector2(s.WorldSizeX, s.WorldSizeZ), height, _mapCamera.FovY);
     }
 
+    /// <summary>F: vehicle/fly camera. Tab, shift+Tab: next/previous vehicle. I: engine. P: parking brake. R: recover (upright, dropped from 1.5 m).</summary>
+    private void HandleVehicleKey(SDL_Scancode key, bool shift)
+    {
+        switch (key)
+        {
+            case SDL_Scancode.SDL_SCANCODE_F:
+                SetCameraMode(_cameraMode == CameraMode.Vehicle ? CameraMode.Fly : CameraMode.Vehicle);
+                break;
+            case SDL_Scancode.SDL_SCANCODE_TAB:
+                _active.Fleet.SelectNext(shift ? -1 : 1);
+                _chaseController.Reset();
+                break;
+            case SDL_Scancode.SDL_SCANCODE_I:
+                ActiveVehicle.ToggleEngine();
+                break;
+            case SDL_Scancode.SDL_SCANCODE_P:
+                ActiveVehicle.ToggleHandbrake();
+                break;
+            case SDL_Scancode.SDL_SCANCODE_R:
+                _active.Fleet.Recover(ActiveVehicle);
+                break;
+        }
+    }
+
     private void PollEvents()
     {
         SDL_Event e;
         while (SDL_PollEvent(&e))
         {
             ImGuiPlatform.ProcessEvent(e, CameraOwnsMouse);
-            if (_cameraMode == CameraMode.Fly)
+            switch (_cameraMode)
             {
-                _cameraController.ProcessEvent(e, ImGuiPlatform.WantCaptureMouse);
-            }
-            else
-            {
-                _mapCameraController.ProcessEvent(e, ImGuiPlatform.WantCaptureMouse);
+                case CameraMode.Vehicle:
+                    _chaseController.ProcessEvent(e, ImGuiPlatform.WantCaptureMouse);
+                    break;
+                case CameraMode.Fly:
+                    _cameraController.ProcessEvent(e, ImGuiPlatform.WantCaptureMouse);
+                    break;
+                default:
+                    _mapCameraController.ProcessEvent(e, ImGuiPlatform.WantCaptureMouse);
+                    break;
             }
 
             switch ((SDL_EventType)e.type)
@@ -325,7 +399,11 @@ public sealed unsafe class Game : IDisposable
                     }
                     else if (e.key.scancode == SDL_Scancode.SDL_SCANCODE_F6)
                     {
-                        SetCameraMode(_cameraMode == CameraMode.Fly ? CameraMode.Map : CameraMode.Fly);
+                        SetCameraMode(_cameraMode == CameraMode.Map ? CameraMode.Fly : CameraMode.Map);
+                    }
+                    else if (!ImGui.GetIO().WantCaptureKeyboard)
+                    {
+                        HandleVehicleKey(e.key.scancode, (e.key.mod & SDL_Keymod.SDL_KMOD_SHIFT) != 0);
                     }
                     else if (e.key.scancode == SDL_Scancode.SDL_SCANCODE_F3)
                     {

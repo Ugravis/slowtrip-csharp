@@ -1,0 +1,207 @@
+namespace Slowtrip.Vehicles.Definitions;
+
+/// <summary>
+/// Description of a vehicle model, loaded from JSON; treat as read-only once loaded. Optional values
+/// with a default use <c>set</c>: the JSON source generator would reset <c>init</c> ones to zero. Lengths in meters, masses in kg,
+/// torques in N·m, angles in degrees.
+/// <para>
+/// Vehicle space: X right, Y up, -Z forward. Origin on the ground, midway between the frontmost
+/// and rearmost axles, at nominal ride height (static load on level ground).
+/// </para>
+/// </summary>
+public sealed record VehicleDefinition
+{
+    /// <summary>Stable identifier, e.g. "pickup_ifs".</summary>
+    public required string Id { get; init; }
+
+    /// <summary>Localization key of the display name.</summary>
+    public required string NameKey { get; init; }
+
+    /// <summary>Total mass, wheels included.</summary>
+    public required float Mass { get; init; }
+
+    public required ChassisDefinition Chassis { get; init; }
+
+    /// <summary>Front to rear.</summary>
+    public required AxleDefinition[] Axles { get; init; }
+
+    public required PowertrainDefinition Powertrain { get; init; }
+
+    public TireDefinition Tire { get; set; } = new();
+
+    public int WheelCount => Axles.Length * 2;
+
+    /// <summary>Distance between the frontmost and the rearmost axle.</summary>
+    public float Wheelbase => Axles[0].Forward - Axles[^1].Forward;
+}
+
+/// <summary>Body and frame: collision box, mass distribution, dev visual proportions.</summary>
+public sealed record ChassisDefinition
+{
+    public required float Length { get; init; }
+
+    public required float Width { get; init; }
+
+    /// <summary>Roof height above the ground.</summary>
+    public required float Height { get; init; }
+
+    /// <summary>Height of the collision box's underside: what scrapes on rocks.</summary>
+    public required float CollisionBottom { get; init; }
+
+    /// <summary>Forward offset of the body's centre from the origin (overhangs differ front and rear).</summary>
+    public float BodyForward { get; init; }
+
+    public required float CenterOfMassHeight { get; init; }
+
+    /// <summary>Forward offset of the centre of mass from the origin.</summary>
+    public float CenterOfMassForward { get; init; }
+
+    /// <summary>Dev visual: length of the cab, which sits on the lower body, centred on it.</summary>
+    public float CabLength { get; set; } = 2f;
+
+    /// <summary>Dev visual: forward offset of the cab's centre from the body's centre.</summary>
+    public float CabForward { get; set; }
+
+    /// <summary>Dev visual: how much narrower than the body the cab is, on each side.</summary>
+    public float CabInset { get; set; } = 0.08f;
+
+    /// <summary>Dev visual: top of the lower body (full length), where the cab starts.</summary>
+    public float BeltHeight { get; set; } = 1.3f;
+
+    /// <summary>Aerodynamic drag area Cd·A, m².</summary>
+    public float DragArea { get; set; } = 1.3f;
+}
+
+public enum SuspensionKind
+{
+    /// <summary>Each wheel moves on its own (double wishbone, MacPherson...).</summary>
+    Independent,
+
+    /// <summary>Both wheels on one beam: one wheel rising tilts the other down (articulation).</summary>
+    SolidAxle,
+}
+
+public enum SpringKind
+{
+    Coil,
+
+    /// <summary>Leaf pack: interleaf friction adds hysteresis on top of the damper.</summary>
+    Leaf,
+}
+
+public sealed record AxleDefinition
+{
+    /// <summary>Distance ahead of the origin (negative behind).</summary>
+    public required float Forward { get; init; }
+
+    /// <summary>Distance between the two wheel centres.</summary>
+    public required float Track { get; init; }
+
+    public required SuspensionDefinition Suspension { get; init; }
+
+    public required WheelDefinition Wheel { get; init; }
+
+    /// <summary>Lock angle of the virtual centre wheel; 0 for a fixed axle.</summary>
+    public float MaxSteer { get; init; }
+
+    public bool Driven { get; init; }
+
+    /// <summary>Service brake torque per wheel at full pedal.</summary>
+    public float BrakeTorque { get; set; } = 2000f;
+
+    /// <summary>Parking brake torque per wheel; 0 when not fitted on this axle.</summary>
+    public float HandbrakeTorque { get; init; }
+}
+
+public sealed record SuspensionDefinition
+{
+    public required SuspensionKind Kind { get; init; }
+
+    public required SpringKind Spring { get; init; }
+
+    /// <summary>Spring rate at the spring, N/m.</summary>
+    public required float Stiffness { get; init; }
+
+    /// <summary>Damper rate at the spring, N·s/m.</summary>
+    public required float Damping { get; init; }
+
+    /// <summary>Wheel travel from full droop to full bump.</summary>
+    public required float Travel { get; init; }
+
+    /// <summary>Solid axle only: lateral distance between the two springs (narrower than the track).</summary>
+    public float SpringTrack { get; init; }
+
+    /// <summary>Anti-roll bar rate, N/m of left-right travel difference.</summary>
+    public float AntiRoll { get; init; }
+
+    /// <summary>
+    /// Height above the ground where tire forces reach the body (roll centre: Panhard rod or leaves on
+    /// a solid axle, arm geometry on independent ones). Unset: the wheel centre for a solid axle, 0.1 m
+    /// otherwise.
+    /// </summary>
+    public float? RollCenterHeight { get; init; }
+
+    /// <summary>Leaf only: interleaf friction, as a fraction of the spring force.</summary>
+    public float LeafFriction { get; set; } = 0.08f;
+}
+
+public sealed record WheelDefinition
+{
+    public required float Radius { get; init; }
+
+    public required float Width { get; init; }
+
+    /// <summary>Spin inertia of wheel, tire, hub and brake, kg·m².</summary>
+    public float Inertia { get; set; } = 2f;
+}
+
+public sealed record TireDefinition
+{
+    /// <summary>Peak friction coefficient on the reference surface.</summary>
+    public float Friction { get; set; } = 0.9f;
+
+    /// <summary>Longitudinal force per unit slip ratio, per newton of load.</summary>
+    public float LongitudinalStiffness { get; set; } = 10f;
+
+    /// <summary>Lateral force per radian of slip angle, per newton of load.</summary>
+    public float LateralStiffness { get; set; } = 8f;
+
+    /// <summary>Rolling resistance coefficient.</summary>
+    public float RollingResistance { get; set; } = 0.015f;
+}
+
+public sealed record PowertrainDefinition
+{
+    /// <summary>Peak engine torque.</summary>
+    public required float MaxTorque { get; init; }
+
+    /// <summary>Middle of the torque plateau.</summary>
+    public float PeakTorqueRpm { get; set; } = 2000f;
+
+    public float IdleRpm { get; set; } = 750f;
+
+    /// <summary>Rev limiter.</summary>
+    public float MaxRpm { get; set; } = 4000f;
+
+    /// <summary>Crankshaft, flywheel and torque converter inertia, kg·m².</summary>
+    public float EngineInertia { get; set; } = 0.25f;
+
+    /// <summary>Forward gear ratios, first to top.</summary>
+    public required float[] Gears { get; init; }
+
+    public required float ReverseGear { get; init; }
+
+    public required float FinalDrive { get; init; }
+
+    public float ShiftUpRpm { get; set; } = 3000f;
+
+    public float ShiftDownRpm { get; set; } = 1400f;
+
+    /// <summary>Torque converter multiplication at stall.</summary>
+    public float ConverterStallRatio { get; set; } = 1.7f;
+
+    /// <summary>Converter stall speed at full throttle.</summary>
+    public float StallRpm { get; set; } = 2100f;
+
+    public float Efficiency { get; set; } = 0.88f;
+}

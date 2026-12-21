@@ -9,7 +9,7 @@ struct Input
 {
     [[vk::location(0)]] float3 Position : TEXCOORD0; // World space: props are baked in place.
     [[vk::location(1)]] float4 Normal : TEXCOORD1; // BYTE4_NORM. Per face on boxes, per vertex on smooth shapes.
-    [[vk::location(2)]] float4 Albedo : TEXCOORD2; // UBYTE4_NORM, per face.
+    [[vk::location(2)]] float4 Albedo : TEXCOORD2; // UBYTE4_NORM, per face. a: opacity (translucent pipeline only).
 };
 
 struct Output
@@ -17,7 +17,7 @@ struct Output
     float4 Clip : SV_Position;
     [[vk::location(0)]] float3 World : TEXCOORD0;
     [[vk::location(1)]] float3 Normal : TEXCOORD1;
-    [[vk::location(2)]] nointerpolation float3 Albedo : TEXCOORD2;
+    [[vk::location(2)]] nointerpolation float4 Albedo : TEXCOORD2;
 };
 
 Output main(Input input)
@@ -26,6 +26,6 @@ Output main(Input input)
     o.Clip = mul(ViewProj, float4(input.Position, 1.0));
     o.World = input.Position;
     o.Normal = input.Normal.xyz;
-    o.Albedo = input.Albedo.rgb;
+    o.Albedo = input.Albedo;
     return o;
 }

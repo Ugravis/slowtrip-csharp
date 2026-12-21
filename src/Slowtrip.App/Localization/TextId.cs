@@ -76,6 +76,7 @@ public enum TextId
 
     QuickMap,
     QuickCamera,
+    CameraVehicle,
     CameraFly,
     CameraMap,
     FitMap,
@@ -88,4 +89,11 @@ public enum TextId
     Chunk,
     Version,
     AboveGround,
+
+    // Vehicle names: keyed by VehicleDefinition.NameKey.
+    VehiclePickupIfs,
+    VehiclePickupSolid,
+
+    HudEngine,
+    HudHandbrake,
 }

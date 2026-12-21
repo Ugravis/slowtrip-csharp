@@ -4,6 +4,7 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageVersion Include="Hexa.NET.ImGui" Version="2.2.9" />
+    <PackageVersion Include="JoltPhysicsSharp" Version="2.30.0" />
     <PackageVersion Include="ppy.SDL3-CS" Version="2026.1217.0" />
     <PackageVersion Include="xunit.v3" Version="4.0.4" />
   </ItemGroup>

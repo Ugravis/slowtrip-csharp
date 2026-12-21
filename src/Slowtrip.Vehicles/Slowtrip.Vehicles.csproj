@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Vehicle simulation: data-driven definitions, suspensions, tires, powertrain. No SDL, rendering or UI. -->
+  <PropertyGroup>
+    <IsAotCompatible>true</IsAotCompatible>
+    <!-- Hot-path state structs (wheels, tires, powertrain) expose fields: updated in place through refs. -->
+    <NoWarn>$(NoWarn);CA1051</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Slowtrip.Physics/Slowtrip.Physics.csproj" />
+    <ProjectReference Include="../Slowtrip.Sim/Slowtrip.Sim.csproj" />
+  </ItemGroup>
+</Project>
