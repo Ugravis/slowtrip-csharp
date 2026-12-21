@@ -43,7 +43,6 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
     private const float SpringX = 0.55f; // Independent corners: coil spring axis, just outside the rails.
 
     private static readonly Vector3 FrameColor = new(0.25f, 0.27f, 0.30f);
-    private static readonly Vector3 TireColor = new(0.16f, 0.16f, 0.17f);
     private static readonly Vector3 WheelBarColor = new(0.80f, 0.81f, 0.83f);
     private static readonly Vector3 AxleColor = new(0.40f, 0.42f, 0.46f);
     private static readonly Vector3 SpringColor = new(0.95f, 0.76f, 0.16f);
@@ -201,7 +200,7 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
         AddFrame(ref shell, d, world);
         for (var a = 0; a < d.Axles.Length; a++)
         {
-            AddAxle(ref solid, ref shell, d, a, wheels, vehicle.Layout, world);
+            AddAxle(ref solid, ref shell, d, a, wheels, vehicle.Layout, vehicle.NominalWheelLoad, world);
         }
 
         AddLamps(ref solid, vehicle, world);
@@ -313,13 +312,13 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
         }
     }
 
-    private static void AddAxle(ref PropMeshBuilder solid, ref PropMeshBuilder shell, VehicleDefinition d, int axleIndex, ReadOnlySpan<WheelPose> wheels, ReadOnlySpan<WheelLayout> layout, in Matrix4x4 world)
+    private static void AddAxle(ref PropMeshBuilder solid, ref PropMeshBuilder shell, VehicleDefinition d, int axleIndex, ReadOnlySpan<WheelPose> wheels, ReadOnlySpan<WheelLayout> layout, float nominalLoad, in Matrix4x4 world)
     {
         var axle = d.Axles[axleIndex];
         ref readonly var left = ref wheels[axleIndex * 2];
         ref readonly var right = ref wheels[(axleIndex * 2) + 1];
-        AddWheel(ref solid, axle, left, -1f, world);
-        AddWheel(ref solid, axle, right, 1f, world);
+        AddWheel(ref solid, axle, left, -1f, nominalLoad, world);
+        AddWheel(ref solid, axle, right, 1f, nominalLoad, world);
 
         if (axle.Suspension.Kind == SuspensionKind.SolidAxle)
         {
@@ -332,15 +331,19 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
         }
     }
 
-    /// <summary>Solid wheel of one colour, with a bar across its diameter on the outer face to show the spin (horizontal at rest).</summary>
-    private static void AddWheel(ref PropMeshBuilder solid, AxleDefinition axle, in WheelPose pose, float side, in Matrix4x4 world)
+    /// <summary>
+    /// Solid wheel of one colour, its load's (<see cref="WheelLoadColors"/>, grey off the ground), with a bar across its
+    /// diameter on the outer face to show the spin (horizontal at rest).
+    /// </summary>
+    private static void AddWheel(ref PropMeshBuilder solid, AxleDefinition axle, in WheelPose pose, float side, float nominalLoad, in Matrix4x4 world)
     {
         // Spin about the axle (forward roll turns the top towards -Z), camber, then steer about Y.
         var knuckle = Matrix4x4.CreateRotationZ(pose.Camber) * Matrix4x4.CreateRotationY(-pose.Steer) * Matrix4x4.CreateTranslation(pose.Center) * world;
         var wheel = Matrix4x4.CreateRotationX(-pose.Spin) * knuckle;
         var radius = axle.Wheel.Radius;
         var halfWidth = axle.Wheel.Width * 0.5f;
-        solid.AddCylinder(wheel, radius, halfWidth, WheelSegments, TireColor, TireColor, TireColor);
+        var tire = WheelLoadColors.Evaluate(pose.Load, nominalLoad, pose.InContact);
+        solid.AddCylinder(wheel, radius, halfWidth, WheelSegments, tire, tire, tire);
         var bar = new Vector3(0.006f, 0.05f, radius * 0.9f);
         solid.AddBox(Matrix4x4.CreateTranslation(side * (halfWidth + bar.X), 0f, 0f) * wheel, bar, WheelBarColor);
     }

@@ -176,13 +176,14 @@ public sealed unsafe class GameWorld : IDisposable
                 Crosshair.Draw();
             }
 
+            // Overlay first: the vehicle panels stack under it, at this frame's height.
+            _overlay.Draw(frameStats, _gpu, _active.TerrainRenderer, camera);
+            _overlay.DrawChunkInfo(_chunkDebug, Terrain, camera);
             if (_cameraMode == CameraMode.Player)
             {
                 DrawPlayerUi(camera);
             }
 
-            _overlay.Draw(frameStats, _gpu, _active.TerrainRenderer, camera);
-            _overlay.DrawChunkInfo(_chunkDebug, Terrain, camera);
             DrawPanels(camera.Position);
         }
 
@@ -562,6 +563,7 @@ public sealed unsafe class GameWorld : IDisposable
         if (!_player.OnFoot)
         {
             HandleHudClicks(VehicleHud.Draw(ActiveVehicle, UiText.Text(_catalog.NameOf(ActiveVehicle.Definition))));
+            VehicleTelemetryHud.Draw(ActiveVehicle, _overlay.LeftColumnBottom);
             DrawStationHud();
         }
         else if (_player.TryGetPromptAnchor(out var anchor) && camera.Project(anchor, ImGui.GetIO().DisplaySize, out var screen))

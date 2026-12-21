@@ -26,9 +26,19 @@ public sealed unsafe class PerfOverlay
     private const ImGuiWindowFlags PanelFlags = ImGuiWindowFlags.NoDecoration | ImGuiWindowFlags.AlwaysAutoResize
         | ImGuiWindowFlags.NoSavedSettings | ImGuiWindowFlags.NoFocusOnAppearing | ImGuiWindowFlags.NoNav;
 
-    private float _perfHeight;
+    // Heights per window, kept while hidden: a window that reappears is sized one frame late (ImGui
+    // measures it first), so the panels under it keep its last known height instead of jumping.
+    private float _compactHeight;
+    private float _fullHeight;
+    private float _chunkHeight;
+    private bool _chunkVisible;
 
     public PerfOverlayMode Mode { get; set; }
+
+    /// <summary>Bottom of the panels stacked at the top left (last frame's), for panels placed under them.</summary>
+    public float LeftColumnBottom => (Mode != PerfOverlayMode.Hidden ? 10f + PerfHeight : 0f) + (_chunkVisible ? 6f + _chunkHeight : 0f);
+
+    private float PerfHeight => Mode == PerfOverlayMode.Full ? _fullHeight : _compactHeight;
 
     /// <summary>Compact, then Full, then Hidden, then Compact again.</summary>
     public void CycleMode() => Mode = (PerfOverlayMode)(((int)Mode + 1) % 3);
@@ -54,7 +64,8 @@ public sealed unsafe class PerfOverlay
     {
         ImGui.SetNextWindowPos(new Vector2(10f, 10f), ImGuiCond.Always);
         ImGui.SetNextWindowBgAlpha(0.65f);
-        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(UiTheme.Scaled(8f), UiTheme.Scaled(6f)));
+        UiTheme.HudPanelWidthNext();
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(UiTheme.Scaled(UiTheme.HudPanelPadding), UiTheme.Scaled(6f)));
         ImGui.PushStyleVar(ImGuiStyleVar.WindowRounding, UiTheme.Scaled(6f));
         ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(UiTheme.Scaled(6f), UiTheme.Scaled(3f)));
         if (ImGui.Begin("perf-compact"u8, PanelFlags))
@@ -63,10 +74,10 @@ public sealed unsafe class PerfOverlay
             ImGuiText.Line(buf, $"{stats.Fps,3:F0} fps");
             ImGui.SameLine();
             ImGui.PushStyleColor(ImGuiCol.Text, UiTheme.TextDim);
-            ImGuiText.Line(buf, $"{stats.AverageMs,5:F1} ms  max {stats.MaxMs,5:F1}");
+            ImGuiText.Line(buf, $"{stats.AverageMs:F1} ms  max {stats.MaxMs:F1}"); // Unpadded: fits the left column's width.
             ImGui.PopStyleColor();
 
-            FrameGraph(stats, new Vector2(UiTheme.Scaled(200f), UiTheme.Scaled(32f)));
+            FrameGraph(stats, new Vector2(UiTheme.Scaled(UiTheme.HudPanelWidth), UiTheme.Scaled(32f)));
 
             ImGui.PushStyleColor(ImGuiCol.Text, UiTheme.TextDim);
             ImGuiText.Line(buf, $"CPU {stats.UpdateMs + stats.RecordMs + stats.SubmitMs,5:F2} ms");
@@ -77,7 +88,11 @@ public sealed unsafe class PerfOverlay
             ImGui.PopStyleColor();
         }
 
-        _perfHeight = ImGui.GetWindowHeight();
+        if (!ImGui.IsWindowAppearing())
+        {
+            _compactHeight = ImGui.GetWindowHeight();
+        }
+
         ImGui.End();
         ImGui.PopStyleVar(3);
     }
@@ -137,7 +152,10 @@ public sealed unsafe class PerfOverlay
             }
         }
 
-        _perfHeight = ImGui.GetWindowHeight();
+        if (!ImGui.IsWindowAppearing())
+        {
+            _fullHeight = ImGui.GetWindowHeight();
+        }
 
         ImGui.End();
     }
@@ -145,12 +163,13 @@ public sealed unsafe class PerfOverlay
     /// <summary>Chunk debug panel, shown only while chunk borders are visible (F3).</summary>
     public void DrawChunkInfo(ChunkDebugView view, TerrainMap map, in Camera camera)
     {
+        _chunkVisible = view.Visible;
         if (!view.Visible)
         {
             return;
         }
 
-        var top = Mode != PerfOverlayMode.Hidden ? 10f + _perfHeight + 6f : 10f;
+        var top = Mode != PerfOverlayMode.Hidden ? 10f + PerfHeight + 6f : 10f;
         ImGui.SetNextWindowPos(new Vector2(10f, top), ImGuiCond.Always);
         ImGui.SetNextWindowBgAlpha(0.65f);
         if (ImGui.Begin("chunks"u8, PanelFlags))
@@ -172,6 +191,11 @@ public sealed unsafe class PerfOverlay
                 var ground = map.SampleHeight(p.X, p.Z);
                 ImGuiText.Line(buf, $"{UiText.Text(TextId.Chunk)} {cx}, {cz}   {UiText.Text(TextId.Cell)} {localX}, {localZ}   {UiText.Text(TextId.Version)} {map.GetChunk(cx, cz).Version}");
                 ImGuiText.Line(buf, $"{UiText.Text(TextId.Ground)} {ground:F1} m   {UiText.Text(TextId.AboveGround)} {p.Y - ground:F1} m");
+            }
+
+            if (!ImGui.IsWindowAppearing())
+            {
+                _chunkHeight = ImGui.GetWindowHeight();
             }
         }
 
