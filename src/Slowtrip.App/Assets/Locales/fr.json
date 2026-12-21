@@ -71,9 +71,10 @@
 
   "QuickMap": "carte",
   "QuickCamera": "caméra (F, F6)",
-  "CameraVehicle": "Véhicule",
+  "CameraPlayer": "Joueur",
   "CameraFly": "Vol",
   "CameraMap": "Carte",
+  "InteractDrive": "Conduire",
   "FitMap": "Cadrer la carte",
   "MapWorld": "Monde",
   "MapLab": "Labo",

@@ -17,6 +17,7 @@
     <EmbeddedResource Include="Assets/Vehicles/*.json" LogicalName="Vehicles/%(Filename)%(Extension)" />
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="../Slowtrip.Gameplay/Slowtrip.Gameplay.csproj" />
     <ProjectReference Include="../Slowtrip.Input/Slowtrip.Input.csproj" />
     <ProjectReference Include="../Slowtrip.Localization/Slowtrip.Localization.csproj" />
     <ProjectReference Include="../Slowtrip.Physics/Slowtrip.Physics.csproj" />

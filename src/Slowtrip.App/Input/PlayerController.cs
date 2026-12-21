@@ -1,0 +1,249 @@
+using System.Numerics;
+using SDL;
+using Slowtrip.Gameplay.Characters;
+using Slowtrip.Gameplay.Interaction;
+using Slowtrip.Input;
+using Slowtrip.Render;
+using Slowtrip.Vehicles.Simulation;
+using static SDL.SDL3;
+
+namespace Slowtrip.App.Input;
+
+/// <summary>How the player sees while driving.</summary>
+public enum VehicleView
+{
+    /// <summary>Third person, behind the vehicle: <see cref="ChaseCameraLogic"/>.</summary>
+    Chase,
+
+    /// <summary>First person, from the driver's eyes: <see cref="CockpitCameraLogic"/>.</summary>
+    Cockpit,
+}
+
+/// <summary>
+/// SDL side of the player camera (<see cref="CameraMode.Player"/>): at the wheel, the chase or the
+/// cockpit view (V); on foot, a first-person walker (WASD, Shift runs, C crouches, Space jumps, held
+/// keeps jumping) that
+/// can get into the vehicle it faces (E); C at the wheel gets out. One cursor state for all three
+/// views (<see cref="MouseLook"/>): Esc frees it, a click captures it again. Allocation-free per frame.
+/// </summary>
+public sealed unsafe class PlayerController
+{
+    /// <summary>Distance from the eye to a vehicle within which E gets in, meters.</summary>
+    private const float InteractionReach = 2.5f;
+
+    private readonly MouseLook _mouse;
+    private readonly ChaseCameraLogic _chase = new();
+    private readonly CockpitCameraLogic _cockpit = new();
+    private readonly InteractionPicker _picker = new() { Reach = InteractionReach };
+    private MapSession _session;
+    private Camera _chaseCamera = Camera.Create(Vector3.Zero, 0f, 0f);
+    private Camera _cockpitCamera = Camera.Create(Vector3.Zero, 0f, 0f);
+    private Camera _footCamera = Camera.Create(Vector3.Zero, 0f, 0f);
+    private bool _jumpPressed;
+    private bool _crouchArmed = true; // False from getting out with C until C is released.
+
+    public PlayerController(SDL_Window* window, MapSession session)
+    {
+        _mouse = new MouseLook(window);
+        _session = session;
+        _chase.GroundHeight = session.Terrain.SampleHeight;
+    }
+
+    public VehicleView View { get; private set; } = VehicleView.Chase;
+
+    public bool OnFoot => _session.OnFoot;
+
+    /// <summary>The view the player sees now.</summary>
+    public Camera Camera => OnFoot ? _footCamera : View == VehicleView.Chase ? _chaseCamera : _cockpitCamera;
+
+    /// <inheritdoc cref="FreeCameraLogic.Captured"/>
+    public bool Captured => _mouse.Captured;
+
+    /// <inheritdoc cref="FreeCameraLogic.OwnsMouse"/>
+    public bool OwnsMouse => _mouse.OwnsMouse;
+
+    /// <summary>Vehicle (fleet index) the player would get into with E, or -1. On foot only.</summary>
+    public int InteractionTarget => OnFoot ? _picker.Target : -1;
+
+    private Vehicle Vehicle => _session.Fleet.Active;
+
+    /// <summary>Follows another map: its vehicles, its player.</summary>
+    public void Bind(MapSession session)
+    {
+        _session = session;
+        _chase.GroundHeight = session.Terrain.SampleHeight;
+        _chase.Reset();
+        _cockpit.Reset();
+        _picker.Clear();
+        if (session.OnFoot)
+        {
+            _footCamera.Position = session.Pedestrian.InterpolatedEye(1f);
+        }
+    }
+
+    /// <inheritdoc cref="MouseLook.Capture"/>
+    public void Capture() => _mouse.Capture();
+
+    /// <inheritdoc cref="MouseLook.ReleaseCursor"/>
+    public void ReleaseCursor() => _mouse.ReleaseCursor();
+
+    /// <summary>Another vehicle took the driver (Tab, reset): views start over behind and inside it.</summary>
+    public void OnVehicleChanged()
+    {
+        _chase.Reset();
+        _cockpit.Reset();
+    }
+
+    /// <param name="uiWantsMouse">True when the cursor is over the UI: presses and wheel are then ignored.</param>
+    public void ProcessEvent(in SDL_Event e, bool uiWantsMouse)
+    {
+        _mouse.ProcessEvent(e, uiWantsMouse);
+        if ((SDL_EventType)e.type == SDL_EventType.SDL_EVENT_MOUSE_WHEEL && !uiWantsMouse && !OnFoot && View == VehicleView.Chase)
+        {
+            _chase.Zoom(e.wheel.y);
+        }
+    }
+
+    /// <summary>V: chase/cockpit. C: get out. E: get into the target. Space: jump. Returns true when used.</summary>
+    public bool HandleKey(SDL_Scancode key)
+    {
+        switch (key)
+        {
+            case SDL_Scancode.SDL_SCANCODE_V when !OnFoot:
+                View = View == VehicleView.Chase ? VehicleView.Cockpit : VehicleView.Chase;
+                _cockpit.Reset();
+                return true;
+            case SDL_Scancode.SDL_SCANCODE_C when !OnFoot:
+                ExitVehicle();
+                return true;
+            case SDL_Scancode.SDL_SCANCODE_E when OnFoot && _picker.Target >= 0:
+                _session.EnterVehicle(_picker.Target);
+                _picker.Clear();
+                OnVehicleChanged();
+                return true;
+            case SDL_Scancode.SDL_SCANCODE_SPACE when OnFoot:
+                _jumpPressed = true;
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    /// <summary>Gets out of the vehicle, facing the way it faces.</summary>
+    public void ExitVehicle()
+    {
+        var forward = Vector3.Transform(-Vector3.UnitZ, Vehicle.Body.Rotation);
+        _session.ExitVehicle();
+        _footCamera.Yaw = MathF.Atan2(-forward.X, -forward.Z);
+        _footCamera.Pitch = 0f;
+        _footCamera.Roll = 0f;
+        _footCamera.Position = _session.Pedestrian.InterpolatedEye(1f);
+        _crouchArmed = false;
+        _picker.Clear();
+    }
+
+    /// <summary>Puts the player on foot where <paramref name="view"/> is (eyes there), looking the same way: they fall from there.</summary>
+    public void DropAt(in Camera view)
+    {
+        var pedestrian = _session.Pedestrian;
+        _session.PlaceOnFoot(view.Position - new Vector3(0f, pedestrian.Settings.Height - pedestrian.Settings.EyeBelowTop, 0f));
+        _footCamera = view;
+        _footCamera.Roll = 0f;
+        _picker.Clear();
+    }
+
+    /// <summary>
+    /// Before the simulation steps: driving keys into the vehicle, or on foot mouse look and walking
+    /// keys into the pedestrian. <paramref name="keyboardFree"/> false (a text field has focus) reads no key.
+    /// </summary>
+    public void ReadInput(bool keyboardFree)
+    {
+        if (!OnFoot)
+        {
+            Vehicle.Controls = keyboardFree ? VehicleInput.Read() : VehicleControls.None;
+            return;
+        }
+
+        FreeCameraLogic.ApplyLook(ref _footCamera, _mouse.TakeLook());
+        var pedestrian = _session.Pedestrian;
+        if (!keyboardFree)
+        {
+            pedestrian.Input = new PedestrianInput(Vector2.Zero, _footCamera.Yaw, Run: false, Crouch: false);
+            _jumpPressed = false;
+            return;
+        }
+
+        var keys = SDL_GetKeyboardState(null);
+        var crouchHeld = keys[(int)SDL_Scancode.SDL_SCANCODE_C];
+        _crouchArmed |= !crouchHeld;
+        var move = new Vector2(
+            Axis(keys, SDL_Scancode.SDL_SCANCODE_D, SDL_Scancode.SDL_SCANCODE_A) + Axis(keys, SDL_Scancode.SDL_SCANCODE_RIGHT, SDL_Scancode.SDL_SCANCODE_LEFT),
+            Axis(keys, SDL_Scancode.SDL_SCANCODE_W, SDL_Scancode.SDL_SCANCODE_S) + Axis(keys, SDL_Scancode.SDL_SCANCODE_UP, SDL_Scancode.SDL_SCANCODE_DOWN));
+        var run = keys[(int)SDL_Scancode.SDL_SCANCODE_LSHIFT] || keys[(int)SDL_Scancode.SDL_SCANCODE_RSHIFT];
+        var jumpHeld = keys[(int)SDL_Scancode.SDL_SCANCODE_SPACE];
+        pedestrian.Input = new PedestrianInput(move, _footCamera.Yaw, run, crouchHeld && _crouchArmed, jumpHeld);
+        if (_jumpPressed)
+        {
+            pedestrian.RequestJump();
+            _jumpPressed = false;
+        }
+    }
+
+    /// <summary>Not the shown camera: nobody drives or walks, and pending mouse look is dropped.</summary>
+    public void ClearInput()
+    {
+        Vehicle.Controls = VehicleControls.None;
+        _session.Pedestrian.Input = default;
+        _jumpPressed = false;
+        _mouse.TakeLook();
+    }
+
+    /// <summary>
+    /// After the simulation steps: every view follows its subject, posed between the last two steps
+    /// (<paramref name="alpha"/>). The chase view always follows the active vehicle, so it is ready
+    /// when coming back. On foot, picks the interaction target.
+    /// </summary>
+    public void UpdateCameras(float alpha, float dt, bool shown)
+    {
+        var look = shown && !OnFoot ? _mouse.TakeLook() : Vector2.Zero;
+        Vehicle.InterpolateBody(alpha, out var position, out var rotation);
+        if (View == VehicleView.Chase && look != Vector2.Zero)
+        {
+            _chase.Orbit(look);
+        }
+
+        _chase.Update(ref _chaseCamera, position, Vector3.Transform(-Vector3.UnitZ, rotation), Vehicle.ForwardSpeed, dt);
+        if (!OnFoot && View == VehicleView.Cockpit)
+        {
+            _cockpit.Look(look);
+            var eye = position + Vector3.Transform(Vehicle.Definition.Driver.EyePosition, rotation);
+            _cockpit.Update(ref _cockpitCamera, eye, rotation, Vehicle.ForwardSpeed, dt);
+        }
+
+        if (OnFoot)
+        {
+            _footCamera.Position = _session.Pedestrian.InterpolatedEye(alpha);
+            _picker.Update(_footCamera.Position, _footCamera.Forward, _session.VehicleBoxes, _session.VehicleBoxOwners);
+        }
+    }
+
+    /// <summary>
+    /// Where to show the prompt of <see cref="InteractionTarget"/>: the centre of its body, fixed on it
+    /// whatever the player does, and seen from any side.
+    /// </summary>
+    public bool TryGetPromptAnchor(out Vector3 anchor)
+    {
+        var target = InteractionTarget;
+        if (target < 0)
+        {
+            anchor = default;
+            return false;
+        }
+
+        anchor = _session.VehicleAnchor(target);
+        return true;
+    }
+
+    private static float Axis(SDLBool* keys, SDL_Scancode positive, SDL_Scancode negative) =>
+        (keys[(int)positive] ? 1f : 0f) - (keys[(int)negative] ? 1f : 0f);
+}

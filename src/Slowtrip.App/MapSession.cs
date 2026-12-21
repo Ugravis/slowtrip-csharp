@@ -2,6 +2,8 @@ using System.Numerics;
 using Slowtrip.App.Input;
 using Slowtrip.App.Localization;
 using Slowtrip.App.Vehicles;
+using Slowtrip.Gameplay.Characters;
+using Slowtrip.Gameplay.Geometry;
 using Slowtrip.Physics;
 using Slowtrip.Render;
 using Slowtrip.Render.Lighting;
@@ -17,7 +19,7 @@ using Slowtrip.Vehicles.Parking;
 namespace Slowtrip.App;
 
 /// <summary>
-/// One loaded map: its simulation state (terrain, physics, vehicles), its GPU resources and its
+/// One loaded map: its simulation state (terrain, physics, vehicles, the player on foot), its GPU resources and its
 /// saved camera views. Sessions stay resident while another map is shown, frozen (not ticked), so
 /// switching back is instant and finds everything as it was.
 /// </summary>
@@ -31,12 +33,16 @@ public sealed class MapSession : IDisposable
     private const float LabelLift = 1.1f; // Sign centre above the tallest vehicle's roof.
     private const float LabelTextHeight = 0.2f;
     private const float LabelSideMargin = 0.15f; // Between the signs of neighbouring slots.
+    private const float ExitClearance = 0.45f; // Feet beside the driver's door: an opened door's width, about.
 
     private readonly Vector2[] _footprints;
     private readonly Vector2 _parkingSize;
     private readonly VehicleCatalog _catalog;
     private readonly Vector3[] _labelAnchors;
     private readonly float _labelLift;
+    private readonly OrientedBox[] _vehicleBoxes;
+    private readonly int[] _vehicleBoxOwners;
+    private readonly Func<float, float, float> _groundHeight; // Cached: a method group allocates a delegate per use.
 
     public MapSession(GpuContext gpu, in TerrainSettings settings, VehicleCatalog catalog)
     {
@@ -62,6 +68,23 @@ public sealed class MapSession : IDisposable
         Fleet.MaxLitVehicles = SceneLights.MaxSpots / 2; // Two headlamps each.
         StartVehicleIndex = Math.Max(Fleet.IndexOf(VehicleCatalog.StartVehicleId), 0);
         Fleet.Select(StartVehicleIndex);
+        var boxCount = 0;
+        foreach (var vehicle in Fleet.Vehicles)
+        {
+            boxCount += vehicle.Colliders.Length;
+        }
+
+        _vehicleBoxes = new OrientedBox[boxCount];
+        _vehicleBoxOwners = new int[boxCount];
+        for (int v = 0, b = 0; v < Fleet.Vehicles.Length; v++)
+        {
+            for (var c = 0; c < Fleet.Vehicles[v].Colliders.Length; c++)
+            {
+                _vehicleBoxOwners[b++] = v;
+            }
+        }
+        _groundHeight = Terrain.SampleHeight;
+        Pedestrian = new Pedestrian(new PedestrianSettings { Height = MannequinMesh.Height });
 
         TerrainRenderer = new TerrainRenderer(gpu, Map.Terrain);
         PropRenderer = new PropRenderer(gpu, MannequinMesh.VertexCount + ((definitions.Length + 3) * PropMeshBuilder.BoxVertexCount));
@@ -77,6 +100,24 @@ public sealed class MapSession : IDisposable
 
     public VehicleFleet Fleet { get; }
 
+    /// <summary>The player on foot: simulated while <see cref="OnFoot"/>.</summary>
+    public Pedestrian Pedestrian { get; }
+
+    /// <summary>True while the player walks; false while they are at the wheel of <see cref="VehicleFleet.Active"/>.</summary>
+    public bool OnFoot { get; private set; }
+
+    /// <summary>Collision boxes of every vehicle (<see cref="Vehicles.Simulation.Vehicle.Colliders"/>), as of the last step on foot.</summary>
+    public ReadOnlySpan<OrientedBox> VehicleBoxes => _vehicleBoxes;
+
+    /// <summary>Fleet index of the vehicle each of <see cref="VehicleBoxes"/> belongs to.</summary>
+    public ReadOnlySpan<int> VehicleBoxOwners => _vehicleBoxOwners;
+
+    /// <summary>
+    /// Fixed point on a vehicle, for its interaction prompt: the centre of its lower body (first
+    /// collider), as of the last step on foot.
+    /// </summary>
+    public Vector3 VehicleAnchor(int vehicle) => _vehicleBoxes[_vehicleBoxOwners.IndexOf(vehicle)].Center;
+
     /// <summary>Vehicle active when the map starts or is reset.</summary>
     public int StartVehicleIndex { get; }
 
@@ -89,11 +130,46 @@ public sealed class MapSession : IDisposable
     /// <summary>Camera poses saved when the map was last left; null before that.</summary>
     public CameraViews? Views { get; set; }
 
-    /// <summary>One fixed simulation step: map clock, vehicles, physics.</summary>
+    /// <summary>One fixed simulation step: map clock, vehicles, physics, then the player on foot.</summary>
     public void Tick(float dt)
     {
         Map.Tick(dt);
         Fleet.Tick(dt);
+        if (OnFoot)
+        {
+            UpdateVehicleBoxes();
+            Pedestrian.Step(dt, _groundHeight, _vehicleBoxes);
+        }
+    }
+
+    /// <summary>
+    /// The driver gets out of <see cref="VehicleFleet.Active"/>, which freezes (handbrake on, engine off),
+    /// and stands on the ground beside the driver's door, whatever the speed.
+    /// </summary>
+    public void ExitVehicle()
+    {
+        var vehicle = Fleet.Active;
+        Fleet.Leave();
+        var feet = vehicle.Body.Position + Vector3.Transform(vehicle.Definition.DriverExitPoint(ExitClearance), vehicle.Body.Rotation);
+        feet.Y = Terrain.SampleHeight(feet.X, feet.Z);
+        PlaceOnFoot(feet);
+    }
+
+    /// <summary>The player takes the wheel of vehicle <paramref name="index"/>.</summary>
+    public void EnterVehicle(int index)
+    {
+        Fleet.Select(index);
+        Fleet.Enter();
+        OnFoot = false;
+    }
+
+    /// <summary>The player stands at <paramref name="feet"/>, falling from there if in the air; any driven vehicle freezes.</summary>
+    public void PlaceOnFoot(Vector3 feet)
+    {
+        Fleet.Leave();
+        Pedestrian.Place(feet);
+        OnFoot = true;
+        UpdateVehicleBoxes();
     }
 
     /// <summary>
@@ -106,11 +182,25 @@ public sealed class MapSession : IDisposable
         Physics.ClearStatic();
         TerrainCollider.Build(Physics, Terrain);
         Fleet.ResetToParking();
+        if (OnFoot)
+        {
+            var feet = Pedestrian.Position;
+            PlaceOnFoot(feet with { Y = Terrain.SampleHeight(feet.X, feet.Z) });
+        }
+
         SyncWithMap();
     }
 
-    /// <summary>Back to the starting state: vehicles parked, engines and lights off, the start vehicle active. The terrain stays.</summary>
-    public void Reset() => Fleet.Reset(StartVehicleIndex);
+    /// <summary>
+    /// Back to the starting state: vehicles parked, engines and lights off, the player at the wheel
+    /// of the start vehicle. The terrain stays.
+    /// </summary>
+    public void Reset()
+    {
+        Fleet.Reset(StartVehicleIndex);
+        Fleet.Enter();
+        OnFoot = false;
+    }
 
     /// <summary>A sign above each parking slot with the name of the vehicle it belongs to.</summary>
     public void AddParkingLabels(LabelRenderer labels)
@@ -129,6 +219,20 @@ public sealed class MapSession : IDisposable
         PropRenderer.Dispose();
         VehicleRenderer.Dispose();
         Physics.Dispose();
+    }
+
+    private void UpdateVehicleBoxes()
+    {
+        var b = 0;
+        foreach (var v in Fleet.Vehicles)
+        {
+            var position = v.Body.Position;
+            var rotation = v.Body.Rotation;
+            foreach (var collider in v.Colliders)
+            {
+                _vehicleBoxes[b++] = OrientedBox.FromBody(position, rotation, collider.Center, collider.HalfExtents);
+            }
+        }
     }
 
     /// <summary>Grows the flat spawn rectangle to hold the parking row and the mannequin ahead of it.</summary>
