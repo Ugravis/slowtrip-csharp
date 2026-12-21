@@ -2,11 +2,13 @@
   <Folder Name="/src/">
     <Project Path="src/Slowtrip.App/Slowtrip.App.csproj" />
     <Project Path="src/Slowtrip.Input/Slowtrip.Input.csproj" />
+    <Project Path="src/Slowtrip.Localization/Slowtrip.Localization.csproj" />
     <Project Path="src/Slowtrip.Render/Slowtrip.Render.csproj" />
     <Project Path="src/Slowtrip.Sim/Slowtrip.Sim.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Slowtrip.Input.Tests/Slowtrip.Input.Tests.csproj" />
+    <Project Path="tests/Slowtrip.Localization.Tests/Slowtrip.Localization.Tests.csproj" />
     <Project Path="tests/Slowtrip.Sim.Tests/Slowtrip.Sim.Tests.csproj" />
   </Folder>
 </Solution>
