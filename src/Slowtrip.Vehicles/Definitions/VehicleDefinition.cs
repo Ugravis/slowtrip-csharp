@@ -31,10 +31,19 @@ public sealed record VehicleDefinition
 
     public required LightsDefinition Lights { get; init; }
 
+    public DriverDefinition Driver { get; set; } = new();
+
     public int WheelCount => Axles.Length * 2;
 
     /// <summary>Distance between the frontmost and the rearmost axle.</summary>
     public float Wheelbase => Axles[0].Forward - Axles[^1].Forward;
+
+    /// <summary>
+    /// Where the driver stands after getting out, in vehicle space: on the ground beside the driver's
+    /// door, <paramref name="clearance"/> meters from the body's side.
+    /// </summary>
+    public System.Numerics.Vector3 DriverExitPoint(float clearance) =>
+        new(-((Chassis.Width * 0.5f) + clearance), 0f, -Driver.EyeForward);
 }
 
 /// <summary>Body and frame: collision box, mass distribution, dev visual proportions.</summary>
@@ -58,16 +67,16 @@ public sealed record ChassisDefinition
     /// <summary>Forward offset of the centre of mass from the origin.</summary>
     public float CenterOfMassForward { get; init; }
 
-    /// <summary>Dev visual: length of the cab, which sits on the lower body, centred on it.</summary>
+    /// <summary>Visual and collision: length of the cab, which sits on the lower body, centred on it.</summary>
     public float CabLength { get; set; } = 2f;
 
-    /// <summary>Dev visual: forward offset of the cab's centre from the body's centre.</summary>
+    /// <summary>Visual and collision: forward offset of the cab's centre from the body's centre.</summary>
     public float CabForward { get; set; }
 
-    /// <summary>Dev visual: how much narrower than the body the cab is, on each side.</summary>
+    /// <summary>Visual and collision: how much narrower than the body the cab is, on each side.</summary>
     public float CabInset { get; set; } = 0.08f;
 
-    /// <summary>Dev visual: top of the lower body (full length), where the cab starts.</summary>
+    /// <summary>Visual and collision: top of the lower body (full length), where the cab starts.</summary>
     public float BeltHeight { get; set; } = 1.3f;
 
     /// <summary>Aerodynamic drag area Cd·A, m².</summary>
@@ -232,6 +241,25 @@ public sealed record LightsDefinition
 
     /// <summary>Light intensity, relative to the sun's (1).</summary>
     public float HeadIntensity { get; set; } = 1.6f;
+}
+
+/// <summary>
+/// Driver's seat, left-hand drive: the eye point of a seated adult, used by the first-person camera.
+/// Defaults suit a pickup.
+/// </summary>
+public sealed record DriverDefinition
+{
+    /// <summary>Lateral distance of the driver's eyes from the centreline, to the left.</summary>
+    public float EyeOffset { get; set; } = 0.37f;
+
+    /// <summary>Eye height above the ground.</summary>
+    public float EyeHeight { get; set; } = 1.55f;
+
+    /// <summary>Distance of the eyes ahead of the origin (negative behind).</summary>
+    public float EyeForward { get; set; }
+
+    /// <summary>Eye point in vehicle space (X right, Y up, -Z forward).</summary>
+    public System.Numerics.Vector3 EyePosition => new(-EyeOffset, EyeHeight, -EyeForward);
 }
 
 /// <summary>A pair of lamps: the right one at <see cref="Offset"/>, the left one mirrored.</summary>

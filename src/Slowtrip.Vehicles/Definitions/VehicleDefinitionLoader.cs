@@ -37,6 +37,19 @@ public static class VehicleDefinitionLoader
             throw new InvalidDataException($"{d.Id}: lights need headRange > 0 and 0 <= headInnerAngle < headOuterAngle < 90.");
         }
 
+        var c = d.Chassis;
+        if (c.BeltHeight <= c.CollisionBottom || c.BeltHeight >= c.Height || c.CabLength <= 0f || c.CabLength > c.Length
+            || c.CabInset < 0f || c.CabInset >= c.Width * 0.5f)
+        {
+            throw new InvalidDataException($"{d.Id}: the body is a lower box and a cab: collisionBottom < beltHeight < height, 0 < cabLength <= length, 0 <= cabInset < width / 2.");
+        }
+
+        var driver = d.Driver;
+        if (driver.EyeOffset < 0f || driver.EyeOffset >= d.Chassis.Width * 0.5f || driver.EyeHeight <= 0f || driver.EyeHeight >= d.Chassis.Height)
+        {
+            throw new InvalidDataException($"{d.Id}: the driver's eyes must be inside the body (0 <= eyeOffset < width / 2, 0 < eyeHeight < height).");
+        }
+
         foreach (var axle in d.Axles)
         {
             var s = axle.Suspension;

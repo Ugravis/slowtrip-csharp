@@ -22,7 +22,19 @@ on the spawn, lightest on the left. WASD (ZQSD on AZERTY) or the arrows drive: f
 throttle or brake depending on the direction of travel (automatic gearbox, reverse engaged at
 standstill), left/right steer. I starts or stops the engine, P toggles the parking brake, Tab /
 Shift+Tab switch to the next / previous vehicle. The camera follows behind; drag to orbit, wheel to
-zoom. F toggles between this vehicle camera and the fly camera.
+zoom. V switches between this chase view and the driver's eyes (first person: look around the cab
+with the mouse, the view rolls with the vehicle and swings back to the road while driving). C gets out, at any speed: the vehicle freezes
+(engine off, parking brake on).
+
+On foot (first person, 1.80 m like the mannequin): WASD walk, Shift runs, C (held) crouches, Space
+jumps (held, it keeps jumping). Vehicles block you with their collision shape (lower body and cab, the
+same boxes as their physics), tilt included; you can stand on the roof, the hood or the bed.
+Released keys leave a short glide (about 0.6 m from a run, 0.25 m from a walk). Facing a vehicle within reach, a "E - Drive" prompt shows on it: E takes its wheel. The
+vehicle looked at wins, never one behind you. Esc frees the cursor here too, a click captures it.
+
+F switches from the player (driving or on foot) to the fly camera. F again drops you on foot right
+under the fly camera (you fall to the ground); Shift+F or Cmd+F (Ctrl+F) instead takes you back where
+you were, at the wheel or on foot. The Player button of the Quick actions panel does the same.
 
 Fly camera: the mouse is captured and moving it looks around. Esc frees the cursor;
 while free, left-drag looks around (the cursor stays put) and a plain left click (outside the UI)
@@ -54,6 +66,7 @@ dotnet publish src/Slowtrip.App -c Release -r <rid>   # linux-x64, win-x64, osx-
 | `src/Slowtrip.Sim` | Simulation. No reference to rendering, SDL or UI. Testable headless. |
 | `src/Slowtrip.Physics` | Jolt rigid-body physics (JoltPhysicsSharp): world, bodies, ray casts, terrain collider. No SDL, rendering or UI. |
 | `src/Slowtrip.Vehicles` | Vehicle simulation: JSON definitions (`src/Slowtrip.App/Assets/Vehicles`), suspensions, tires, powertrain, parking. Testable headless. |
+| `src/Slowtrip.Gameplay` | Player-scale gameplay: walking character (terrain, obstacle boxes), interaction targeting. Pure math, testable headless. |
 | `src/Slowtrip.Render` | SDL_GPU rendering (terrain, props, dev vehicles, Dear ImGui). Reads sim state, never writes it. |
 | `src/Slowtrip.App` | Entry point, window, main loop, input, debug overlay. |
 | `tests/` | Unit tests (xUnit v3). |

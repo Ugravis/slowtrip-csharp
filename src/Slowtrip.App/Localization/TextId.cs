@@ -76,9 +76,10 @@ public enum TextId
 
     QuickMap,
     QuickCamera,
-    CameraVehicle,
+    CameraPlayer,
     CameraFly,
     CameraMap,
+    InteractDrive,
     FitMap,
     MapWorld,
     MapLab,

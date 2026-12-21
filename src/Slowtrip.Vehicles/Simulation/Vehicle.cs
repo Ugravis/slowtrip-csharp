@@ -23,6 +23,7 @@ public sealed partial class Vehicle
     private Vector3 _previousPosition;
     private Quaternion _rotation;
     private Quaternion _previousRotation;
+    private readonly ColliderBox[] _colliders;
     private int _restSnapshots; // EndStep calls since the body fell asleep, capped at 2.
 
     public Vehicle(VehicleDefinition definition, PhysicsWorld world, Vector3 position, Quaternion rotation)
@@ -42,11 +43,19 @@ public sealed partial class Vehicle
                 ?? (axle.Suspension.Kind == SuspensionKind.SolidAxle ? axle.Wheel.Radius : 0.1f);
         }
 
-        Body = world.CreateDynamicBody(BodyDesc(definition), position, rotation);
+        var desc = BodyDesc(definition);
+        _colliders = desc.Boxes;
+        Body = world.CreateDynamicBody(desc, position, rotation);
         Teleport(position, rotation);
     }
 
     public VehicleDefinition Definition { get; }
+
+    /// <summary>
+    /// Collision shape, in vehicle space: the lower body (full length, up to the belt line) then the
+    /// cab on top of it. The same boxes for the physics and for people on foot.
+    /// </summary>
+    public ReadOnlySpan<ColliderBox> Colliders => _colliders;
 
     public PhysicsBody Body { get; }
 
@@ -301,9 +310,14 @@ public sealed partial class Vehicle
     {
         var c = d.Chassis;
         var bottom = c.CollisionBottom;
+        var body = -c.BodyForward; // Vehicle space: forward is -Z.
+        ColliderBox[] boxes =
+        [
+            new(new Vector3(0f, (bottom + c.BeltHeight) * 0.5f, body), new Vector3(c.Width * 0.5f, (c.BeltHeight - bottom) * 0.5f, c.Length * 0.5f)),
+            new(new Vector3(0f, (c.BeltHeight + c.Height) * 0.5f, body - c.CabForward), new Vector3((c.Width * 0.5f) - c.CabInset, (c.Height - c.BeltHeight) * 0.5f, c.CabLength * 0.5f)),
+        ];
         return new DynamicBodyDesc(
-            BoxCenter: new Vector3(0f, (bottom + c.Height) * 0.5f, -c.BodyForward),
-            BoxHalfExtents: new Vector3(c.Width * 0.5f, (c.Height - bottom) * 0.5f, c.Length * 0.5f),
+            Boxes: boxes,
             CenterOfMass: new Vector3(0f, c.CenterOfMassHeight, -c.CenterOfMassForward),
             Mass: d.Mass,
             InertiaBoxSize: new Vector3(c.Width, c.Height * 0.75f, c.Length),

@@ -43,13 +43,12 @@ public sealed unsafe class Game : IDisposable
     private readonly PerfOverlay _overlay = new();
     private readonly DevPanel _devPanel;
     private readonly MapCameraController _mapCameraController;
-    private readonly ChaseCameraController _chaseController;
+    private readonly PlayerController _player;
     private readonly VehicleCatalog _catalog;
     private MapSession _active;
     private Camera _flyCamera;
     private Camera _mapCamera;
-    private Camera _chaseCamera = Camera.Create(Vector3.Zero, 0f, 0f);
-    private CameraMode _cameraMode = CameraMode.Vehicle;
+    private CameraMode _cameraMode = CameraMode.Player;
     private readonly ulong _seed; // Seed of maps generated on first visit.
     private SimClock _clock = new(SimStep);
     private bool _running = true;
@@ -85,11 +84,10 @@ public sealed unsafe class Game : IDisposable
         _frameRenderer = new FrameRenderer(_gpu, _active.TerrainRenderer, _active.PropRenderer, _debugLines, _labels, _guiRenderer);
         _frameRenderer.Bind(_active.TerrainRenderer, _active.PropRenderer, _active.VehicleRenderer);
         _cameraController = new FreeCameraController(_window);
-        _chaseController = new ChaseCameraController(_window);
+        _player = new PlayerController(_window, _active);
         _cameraController.ReleaseCursor(); // Starts in the vehicle: its camera owns the cursor.
-        _chaseController.Capture(); // Again on first focus: see _captureOnFocus.
+        _player.Capture(); // Again on first focus: see _captureOnFocus.
         _active.Fleet.Enter();
-        _chaseController.GroundHeight = Terrain.SampleHeight;
         _mapCameraController = new MapCameraController(_window) { GroundHeight = Terrain.SampleHeight };
         UiText.Load();
         _devPanel = new DevPanel(Terrain.Settings);
@@ -100,14 +98,14 @@ public sealed unsafe class Game : IDisposable
 
     private Camera ActiveCamera => _cameraMode switch
     {
-        CameraMode.Vehicle => _chaseCamera,
+        CameraMode.Player => _player.Camera,
         CameraMode.Fly => _flyCamera,
         _ => _mapCamera,
     };
 
     private bool CameraOwnsMouse => _cameraMode switch
     {
-        CameraMode.Vehicle => _chaseController.OwnsMouse,
+        CameraMode.Player => _player.OwnsMouse,
         CameraMode.Fly => _cameraController.OwnsMouse,
         _ => _mapCameraController.OwnsMouse,
     };
@@ -133,8 +131,15 @@ public sealed unsafe class Game : IDisposable
 
             var updateStart = Stopwatch.GetTimestamp();
             var dt = (float)Math.Min(frameSeconds, MaxFrameSeconds);
-            var drives = _cameraMode == CameraMode.Vehicle && !ImGui.GetIO().WantCaptureKeyboard;
-            ActiveVehicle.Controls = drives ? VehicleInput.Read() : VehicleControls.None;
+            if (_cameraMode == CameraMode.Player)
+            {
+                _player.ReadInput(!ImGui.GetIO().WantCaptureKeyboard);
+            }
+            else
+            {
+                _player.ClearInput();
+            }
+
             var steps = _clock.Advance(dt);
             for (var i = 0; i < steps; i++)
             {
@@ -142,8 +147,7 @@ public sealed unsafe class Game : IDisposable
             }
 
             var alpha = (float)_clock.Alpha;
-            ActiveVehicle.InterpolateBody(alpha, out var vehiclePosition, out var vehicleRotation);
-            _chaseController.Update(ref _chaseCamera, vehiclePosition, Vector3.Transform(-Vector3.UnitZ, vehicleRotation), ActiveVehicle.ForwardSpeed, dt);
+            _player.UpdateCameras(alpha, dt, _cameraMode == CameraMode.Player);
             if (_cameraMode == CameraMode.Fly)
             {
                 _cameraController.Update(ref _flyCamera, dt);
@@ -158,15 +162,14 @@ public sealed unsafe class Game : IDisposable
             var camera = ActiveCamera;
             _chunkDebug.Update(camera.Position);
             _guiPlatform.NewFrame(dt, CameraOwnsMouse);
-            if (_cameraMode == CameraMode.Fly && _cameraController.Captured)
+            if ((_cameraMode == CameraMode.Fly && _cameraController.Captured) || (_cameraMode == CameraMode.Player && _player.OnFoot && _player.Captured))
             {
                 Crosshair.Draw();
             }
 
-            if (_cameraMode == CameraMode.Vehicle)
+            if (_cameraMode == CameraMode.Player)
             {
-                var clicked = VehicleHud.Draw(ActiveVehicle, UiText.Text(_catalog.NameOf(ActiveVehicle.Definition)));
-                HandleHudClicks(clicked);
+                DrawPlayerUi(camera);
             }
 
             _overlay.Draw(_stats, _gpu, _active.TerrainRenderer, camera);
@@ -260,10 +263,9 @@ public sealed unsafe class Game : IDisposable
         _frameRenderer.Bind(_active.TerrainRenderer, _active.PropRenderer, _active.VehicleRenderer);
         _chunkDebug.Bind(Terrain);
         _mapCameraController.GroundHeight = Terrain.SampleHeight;
-        _chaseController.GroundHeight = Terrain.SampleHeight;
-        _chaseController.Reset();
+        _player.Bind(_active);
         _devPanel.Reset(Terrain.Settings);
-        if (_cameraMode == CameraMode.Vehicle)
+        if (_cameraMode == CameraMode.Player && !_active.OnFoot)
         {
             _active.Fleet.Enter();
         }
@@ -308,17 +310,18 @@ public sealed unsafe class Game : IDisposable
     private void ResetMap()
     {
         _active.Reset();
-        SetCameraMode(CameraMode.Vehicle);
-        _chaseController.Reset();
-        _chaseController.Capture();
+        SetCameraMode(CameraMode.Player);
+        _player.OnVehicleChanged();
+        _player.Capture();
         ResetCameras();
     }
 
     /// <summary>
-    /// Switches controller. Fly starts from the chase view when leaving the vehicle, else keeps its
-    /// last pose. Vehicle and Fly start with the cursor captured (pointer mode); Map has a free
-    /// cursor and no fog. Leaving the vehicle camera leaves the vehicle,
-    /// which freezes (<see cref="Slowtrip.Vehicles.VehicleFleet.Leave"/>); coming back takes the wheel again.
+    /// Switches controller. Fly starts from the player's view when leaving it, else keeps its last
+    /// pose. Player and Fly start with the cursor captured (pointer mode); Map has a free cursor and
+    /// no fog. Leaving the player camera at the wheel leaves the vehicle, which freezes
+    /// (<see cref="Slowtrip.Vehicles.VehicleFleet.Leave"/>); coming back takes the wheel again, or
+    /// finds the player on foot where they were.
     /// </summary>
     private void SetCameraMode(CameraMode mode)
     {
@@ -331,23 +334,28 @@ public sealed unsafe class Game : IDisposable
         {
             _cameraController.ReleaseCursor();
         }
-        else if (_cameraMode == CameraMode.Vehicle)
+        else if (_cameraMode == CameraMode.Player)
         {
-            _chaseController.ReleaseCursor();
+            _player.ReleaseCursor();
             _active.Fleet.Leave();
         }
 
         _mapCameraController.Cancel();
-        if (mode == CameraMode.Fly && _cameraMode == CameraMode.Vehicle)
+        if (mode == CameraMode.Fly && _cameraMode == CameraMode.Player)
         {
-            _flyCamera = _chaseCamera;
+            _flyCamera = _player.Camera;
+            _flyCamera.Roll = 0f;
         }
 
         _cameraMode = mode;
-        if (mode == CameraMode.Vehicle)
+        if (mode == CameraMode.Player)
         {
-            _active.Fleet.Enter();
-            _chaseController.Capture();
+            if (!_active.OnFoot)
+            {
+                _active.Fleet.Enter();
+            }
+
+            _player.Capture();
         }
         else if (mode == CameraMode.Fly)
         {
@@ -366,20 +374,37 @@ public sealed unsafe class Game : IDisposable
     }
 
     /// <summary>
-    /// F: vehicle/fly camera. Tab, shift+Tab: next/previous vehicle. R: recover (upright, dropped
-    /// from 1.5 m). Driving only: I engine, P parking brake, L headlights.
+    /// F: player/fly camera; leaving fly with F drops the player on foot right there (they fall).
+    /// Shift+F or Cmd+F (Ctrl+F): back to the player where they were. Tab, shift+Tab: next/previous
+    /// vehicle (not on foot). R: recover (upright, dropped from 1.5 m). At the wheel: I engine,
+    /// P parking brake, L headlights, V chase/cockpit view, C get out. On foot: E get in, Space jump.
     /// </summary>
-    private void HandleVehicleKey(SDL_Scancode key, bool shift)
+    private void HandleGameKey(SDL_Scancode key, SDL_Keymod mod)
     {
-        var driving = _cameraMode == CameraMode.Vehicle;
+        var player = _cameraMode == CameraMode.Player;
+        var driving = player && !_active.OnFoot;
+        if (player && _player.HandleKey(key))
+        {
+            return;
+        }
+
         switch (key)
         {
-            case SDL_Scancode.SDL_SCANCODE_F:
-                SetCameraMode(_cameraMode == CameraMode.Vehicle ? CameraMode.Fly : CameraMode.Vehicle);
+            case SDL_Scancode.SDL_SCANCODE_F when player:
+                SetCameraMode(CameraMode.Fly);
                 break;
-            case SDL_Scancode.SDL_SCANCODE_TAB:
-                _active.Fleet.SelectNext(shift ? -1 : 1);
-                _chaseController.Reset();
+            case SDL_Scancode.SDL_SCANCODE_F:
+                var back = (mod & (SDL_Keymod.SDL_KMOD_SHIFT | SDL_Keymod.SDL_KMOD_GUI | SDL_Keymod.SDL_KMOD_CTRL)) != 0;
+                if (_cameraMode == CameraMode.Fly && !back)
+                {
+                    _player.DropAt(_flyCamera);
+                }
+
+                SetCameraMode(CameraMode.Player);
+                break;
+            case SDL_Scancode.SDL_SCANCODE_TAB when !_active.OnFoot:
+                _active.Fleet.SelectNext((mod & SDL_Keymod.SDL_KMOD_SHIFT) != 0 ? -1 : 1);
+                _player.OnVehicleChanged();
                 break;
             case SDL_Scancode.SDL_SCANCODE_I when driving:
                 ActiveVehicle.ToggleEngine();
@@ -393,6 +418,19 @@ public sealed unsafe class Game : IDisposable
             case SDL_Scancode.SDL_SCANCODE_R:
                 _active.Fleet.Recover(ActiveVehicle);
                 break;
+        }
+    }
+
+    /// <summary>At the wheel, the vehicle HUD; on foot, the prompt of what the player faces.</summary>
+    private void DrawPlayerUi(in Camera camera)
+    {
+        if (!_player.OnFoot)
+        {
+            HandleHudClicks(VehicleHud.Draw(ActiveVehicle, UiText.Text(_catalog.NameOf(ActiveVehicle.Definition))));
+        }
+        else if (_player.TryGetPromptAnchor(out var anchor) && camera.Project(anchor, ImGui.GetIO().DisplaySize, out var screen))
+        {
+            InteractionPrompt.Draw(screen, "E"u8, UiText.Text(TextId.InteractDrive));
         }
     }
 
@@ -423,8 +461,8 @@ public sealed unsafe class Game : IDisposable
             ImGuiPlatform.ProcessEvent(e, CameraOwnsMouse);
             switch (_cameraMode)
             {
-                case CameraMode.Vehicle:
-                    _chaseController.ProcessEvent(e, ImGuiPlatform.WantCaptureMouse);
+                case CameraMode.Player:
+                    _player.ProcessEvent(e, ImGuiPlatform.WantCaptureMouse);
                     break;
                 case CameraMode.Fly:
                     _cameraController.ProcessEvent(e, ImGuiPlatform.WantCaptureMouse);
@@ -446,9 +484,9 @@ public sealed unsafe class Game : IDisposable
                     if (_captureOnFocus)
                     {
                         _captureOnFocus = false;
-                        if (_cameraMode == CameraMode.Vehicle)
+                        if (_cameraMode == CameraMode.Player)
                         {
-                            _chaseController.Capture();
+                            _player.Capture();
                         }
                     }
 
@@ -486,7 +524,7 @@ public sealed unsafe class Game : IDisposable
                     }
                     else if (!ImGui.GetIO().WantCaptureKeyboard)
                     {
-                        HandleVehicleKey(e.key.scancode, (e.key.mod & SDL_Keymod.SDL_KMOD_SHIFT) != 0);
+                        HandleGameKey(e.key.scancode, e.key.mod);
                     }
                     else if (e.key.scancode == SDL_Scancode.SDL_SCANCODE_F3)
                     {

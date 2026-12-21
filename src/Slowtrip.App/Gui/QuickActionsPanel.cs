@@ -54,9 +54,9 @@ public static class QuickActionsPanel
     private static void DrawCameraMode(ref CameraMode mode, ref bool fitMap)
     {
         // Icons only: four segments share the row.
-        if (CameraSegment(LucideIcons.Joystick, "vehicle-camera"u8, mode == CameraMode.Vehicle, 0, TextId.CameraVehicle))
+        if (CameraSegment(LucideIcons.Joystick, "player-camera"u8, mode == CameraMode.Player, 0, TextId.CameraPlayer))
         {
-            mode = CameraMode.Vehicle;
+            mode = CameraMode.Player;
         }
 
         if (CameraSegment(LucideIcons.Feather, "fly-camera"u8, mode == CameraMode.Fly, 1, TextId.CameraFly))

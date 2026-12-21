@@ -3,8 +3,8 @@ namespace Slowtrip.App.Input;
 /// <summary>Which controller drives the view.</summary>
 public enum CameraMode
 {
-    /// <summary>Third person behind the driven vehicle: <see cref="ChaseCameraController"/>.</summary>
-    Vehicle,
+    /// <summary>The player's own view, at the wheel (chase or cockpit) or on foot: <see cref="PlayerController"/>.</summary>
+    Player,
 
     /// <summary>First-person free flight with fog: <see cref="FreeCameraController"/>.</summary>
     Fly,
