@@ -20,28 +20,33 @@ public readonly record struct RenderTimings(double RecordMs, double SwapchainWai
 public sealed unsafe class FrameRenderer
 {
     private static readonly Vector3 FogColor = new(0.62f, 0.72f, 0.82f);
+    private static readonly Vector3 BackgroundColor = new(0.06f, 0.07f, 0.09f); // Behind the UI when no scene is drawn.
     public const float DefaultFogDensity = 0.0025f;
 
     /// <summary>Towards the sun: behind a viewer facing +Z (the spawn's front), so the spawn is front-lit.</summary>
     private static readonly Vector3 SunDirection = Vector3.Normalize(new Vector3(-0.4f, 0.8f, -0.3f));
 
     private readonly GpuContext _gpu;
-    private TerrainRenderer _terrain;
+    private TerrainRenderer? _terrain;
     private readonly ImGuiRenderer _gui;
-    private readonly DebugLineRenderer[] _debugLines;
-    private readonly LabelRenderer _labels;
-    private PropRenderer _props;
+    private DebugLineRenderer[] _debugLines = [];
+    private LabelRenderer? _labels;
+    private PropRenderer? _props;
     private VehicleDevRenderer? _vehicles;
     private SceneLights _lights;
 
-    public FrameRenderer(GpuContext gpu, TerrainRenderer terrain, PropRenderer props, DebugLineRenderer[] debugLines, LabelRenderer labels, ImGuiRenderer gui)
+    /// <summary>Draws the UI only until a scene is bound (<see cref="Bind"/>, <see cref="BindOverlays"/>).</summary>
+    public FrameRenderer(GpuContext gpu, ImGuiRenderer gui)
     {
         _gpu = gpu;
-        _labels = labels;
-        _terrain = terrain;
-        _props = props;
-        _debugLines = debugLines;
         _gui = gui;
+    }
+
+    /// <summary>Debug lines and world labels drawn over the scene.</summary>
+    public void BindOverlays(DebugLineRenderer[] debugLines, LabelRenderer labels)
+    {
+        _debugLines = debugLines;
+        _labels = labels;
     }
 
     /// <summary>Draws another scene from the next frame on, e.g. after a map switch.</summary>
@@ -58,6 +63,11 @@ public sealed unsafe class FrameRenderer
     /// <summary>Exponential fog density per meter. 0 disables fog.</summary>
     public float FogDensity { get; set; } = DefaultFogDensity;
 
+    /// <summary>False: only the UI is drawn, on a plain background (menus without a world).</summary>
+    public bool DrawScene { get; set; }
+
+    private bool SceneShown => DrawScene && _terrain != null;
+
     public RenderTimings Render(in Camera camera, ImDrawDataPtr drawData)
     {
         var start = Stopwatch.GetTimestamp();
@@ -68,16 +78,20 @@ public sealed unsafe class FrameRenderer
         }
 
         var copy = SDL_BeginGPUCopyPass(cmd);
-        _terrain.Upload(copy);
-        _props.Upload(copy);
-        _vehicles?.Upload(copy);
-        foreach (var lines in _debugLines)
+        if (SceneShown)
         {
-            lines.Upload(copy);
+            _terrain!.Upload(copy);
+            _props!.Upload(copy);
+            _vehicles?.Upload(copy);
+            foreach (var lines in _debugLines)
+            {
+                lines.Upload(copy);
+            }
+
+            _labels?.Upload(copy);
         }
 
         _gui.Upload(copy, drawData);
-        _labels.Upload(copy);
         SDL_EndGPUCopyPass(copy);
 
         // Blocks while the swapchain is saturated: with VSync on, this is where frame pacing waits.
@@ -103,10 +117,12 @@ public sealed unsafe class FrameRenderer
 
     private void RecordPass(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain, uint width, uint height, in Camera camera, ImDrawDataPtr drawData)
     {
+        var scene = SceneShown;
+        var clear = scene ? FogColor : BackgroundColor;
         var color = new SDL_GPUColorTargetInfo
         {
             texture = swapchain,
-            clear_color = new SDL_FColor { r = FogColor.X, g = FogColor.Y, b = FogColor.Z, a = 1f },
+            clear_color = new SDL_FColor { r = clear.X, g = clear.Y, b = clear.Z, a = 1f },
             load_op = SDL_GPULoadOp.SDL_GPU_LOADOP_CLEAR,
             store_op = SDL_GPUStoreOp.SDL_GPU_STOREOP_STORE,
         };
@@ -121,7 +137,17 @@ public sealed unsafe class FrameRenderer
         };
 
         var pass = SDL_BeginGPURenderPass(cmd, &color, 1, &depth);
+        if (scene)
+        {
+            RecordScene(cmd, pass, width, height, camera);
+        }
 
+        _gui.Draw(cmd, pass, drawData);
+        SDL_EndGPURenderPass(pass);
+    }
+
+    private void RecordScene(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, uint width, uint height, in Camera camera)
+    {
         var lighting = new TerrainLighting
         {
             SunDirection = new Vector4(SunDirection, 0f),
@@ -129,16 +155,13 @@ public sealed unsafe class FrameRenderer
             FogColor = new Vector4(FogColor, 1f),
         };
         var viewProjection = camera.ViewProjection(width / (float)height);
-        _terrain.Draw(cmd, pass, viewProjection, lighting, _lights);
-        _props.Draw(cmd, pass, viewProjection, lighting, _lights);
+        _terrain!.Draw(cmd, pass, viewProjection, lighting, _lights);
+        _props!.Draw(cmd, pass, viewProjection, lighting, _lights);
         _vehicles?.DrawOpaque(cmd, pass, viewProjection, lighting, _lights);
         DrawLines(cmd, pass, viewProjection, overlay: false);
         _vehicles?.DrawTranslucent(cmd, pass, viewProjection, lighting, _lights); // After every opaque draw.
         DrawLines(cmd, pass, viewProjection, overlay: true); // Over the whole scene.
-        _labels.Draw(cmd, pass, viewProjection); // After the UI upload: the font atlas is up to date.
-        _gui.Draw(cmd, pass, drawData);
-
-        SDL_EndGPURenderPass(pass);
+        _labels?.Draw(cmd, pass, viewProjection); // After the UI upload: the font atlas is up to date.
     }
 
     private void DrawLines(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, in Matrix4x4 viewProjection, bool overlay)
