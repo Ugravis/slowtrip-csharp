@@ -390,7 +390,7 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
         {
             if (s.Spring == SpringKind.Leaf)
             {
-                Leaf(ref solid, Vector3.Transform(new Vector3(side * s.SpringTrack * 0.5f, 0f, 0f), beamLocal), frameY, world);
+                Leaf(ref solid, s, Vector3.Transform(new Vector3(side * s.SpringTrack * 0.5f, 0f, 0f), beamLocal), frameY, world);
                 continue;
             }
 
@@ -408,32 +408,33 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
     /// end, arches up to the frame; three shorter leaves stack under it. U-bolts and a plate clamp
     /// the pack to the axle. The front eye pivots on a fixed hanger, the rear one on a swinging
     /// shackle, so the leaf can lengthen as it flattens. <paramref name="axle"/>: point on the axle's
-    /// axis above the pack; <paramref name="frameY"/>: underside of the rails.
+    /// axis above the pack; <paramref name="frameY"/>: underside of the rails. Length and width from
+    /// <paramref name="s"/>.
     /// </summary>
-    private static void Leaf(ref PropMeshBuilder solid, Vector3 axle, float frameY, in Matrix4x4 world)
+    private static void Leaf(ref PropMeshBuilder solid, SuspensionDefinition s, Vector3 axle, float frameY, in Matrix4x4 world)
     {
-        const float HalfLength = 0.62f;
+        var halfLength = s.LeafLength * 0.5f;
         const float Thickness = 0.009f;
-        const float Width = 0.032f; // Half width.
+        var halfWidth = s.LeafWidth * 0.5f;
         const float AxleRadius = 0.05f;
         var packTop = axle.Y - AxleRadius - 0.012f; // Spring pad between axle and pack.
         var eyeY = frameY - 0.08f;
         for (var leaf = 0; leaf < 4; leaf++)
         {
-            var half = HalfLength * (1f - (leaf * 0.22f));
+            var half = halfLength * (1f - (leaf * 0.22f));
             var centerY = packTop - Thickness - (leaf * 2f * Thickness);
             var previous = Vector3.Zero;
             for (var i = 0; i <= LeafSegments; i++)
             {
                 var along = ((i / (float)LeafSegments * 2f) - 1f) * half; // Front to rear.
-                var curve = along / HalfLength;
+                var curve = along / halfLength;
                 var p = new Vector3(axle.X, centerY + ((eyeY - packTop + Thickness) * curve * curve), axle.Z + along); // Same arch, each leaf lower.
                 if (i > 0)
                 {
                     var segment = p - previous;
                     var pitch = MathF.Atan2(-segment.Y, segment.Z); // Rotates local +Z onto the segment.
                     var box = Matrix4x4.CreateRotationX(pitch) * Matrix4x4.CreateTranslation((p + previous) * 0.5f) * world;
-                    solid.AddBox(box, new Vector3(Width, Thickness, (segment.Length() * 0.5f) + 0.002f), LeafColor);
+                    solid.AddBox(box, new Vector3(halfWidth, Thickness, (segment.Length() * 0.5f) + 0.002f), LeafColor);
                 }
 
                 previous = p;
@@ -441,11 +442,11 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
         }
 
         // Eyes: front on a fixed hanger, rear on a shackle hanging from its own hanger.
-        var frontEye = new Vector3(axle.X, eyeY, axle.Z - HalfLength);
-        var rearEye = new Vector3(axle.X, eyeY, axle.Z + HalfLength);
+        var frontEye = new Vector3(axle.X, eyeY, axle.Z - halfLength);
+        var rearEye = new Vector3(axle.X, eyeY, axle.Z + halfLength);
         var shackleTop = new Vector3(axle.X, frameY - 0.02f, rearEye.Z + 0.04f);
-        solid.AddRod(Vector3.Transform(frontEye with { X = axle.X - Width - 0.01f }, world), Vector3.Transform(frontEye with { X = axle.X + Width + 0.01f }, world), 0.018f, TubeSides, LeafColor);
-        solid.AddRod(Vector3.Transform(rearEye with { X = axle.X - Width - 0.01f }, world), Vector3.Transform(rearEye with { X = axle.X + Width + 0.01f }, world), 0.018f, TubeSides, LeafColor);
+        solid.AddRod(Vector3.Transform(frontEye with { X = axle.X - halfWidth - 0.01f }, world), Vector3.Transform(frontEye with { X = axle.X + halfWidth + 0.01f }, world), 0.018f, TubeSides, LeafColor);
+        solid.AddRod(Vector3.Transform(rearEye with { X = axle.X - halfWidth - 0.01f }, world), Vector3.Transform(rearEye with { X = axle.X + halfWidth + 0.01f }, world), 0.018f, TubeSides, LeafColor);
         Bracket(ref solid, frontEye, frameY, world);
         Bracket(ref solid, shackleTop, frameY, world);
         solid.AddRod(Vector3.Transform(rearEye, world), Vector3.Transform(shackleTop, world), 0.014f, TubeSides, MountColor);
@@ -458,7 +459,7 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
             solid.AddRod(Vector3.Transform(new Vector3(axle.X, axle.Y + AxleRadius + 0.01f, z), world), Vector3.Transform(new Vector3(axle.X, plateY - 0.02f, z), world), 0.008f, TubeSides, MountColor);
         }
 
-        solid.AddBox(Matrix4x4.CreateTranslation(axle.X, plateY, axle.Z) * world, new Vector3(Width + 0.012f, 0.008f, 0.075f), MountColor);
+        solid.AddBox(Matrix4x4.CreateTranslation(axle.X, plateY, axle.Z) * world, new Vector3(halfWidth + 0.012f, 0.008f, 0.075f), MountColor);
     }
 
     /// <summary>Hanger under the rail, from <paramref name="frameY"/> down to <paramref name="pivot"/>.</summary>
