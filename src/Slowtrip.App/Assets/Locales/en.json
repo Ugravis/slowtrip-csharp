@@ -97,5 +97,22 @@
 
   "HudEngine": "Engine (I)",
   "HudHandbrake": "Handbrake (P)",
-  "HudHeadlights": "Headlights (L)"
+  "HudHeadlights": "Headlights (L)",
+
+  "MenuPlay": "Play",
+  "MenuResume": "Resume",
+  "MenuSettings": "Settings",
+  "MenuStats": "Statistics",
+  "MenuRestart": "Restart",
+  "MenuQuit": "Quit",
+  "MenuBack": "Back",
+  "MenuCancel": "Cancel",
+  "MenuPaused": "Paused",
+  "ConfirmRestart": "Restart from the beginning? Progress and statistics will be lost.",
+  "ConfirmQuit": "Quit to the start menu? Progress and statistics will be lost.",
+
+  "StatPlayTime": "Play time",
+  "StatEngineTime": "Engine running",
+  "StatDistance": "Distance travelled",
+  "StatMaxSpeed": "Top speed"
 }

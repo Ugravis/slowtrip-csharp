@@ -104,4 +104,21 @@ public enum TextId
     HudEngine,
     HudHandbrake,
     HudHeadlights,
+
+    MenuPlay,
+    MenuResume,
+    MenuSettings,
+    MenuStats,
+    MenuRestart,
+    MenuQuit,
+    MenuBack,
+    MenuCancel,
+    MenuPaused,
+    ConfirmRestart,
+    ConfirmQuit,
+
+    StatPlayTime,
+    StatEngineTime,
+    StatDistance,
+    StatMaxSpeed,
 }

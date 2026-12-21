@@ -2,8 +2,9 @@ using Slowtrip.App;
 
 using Slowtrip.Sim.Terrain;
 
-// Usage: slowtrip [--map lab|world] [--benchmark <seconds>] [--seed <n>] [--chunks] [--colliders]
-//   --map:       map to start on: lab (flat grey grid, default) or world (procedural relief).
+// Usage: slowtrip [--play] [--map lab|world] [--benchmark <seconds>] [--seed <n>] [--chunks] [--colliders]
+//   --play:      starts in game, skipping the start menu (implied by --benchmark; Debug: see DevSettings).
+//   --map:       map a game starts on: lab (flat grey grid, default) or world (procedural relief).
 //   --benchmark: runs uncapped (no VSync) for N seconds, then prints frame statistics.
 //                Uses the default seed unless --seed is given, so runs stay comparable.
 //   --seed:      terrain seed. Without it (and outside benchmarks), a random seed per launch.
@@ -37,23 +38,29 @@ for (var i = 0; i < args.Length - 1; i++)
 
 var seed = seedArg ?? (benchmarkSeconds > 0 ? TerrainSettings.World.Seed : (ulong)Random.Shared.NextInt64());
 
-var showChunks = args.Contains("--chunks");
-
 #if DEBUG
 const bool gpuDebug = true;
+const bool devSkipStartMenu = DevSettings.SkipStartMenu;
 #else
 const bool gpuDebug = false;
+const bool devSkipStartMenu = false; // DevSettings apply to Debug builds only.
 #endif
 
-using var game = new Game(gpuDebug, map, seed);
+var options = new GameOptions(map, seed)
+{
+    SkipStartMenu = devSkipStartMenu || benchmarkSeconds > 0 || args.Contains("--play"),
+    ShowChunks = args.Contains("--chunks"),
+    ShowColliders = args.Contains("--colliders"),
+    View = view,
+    Contours = args.Contains("--contours"),
+};
+
+using var game = new Game(gpuDebug, options);
 if (benchmarkSeconds > 0)
 {
     game.SetVSync(false);
 }
 
-game.ShowChunkBorders(showChunks);
-game.ShowColliders(args.Contains("--colliders"));
-game.SetView(view, args.Contains("--contours"));
 game.Run(benchmarkSeconds);
 
 if (benchmarkSeconds > 0)
