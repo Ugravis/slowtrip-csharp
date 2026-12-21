@@ -1,5 +1,6 @@
 using System.Numerics;
 using Hexa.NET.ImGui;
+using Slowtrip.App.Localization;
 using Slowtrip.App.Input;
 using Slowtrip.Sim.Terrain;
 
@@ -37,9 +38,9 @@ public static class QuickActionsPanel
         if (ImGui.Begin("Quick actions"u8, PanelFlags))
         {
             // One row per action group: values line up on the theme's value column.
-            UiWidgets.RowLabel("map"u8);
+            UiWidgets.RowLabel(UiText.Text(TextId.QuickMap));
             DrawMap(ref map);
-            UiWidgets.RowLabel("camera (F6)"u8);
+            UiWidgets.RowLabel(UiText.Text(TextId.QuickCamera));
             DrawCameraMode(ref mode, ref fitMap);
             bottom = ImGui.GetWindowPos().Y + ImGui.GetWindowSize().Y;
         }
@@ -50,12 +51,12 @@ public static class QuickActionsPanel
 
     private static void DrawCameraMode(ref CameraMode mode, ref bool fitMap)
     {
-        if (UiWidgets.Segment("Fly"u8, mode == CameraMode.Fly, 0, 3))
+        if (UiWidgets.Segment(UiText.Label(TextId.CameraFly), mode == CameraMode.Fly, 0, 3))
         {
             mode = CameraMode.Fly;
         }
 
-        if (UiWidgets.Segment("Map"u8, mode == CameraMode.Map, 1, 3))
+        if (UiWidgets.Segment(UiText.Label(TextId.CameraMap), mode == CameraMode.Map, 1, 3))
         {
             mode = CameraMode.Map;
         }
@@ -66,20 +67,17 @@ public static class QuickActionsPanel
         fitMap = UiWidgets.Segment(LucideIcons.Locate, false, 2, 3) && mode == CameraMode.Map;
         ImGui.PopID();
         ImGui.EndDisabled();
-        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-        {
-            ImGui.SetTooltip("Fit map"u8);
-        }
+        UiWidgets.Tooltip(UiText.Text(TextId.FitMap), ImGuiHoveredFlags.AllowWhenDisabled);
     }
 
     private static void DrawMap(ref MapKind map)
     {
-        if (UiWidgets.Segment("World"u8, map == MapKind.World, 0, 2))
+        if (UiWidgets.Segment(UiText.Label(TextId.MapWorld), map == MapKind.World, 0, 2))
         {
             map = MapKind.World;
         }
 
-        if (UiWidgets.Segment("Lab"u8, map == MapKind.Lab, 1, 2))
+        if (UiWidgets.Segment(UiText.Label(TextId.MapLab), map == MapKind.Lab, 1, 2))
         {
             map = MapKind.Lab;
         }
