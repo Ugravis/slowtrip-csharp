@@ -17,7 +17,8 @@ public struct DebugVertex
 /// <summary>
 /// Immediate-mode world-space line batch for debug views. Fill it with <see cref="AddLine"/>
 /// between <see cref="Clear"/> calls; it is only re-uploaded when its content changed.
-/// Fixed capacity, no allocation after construction. Depth-tested, never writes depth.
+/// Fixed capacity, no allocation after construction. Depth-tested, never writes depth, unless built as an
+/// <see cref="Overlay"/>: then drawn over everything.
 /// </summary>
 public sealed unsafe class DebugLineRenderer : IDisposable
 {
@@ -30,9 +31,10 @@ public sealed unsafe class DebugLineRenderer : IDisposable
     private int _uploadedCount;
     private bool _dirty;
 
-    public DebugLineRenderer(GpuContext gpu, int maxLines = 32_768)
+    public DebugLineRenderer(GpuContext gpu, int maxLines = 32_768, bool overlay = false)
     {
         _gpu = gpu;
+        Overlay = overlay;
         _vertices = new DebugVertex[maxLines * 2];
         var bytes = (uint)_vertices.Length * DebugVertex.Size;
 
@@ -40,10 +42,13 @@ public sealed unsafe class DebugLineRenderer : IDisposable
         _vertexBuffer = SDL_CreateGPUBuffer(gpu.Device, &bufferInfo);
         var transferInfo = new SDL_GPUTransferBufferCreateInfo { usage = SDL_GPUTransferBufferUsage.SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, size = bytes };
         _transfer = SDL_CreateGPUTransferBuffer(gpu.Device, &transferInfo);
-        _pipeline = CreatePipeline(gpu);
+        _pipeline = CreatePipeline(gpu, overlay);
     }
 
     public int LineCount => _count / 2;
+
+    /// <summary>No depth test: lines show through every surface. Draw after all other geometry.</summary>
+    public bool Overlay { get; }
 
     public static uint Rgba(byte r, byte g, byte b, byte a = 255) => r | ((uint)g << 8) | ((uint)b << 16) | ((uint)a << 24);
 
@@ -120,7 +125,7 @@ public sealed unsafe class DebugLineRenderer : IDisposable
         SDL_ReleaseGPUGraphicsPipeline(_gpu.Device, _pipeline);
     }
 
-    private static SDL_GPUGraphicsPipeline* CreatePipeline(GpuContext gpu)
+    private static SDL_GPUGraphicsPipeline* CreatePipeline(GpuContext gpu, bool overlay)
     {
         var vs = gpu.LoadShader("debug.vert", SDL_GPUShaderStage.SDL_GPU_SHADERSTAGE_VERTEX, uniformBuffers: 1, samplers: 0);
         var fs = gpu.LoadShader("debug.frag", SDL_GPUShaderStage.SDL_GPU_SHADERSTAGE_FRAGMENT, uniformBuffers: 0, samplers: 0);
@@ -166,7 +171,7 @@ public sealed unsafe class DebugLineRenderer : IDisposable
             depth_stencil_state = new SDL_GPUDepthStencilState
             {
                 compare_op = SDL_GPUCompareOp.SDL_GPU_COMPAREOP_GREATER_OR_EQUAL, // Reversed-Z.
-                enable_depth_test = true,
+                enable_depth_test = !overlay,
                 enable_depth_write = false,
             },
             target_info = new SDL_GPUGraphicsPipelineTargetInfo
