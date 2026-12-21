@@ -6,7 +6,7 @@ namespace Slowtrip.Vehicles.Tests;
 
 public class VehicleDynamicsTests
 {
-    public static TheoryData<string> Vehicles => ["pickup_ifs", "pickup_solid"];
+    public static TheoryData<string> Vehicles => ["pickup_ifs", "pickup_hd_ifs_coil", "pickup_hd_ifs_leaf", "pickup_hd_coil", "pickup_hd_leaf"];
 
     [Theory]
     [MemberData(nameof(Vehicles))]
@@ -178,7 +178,7 @@ public class VehicleDynamicsTests
     public void Stepping_AfterWarmUp_AllocatesNothing()
     {
         using var world = new TestWorld();
-        var vehicle = world.Spawn(TestWorld.Load("pickup_solid"));
+        var vehicle = world.Spawn(TestWorld.Load("pickup_hd_leaf"));
         vehicle.ToggleEngine();
         vehicle.ToggleHandbrake();
         vehicle.Controls = new VehicleControls { Drive = 1f, Steer = 0.5f };

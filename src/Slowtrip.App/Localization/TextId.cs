@@ -99,7 +99,10 @@ public enum TextId
 
     // Vehicle names: keyed by VehicleDefinition.NameKey.
     VehiclePickupIfs,
-    VehiclePickupSolid,
+    VehiclePickupHdIfsCoil,
+    VehiclePickupHdIfsLeaf,
+    VehiclePickupHdCoil,
+    VehiclePickupHdLeaf,
 
     HudEngine,
     HudHandbrake,

@@ -93,7 +93,10 @@
   "AboveGround": "above ground",
 
   "VehiclePickupIfs": "Independent pickup",
-  "VehiclePickupSolid": "Solid-axle pickup",
+  "VehiclePickupHdIfsCoil": "Heavy pickup, IFS + coil axle",
+  "VehiclePickupHdIfsLeaf": "Heavy pickup, IFS + leaf axle",
+  "VehiclePickupHdCoil": "Heavy pickup, coil axles",
+  "VehiclePickupHdLeaf": "Heavy pickup, leaf axles",
 
   "HudEngine": "Engine (I)",
   "HudHandbrake": "Handbrake (P)",

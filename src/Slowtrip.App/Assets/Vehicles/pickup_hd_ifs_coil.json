@@ -1,0 +1,62 @@
+// Heavy-duty pickup, crew cab, long bed (F-250-like proportions), rear-wheel drive: independent coil-sprung front, coil-sprung solid axle at the rear.
+{
+  "id": "pickup_hd_ifs_coil",
+  "nameKey": "VehiclePickupHdIfsCoil",
+  "mass": 2750,
+  "chassis": {
+    "length": 6.97,
+    "width": 2.14,
+    "height": 2.2,
+    "collisionBottom": 0.6,
+    "bodyForward": -0.065,
+    "centerOfMassHeight": 0.95,
+    "centerOfMassForward": 0.35,
+    "cabLength": 2.33,
+    "cabForward": 0.52,
+    "cabInset": 0.07,
+    "beltHeight": 1.58,
+    "dragArea": 1.95
+  },
+  // Left-hand drive. Eyes about 0.85 m behind the windscreen base (cab front at 1.62 m), 0.3 m under the roof.
+  "driver": { "eyeOffset": 0.42, "eyeHeight": 1.9, "eyeForward": 0.77 },
+  "lights": {
+    // Front and rear faces of the body: bodyForward -0.065 +/- length 6.97 / 2.
+    "head": { "offset": 0.78, "height": 1.22, "forward": 3.42 },
+    "tail": { "offset": 0.88, "height": 1.2, "forward": -3.55, "width": 0.32, "faceHeight": 0.15 }
+  },
+  "axles": [
+    {
+      "forward": 2.235,
+      "track": 1.75,
+      "maxSteer": 33,
+      "driven": false,
+      "brakeTorque": 4400,
+      "suspension": { "kind": "Independent", "spring": "Coil", "stiffness": 64000, "damping": 5400, "travel": 0.24, "antiRoll": 20000 },
+      "wheel": { "radius": 0.46, "width": 0.34, "inertia": 3.6 }
+    },
+    {
+      "forward": -2.235,
+      "track": 1.75,
+      "driven": true,
+      "brakeTorque": 2600,
+      "handbrakeTorque": 2800,
+      "suspension": { "kind": "SolidAxle", "spring": "Coil", "stiffness": 54000, "damping": 4400, "travel": 0.28, "springTrack": 1.24 },
+      "wheel": { "radius": 0.46, "width": 0.34, "inertia": 3.6 }
+    }
+  ],
+  // Big petrol V8: torque peaks high, so shifts happen later than on the mid-size diesel.
+  "powertrain": {
+    "maxTorque": 640,
+    "peakTorqueRpm": 4000,
+    "idleRpm": 800,
+    "maxRpm": 5500,
+    "engineInertia": 0.35,
+    "gears": [3.97, 2.32, 1.52, 1.15, 0.86, 0.69],
+    "reverseGear": 3.13,
+    "finalDrive": 4.1,
+    "shiftUpRpm": 4600,
+    "shiftDownRpm": 2000,
+    "stallRpm": 2400
+  },
+  "tire": { "friction": 0.9 }
+}
