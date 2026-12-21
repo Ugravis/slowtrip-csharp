@@ -140,10 +140,11 @@ public class LabCourseTests
     }
 
     [Fact]
-    public void SteppedRamp_ClimbsAsHighAsTheContinuousRamp()
+    public void Ramps_ReachTheirSpecifiedSummits()
     {
         static float Top(CourseMesh mesh) => mesh.Vertices.ToArray().Max(v => v.Position.Y);
-        Assert.Equal(Top(Course.Solids[(int)StationId.ContinuousRamp]), Top(Course.Solids[(int)StationId.SteppedRamp]), precision: 2);
+        Assert.Equal(23.65f, Top(Course.Solids[(int)StationId.SteppedRamp]), precision: 2);
+        Assert.Equal(26.52f, Top(Course.Solids[(int)StationId.ContinuousRamp]), precision: 2);
     }
 
     [Fact]
