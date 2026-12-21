@@ -17,8 +17,17 @@ public sealed partial class Vehicle
     private readonly WheelPose[] _previousPose;
     private readonly float[] _rollCenterHeight; // Per axle.
     private readonly float[] _axleSideForce; // Per axle: last step's tire side forces, body right axis.
-    private readonly int _drivenWheels;
+    private readonly bool[] _axleDriven; // Per axle, this step: always-driven axles, plus all in four-wheel drive.
+    private readonly TireInput[] _tireInputs; // Per wheel, this step's scratch from here on.
+    private readonly Vector3[] _contactX;
+    private readonly Vector3[] _contactY;
+    private readonly WheelSpin[] _spins;
+    private readonly float[] _spinOmega;
+    private readonly float[] _spinTorque;
+    private readonly float _driveRadius; // Wheel radius of the first always-driven axle.
     private PowertrainState _powertrain;
+    private DrivelineState _driveline;
+    private float _rangeShiftBlend; // 0..1: how far the ease-down for low range has faded in.
     private Vector3 _position;
     private Vector3 _previousPosition;
     private Quaternion _rotation;
@@ -37,6 +46,13 @@ public sealed partial class Vehicle
         _previousPose = new WheelPose[definition.WheelCount];
         _rollCenterHeight = new float[definition.Axles.Length];
         _axleSideForce = new float[definition.Axles.Length];
+        _axleDriven = new bool[definition.Axles.Length];
+        _tireInputs = new TireInput[definition.WheelCount];
+        _contactX = new Vector3[definition.WheelCount];
+        _contactY = new Vector3[definition.WheelCount];
+        _spins = new WheelSpin[definition.WheelCount];
+        _spinOmega = new float[definition.WheelCount];
+        _spinTorque = new float[definition.WheelCount];
         NominalWheelLoad = definition.Mass * world.Gravity.Length() / definition.WheelCount;
         var comHeight = MathF.Max(definition.Chassis.CenterOfMassHeight, 0.01f);
         var halfTrack = float.MaxValue;
@@ -46,7 +62,11 @@ public sealed partial class Vehicle
             var axle = definition.Axles[a];
             halfTrack = MathF.Min(halfTrack, axle.Track * 0.5f);
             toAxle = MathF.Min(toAxle, MathF.Abs(axle.Forward - definition.Chassis.CenterOfMassForward));
-            _drivenWheels += axle.Driven ? 2 : 0;
+            if (axle.Driven && _driveRadius == 0f)
+            {
+                _driveRadius = axle.Wheel.Radius;
+            }
+
             _rollCenterHeight[a] = axle.Suspension.RollCenterHeight
                 ?? (axle.Suspension.Kind == SuspensionKind.SolidAxle ? axle.Wheel.Radius : 0.1f);
         }
@@ -106,6 +126,50 @@ public sealed partial class Vehicle
 
     /// <summary>A gear change is under way (torque reduced meanwhile).</summary>
     public bool Shifting => _powertrain.ShiftTimer > 0f;
+
+    /// <summary>Four-wheel drive engaged (see <see cref="DrivelineDefinition.FourWheelDrive"/>).</summary>
+    public bool FourWheelDrive => _driveline.FourWheelDrive;
+
+    /// <summary>Differential locks engaged (see <see cref="DrivelineDefinition.DiffLocks"/>).</summary>
+    public bool DiffLocked => _driveline.DiffLocked;
+
+    /// <summary>Transfer case in low range.</summary>
+    public bool LowRange => _driveline.LowRange;
+
+    /// <summary>Range the driver asked for (see <see cref="LowRangePending"/>).</summary>
+    public bool LowRangeRequested => _driveline.LowRangeRequested;
+
+    /// <summary>
+    /// Low range asked for but not engaged yet: the vehicle eases down, throttle faded out, to
+    /// <see cref="LowRangeEngageSpeed"/>, then engages it in its top gear.
+    /// </summary>
+    public bool LowRangePending => _driveline.LowRangeRequested && !_driveline.LowRange;
+
+    /// <summary>
+    /// Fastest speed at which low range engages, m/s: its top gear (reverse when backing up) at
+    /// <see cref="DrivelineDefinition.RangeShiftRpm"/> of the rev limiter.
+    /// </summary>
+    public float LowRangeEngageSpeed
+    {
+        get
+        {
+            var p = Definition.Powertrain;
+            var gear = _powertrain.Gear == PowertrainState.Reverse ? p.ReverseGear : p.Gears[LowRangeTopGear - 1];
+            var rpm = Definition.Driveline.RangeShiftRpm * p.MaxRpm;
+            return rpm * (2f * MathF.PI / 60f) / (gear * p.FinalDrive * Definition.Driveline.LowRangeRatio) * _driveRadius;
+        }
+    }
+
+    private float TransferRatio => _driveline.LowRange ? Definition.Driveline.LowRangeRatio : 1f;
+
+    private int LowRangeTopGear => Definition.Driveline.LowRangeMaxGear > 0
+        ? Math.Min(Definition.Driveline.LowRangeMaxGear, Definition.Powertrain.Gears.Length)
+        : Definition.Powertrain.Gears.Length;
+
+    /// <summary>Highest gear allowed: low range's top gear; while easing down for it, no upshift at all.</summary>
+    private int TopGear => _driveline.LowRange ? LowRangeTopGear
+        : LowRangePending ? Math.Max(_powertrain.Gear, 1)
+        : Definition.Powertrain.Gears.Length;
 
     /// <summary>Load on each wheel when the vehicle stands level: its weight shared evenly, N.</summary>
     public float NominalWheelLoad { get; }
@@ -179,12 +243,47 @@ public sealed partial class Vehicle
         StopEngine();
         _powertrain.EngineRpm = 0f;
         HeadlightsOn = false;
+        _driveline = default;
+        _rangeShiftBlend = 0f;
         Frozen = true;
         _steer = 0f;
         Throttle = 0f;
         Brake = 0f;
         ForwardSpeed = 0f;
         Teleport(position, rotation);
+    }
+
+    /// <summary>Engages or releases four-wheel drive; does nothing when not fitted.</summary>
+    public void ToggleFourWheelDrive()
+    {
+        if (Definition.Driveline.FourWheelDrive)
+        {
+            _driveline.FourWheelDrive = !_driveline.FourWheelDrive;
+            Body.Wake();
+        }
+    }
+
+    /// <summary>Engages or releases the differential locks; does nothing when not fitted.</summary>
+    public void ToggleDiffLock()
+    {
+        if (Definition.Driveline.DiffLocks)
+        {
+            _driveline.DiffLocked = !_driveline.DiffLocked;
+            Body.Wake();
+        }
+    }
+
+    /// <summary>
+    /// Asks for the other range. Low range engages once the vehicle is slow enough for its top gear (it
+    /// eases down to that speed meanwhile); high range comes back at once. Does nothing when not fitted.
+    /// </summary>
+    public void ToggleLowRange()
+    {
+        if (Definition.Driveline.LowRangeRatio > 0f)
+        {
+            _driveline.LowRangeRequested = !_driveline.LowRangeRequested;
+            Body.Wake();
+        }
     }
 
     public void ToggleHandbrake()

@@ -110,6 +110,10 @@
   "HudFront": "AVANT",
   "HudAxleFront": "AV",
   "HudAxleRear": "AR",
+  "HudDriveline": "Transmission",
+  "HudFourWheelDrive": "Transmission intégrale",
+  "HudDiffLock": "Blocage différentiels",
+  "HudLowRange": "Gamme courte",
 
   "StationsPlaceholder": "Stations…",
   "StationRestart": "Recommencer",

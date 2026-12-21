@@ -16,6 +16,8 @@ public sealed partial class Vehicle
     private const float AirDensity = 1.2f;
     private const float HoldSpeed = 3f; // m/s. Off the pedals below it, the brakes ease the vehicle to a stop and hold it.
     private const float HoldBrake = 0.35f; // Brake fraction once stopped.
+    private const float RangeShiftBrake = 0.12f; // Brake fraction while easing down to engage low range (about 1 m/s²).
+    private const float RangeShiftEase = 1f; // Seconds for that brake to fade in or out: no jolt either way.
 
     private float _steer; // Rate-limited steering fraction, -1..1.
 
@@ -44,6 +46,7 @@ public sealed partial class Vehicle
         var velocity = Body.LinearVelocity;
         ForwardSpeed = Vector3.Dot(velocity, forward);
 
+        UpdateRange(dt);
         UpdateDriver(dt);
         UpdateSteering(dt);
         ProbeGround(world, position, rotation, up);
@@ -54,21 +57,32 @@ public sealed partial class Vehicle
             _axleSideForce[a] = 0f; // Re-accumulated by the tires below, used by the next step.
         }
 
-        // Powertrain: open differentials, even split between driven axles.
+        // Powertrain: the driven wheels' mean spin sets the engine speed, then the driveline shares the
+        // torque between them (differentials open or locked, see Driveline).
+        var drivenWheels = 0;
         var meanOmega = 0f;
-        for (var i = 0; i < _wheels.Length; i++)
+        for (var a = 0; a < Definition.Axles.Length; a++)
         {
-            meanOmega += Definition.Axles[_layout[i].Axle].Driven ? _wheels[i].AngularVelocity : 0f;
+            _axleDriven[a] = Definition.Axles[a].Driven || _driveline.FourWheelDrive;
+            if (_axleDriven[a])
+            {
+                drivenWheels += 2;
+                meanOmega += _wheels[2 * a].AngularVelocity + _wheels[(2 * a) + 1].AngularVelocity;
+            }
         }
 
-        meanOmega /= Math.Max(_drivenWheels, 1);
-        var torque = Powertrain.Step(ref _powertrain, Definition.Powertrain, Throttle, meanOmega, dt, out var reflected);
-        var wheelTorque = _drivenWheels > 0 ? torque / _drivenWheels : 0f;
-        var wheelReflected = _drivenWheels > 0 ? reflected / _drivenWheels : 0f;
-
+        meanOmega /= Math.Max(drivenWheels, 1);
+        var torque = Powertrain.Step(ref _powertrain, Definition.Powertrain, Throttle, meanOmega, TransferRatio, TopGear, dt, out var reflected);
         for (var i = 0; i < _wheels.Length; i++)
         {
-            SolveTire(i, rotation, forward, right, dt, contacts, wheelTorque, wheelReflected);
+            PrepareTire(i, forward, right, contacts);
+        }
+
+        var locked = _driveline.DiffLocked;
+        Driveline.Solve(_spins, _axleDriven, locked, locked || _driveline.FourWheelDrive, torque, reflected, meanOmega, dt, _spinOmega, _spinTorque);
+        for (var i = 0; i < _wheels.Length; i++)
+        {
+            ApplyTire(i, right, dt);
         }
 
         var speed = velocity.Length();
@@ -94,6 +108,29 @@ public sealed partial class Vehicle
 
     private bool WantsToMove() =>
         Controls.Drive != 0f || Controls.Steer != 0f || _steer != 0f || (EngineRunning && !HandbrakeEngaged);
+
+    /// <summary>
+    /// The transfer case leaves low range at once. It enters it once the vehicle is slow enough for its
+    /// top gear (see <see cref="UpdateDriver"/> for the ease-down), straight in that gear: the speed
+    /// only ever goes down, and the gearbox steps down from there if needed.
+    /// </summary>
+    private void UpdateRange(float dt)
+    {
+        if (!_driveline.LowRangeRequested)
+        {
+            _driveline.LowRange = false;
+        }
+        else if (!_driveline.LowRange && MathF.Abs(ForwardSpeed) <= LowRangeEngageSpeed)
+        {
+            _driveline.LowRange = true;
+            if (_powertrain.Gear >= 1)
+            {
+                _powertrain.Gear = LowRangeTopGear;
+            }
+        }
+
+        _rangeShiftBlend = Approach(_rangeShiftBlend, LowRangePending ? 1f : 0f, dt / RangeShiftEase);
+    }
 
     /// <summary>Automatic gearbox driving: one axis is throttle or brake depending on gear and motion.</summary>
     private void UpdateDriver(float dt)
@@ -140,6 +177,12 @@ public sealed partial class Vehicle
             _powertrain.Gear = 1;
             throttle = drive;
         }
+
+        // Low range asked for at speed: off the throttle at once (the usual ramp keeps it soft) so the
+        // speed stops rising, and a light brake fades in, until it engages; then the brake fades out
+        // and the throttle fades back. The driver's own braking still goes through.
+        throttle *= LowRangePending ? 0f : 1f - _rangeShiftBlend;
+        brake = MathF.Max(brake, _rangeShiftBlend * RangeShiftBrake);
 
         Throttle = Approach(Throttle, throttle, (throttle > Throttle ? ThrottleRise : ThrottleFall) * dt);
         Brake = Approach(Brake, brake, BrakeRate * dt);
@@ -282,40 +325,57 @@ public sealed partial class Vehicle
         }
     }
 
-    private void SolveTire(int i, Quaternion rotation, Vector3 forward, Vector3 right, float dt, int contacts, float driveTorque, float reflectedInertia)
+    /// <summary>Contact frame and tire inputs of wheel <paramref name="i"/>, and its spin terms for the driveline.</summary>
+    private void PrepareTire(int i, Vector3 forward, Vector3 right, int contacts)
     {
-        ref var w = ref _wheels[i];
+        ref readonly var w = ref _wheels[i];
         var axle = Definition.Axles[_layout[i].Axle];
-        var drive = axle.Driven ? driveTorque : 0f;
-        var inertia = axle.Wheel.Inertia + (axle.Driven ? reflectedInertia : 0f);
+        var inertia = axle.Wheel.Inertia;
         var brake = (Brake * axle.BrakeTorque) + (HandbrakeEngaged ? axle.HandbrakeTorque : 0f);
-
         if (!w.InContact || w.Load <= 0f)
         {
-            TireModel.SpinFree(ref w, drive, brake, inertia, dt);
+            _spins[i] = TireModel.AirSpin(w, brake, inertia);
+            return;
+        }
+
+        // Contact frame: wheel heading projected on the ground plane.
+        var n = w.ContactNormal;
+        var (sin, cos) = MathF.SinCos(w.Steer);
+        var heading = (forward * cos) + (right * sin);
+        var fx = Vector3.Normalize(heading - (n * Vector3.Dot(heading, n)));
+        var fy = Vector3.Cross(fx, n);
+        var v = Body.PointVelocity(w.ContactPoint);
+        _contactX[i] = fx;
+        _contactY[i] = fy;
+        _tireInputs[i] = new TireInput
+        {
+            Load = w.Load,
+            ForwardVelocity = Vector3.Dot(v, fx),
+            SideVelocity = Vector3.Dot(v, fy),
+            BrakeTorque = brake,
+            Inertia = inertia,
+            Radius = axle.Wheel.Radius,
+            SideMass = Body.EffectiveMass(w.ContactPoint, fy) / Math.Max(contacts, 1),
+        };
+        _spins[i] = TireModel.GroundSpin(w, _tireInputs[i], Definition.Tire);
+    }
+
+    /// <summary>Wheel <paramref name="i"/> takes the spin the driveline solved; on the ground, its tire pushes the body.</summary>
+    private void ApplyTire(int i, Vector3 right, float dt)
+    {
+        ref var w = ref _wheels[i];
+        var omega = _spinOmega[i];
+        if (!w.InContact || w.Load <= 0f)
+        {
+            TireModel.SpinFree(ref w, omega);
         }
         else
         {
-            // Contact frame: wheel heading projected on the ground plane.
+            ref var input = ref _tireInputs[i];
+            input.DriveTorque = _spinTorque[i];
+            TireModel.Solve(ref w, input, Definition.Tire, omega, _spins[i].Force(omega), dt, out var forceX, out var forceY);
             var n = w.ContactNormal;
-            var (sin, cos) = MathF.SinCos(w.Steer);
-            var heading = (forward * cos) + (right * sin);
-            var fx = Vector3.Normalize(heading - (n * Vector3.Dot(heading, n)));
-            var fy = Vector3.Cross(fx, n);
-            var v = Body.PointVelocity(w.ContactPoint);
-            var input = new TireInput
-            {
-                Load = w.Load,
-                ForwardVelocity = Vector3.Dot(v, fx),
-                SideVelocity = Vector3.Dot(v, fy),
-                DriveTorque = drive,
-                BrakeTorque = brake,
-                Inertia = inertia,
-                Radius = axle.Wheel.Radius,
-                SideMass = Body.EffectiveMass(w.ContactPoint, fy) / Math.Max(contacts, 1),
-            };
-            TireModel.Solve(ref w, input, Definition.Tire, dt, out var forceX, out var forceY);
-            var force = (fx * forceX) + (fy * forceY);
+            var force = (_contactX[i] * forceX) + (_contactY[i] * forceY);
             Body.AddForce(force, w.ContactPoint + (n * _rollCenterHeight[_layout[i].Axle]));
             _axleSideForce[_layout[i].Axle] += Vector3.Dot(force, right);
         }

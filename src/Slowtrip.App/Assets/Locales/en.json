@@ -110,6 +110,10 @@
   "HudFront": "FRONT",
   "HudAxleFront": "F",
   "HudAxleRear": "R",
+  "HudDriveline": "Drivetrain",
+  "HudFourWheelDrive": "4WD",
+  "HudDiffLock": "Diff locks",
+  "HudLowRange": "Low range",
 
   "StationsPlaceholder": "Stations…",
   "StationRestart": "Restart",

@@ -15,15 +15,7 @@ namespace Slowtrip.App.Gui;
 /// </summary>
 public static unsafe class VehicleTelemetryHud
 {
-    private const ImGuiWindowFlags PanelFlags = ImGuiWindowFlags.NoDecoration | ImGuiWindowFlags.AlwaysAutoResize
-        | ImGuiWindowFlags.NoSavedSettings | ImGuiWindowFlags.NoFocusOnAppearing | ImGuiWindowFlags.NoNav;
-
-    private const ImGuiTreeNodeFlags HeaderFlags = ImGuiTreeNodeFlags.DefaultOpen | ImGuiTreeNodeFlags.NoTreePushOnOpen
-        | ImGuiTreeNodeFlags.SpanAvailWidth;
-
     // Unscaled sizes.
-    private const float Margin = 10f; // Same as the other overlays.
-    private const float PanelGap = 6f;
     private const float TiltRadius = 30f;
     private const float BarHeight = 6f;
 
@@ -66,49 +58,32 @@ public static unsafe class VehicleTelemetryHud
         Gearbox,
     }
 
-    /// <summary>Draws the panels from <paramref name="top"/> (screen pixels) down.</summary>
-    public static void Draw(Vehicle vehicle, float top)
+    /// <summary>Draws the panels in the left column (<see cref="HudPanel.BeginColumn"/>).</summary>
+    public static void Draw(Vehicle vehicle)
     {
-        var y = top + Margin;
-        y = DrawPanel("hud-tilt"u8, TextId.HudTilt, Panel.Tilt, vehicle, y);
-        y = DrawPanel("hud-wheels"u8, TextId.HudWheels, Panel.Wheels, vehicle, y);
-        DrawPanel("hud-gearbox"u8, TextId.HudGearbox, Panel.Gearbox, vehicle, y);
+        DrawPanel("hud-tilt"u8, TextId.HudTilt, Panel.Tilt, vehicle);
+        DrawPanel("hud-wheels"u8, TextId.HudWheels, Panel.Wheels, vehicle);
+        DrawPanel("hud-gearbox"u8, TextId.HudGearbox, Panel.Gearbox, vehicle);
     }
 
-    private static float DrawPanel(ReadOnlySpan<byte> id, TextId title, Panel panel, Vehicle vehicle, float y)
+    private static void DrawPanel(ReadOnlySpan<byte> id, TextId title, Panel panel, Vehicle vehicle)
     {
-        var height = 0f;
-        ImGui.SetNextWindowPos(new Vector2(Margin, MathF.Round(y)), ImGuiCond.Always);
-        ImGui.SetNextWindowBgAlpha(0.72f);
-        UiTheme.HudPanelWidthNext();
-        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(UiTheme.Scaled(UiTheme.HudPanelPadding)));
-        ImGui.PushStyleVar(ImGuiStyleVar.WindowRounding, UiTheme.Scaled(6f));
-        if (ImGui.Begin(id, PanelFlags))
+        if (HudPanel.Begin(id, title))
         {
-            ImGui.PushFont(UiFonts.Bold, 0f);
-            var open = ImGui.TreeNodeEx(UiText.Label(title), HeaderFlags);
-            ImGui.PopFont();
             var width = UiTheme.Scaled(UiTheme.HudPanelWidth);
-            if (open)
+            var draw = ImGui.GetWindowDrawList();
+            var origin = Snap(ImGui.GetCursorScreenPos());
+            var used = panel switch
             {
-                var draw = ImGui.GetWindowDrawList();
-                var origin = Snap(ImGui.GetCursorScreenPos());
-                var used = panel switch
-                {
-                    Panel.Tilt => DrawTilt(draw, vehicle, origin, width),
-                    Panel.Wheels => DrawWheels(draw, vehicle, origin, width),
-                    _ => DrawGearbox(draw, vehicle, origin, width),
-                };
-                ImGui.SetCursorScreenPos(origin);
-                ImGui.Dummy(new Vector2(width, used));
-            }
-
-            height = ImGui.GetWindowHeight();
+                Panel.Tilt => DrawTilt(draw, vehicle, origin, width),
+                Panel.Wheels => DrawWheels(draw, vehicle, origin, width),
+                _ => DrawGearbox(draw, vehicle, origin, width),
+            };
+            ImGui.SetCursorScreenPos(origin);
+            ImGui.Dummy(new Vector2(width, used));
         }
 
-        ImGui.End();
-        ImGui.PopStyleVar(2);
-        return y + height + UiTheme.Scaled(PanelGap);
+        HudPanel.End();
     }
 
     /// <summary>

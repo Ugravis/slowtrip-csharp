@@ -255,8 +255,10 @@ public static unsafe class UiWidgets
     /// <summary>
     /// Small themed checkbox, vertically centered on a framed row. Text after "##" in
     /// <paramref name="label"/> only makes the ID; the visible part is drawn right of the box.
+    /// A disabled box is drawn dim and ignores clicks; <paramref name="textColor"/> (0: theme text)
+    /// colours the visible part.
     /// </summary>
-    public static bool Checkbox(ReadOnlySpan<byte> label, ref bool value)
+    public static bool Checkbox(ReadOnlySpan<byte> label, ref bool value, bool enabled = true, uint textColor = 0u)
     {
         var hidden = label.IndexOf("##"u8);
         var visible = hidden < 0 ? label : label[..hidden];
@@ -272,7 +274,9 @@ public static unsafe class UiWidgets
             }
 
             var pos = ImGui.GetCursorScreenPos();
+            ImGui.BeginDisabled(!enabled);
             var clicked = ImGui.InvisibleButton(label, new Vector2(box + textWidth, height));
+            ImGui.EndDisabled();
             if (clicked)
             {
                 value = !value;
@@ -282,8 +286,8 @@ public static unsafe class UiWidgets
             var min = new Vector2(pos.X, pos.Y + MathF.Round((height - box) * 0.5f));
             var max = min + new Vector2(box, box);
             var rounding = UiTheme.Scaled(2f);
-            var hovered = ImGui.IsItemHovered();
-            if (value)
+            var hovered = enabled && ImGui.IsItemHovered();
+            if (value && enabled)
             {
                 drawList.AddRectFilled(min, max, hovered ? UiTheme.AccentHoveredU32 : UiTheme.AccentU32, rounding);
                 var thickness = MathF.Max(UiTheme.Scaled(1.5f), 1f);
@@ -302,7 +306,8 @@ public static unsafe class UiWidgets
             if (visible.Length > 0)
             {
                 var textPos = new Vector2(pos.X + box + spacing, pos.Y + ImGui.GetStyle().FramePadding.Y);
-                drawList.AddText(textPos, UiTheme.TextU32, p, p + visible.Length);
+                var color = !enabled ? UiTheme.TextDimU32 : textColor != 0u ? textColor : UiTheme.TextU32;
+                drawList.AddText(textPos, color, p, p + visible.Length);
             }
 
             return clicked;

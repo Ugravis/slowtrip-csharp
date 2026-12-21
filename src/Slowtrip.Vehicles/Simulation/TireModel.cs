@@ -2,7 +2,7 @@ using Slowtrip.Vehicles.Definitions;
 
 namespace Slowtrip.Vehicles.Simulation;
 
-/// <summary>Per-step inputs of <see cref="TireModel.Solve"/>, in the contact frame.</summary>
+/// <summary>Per-step inputs of <see cref="TireModel"/>, in the contact frame.</summary>
 public struct TireInput
 {
     public float Load;
@@ -34,7 +34,8 @@ public struct TireInput
 /// along the combined slip direction.</item>
 /// <item>Slow or parked: the patch behaves as a stiff damped spring (static friction), so a braked
 /// vehicle holds on a slope instead of creeping.</item>
-/// <item>Wheel spin is integrated implicitly against the slip force: stable at any step size.</item>
+/// <item>Wheel spin is integrated implicitly against the slip force, by <see cref="Driveline.Solve"/>
+/// (wheels coupled by the driveline): stable at any step size.</item>
 /// </list>
 /// Pure arithmetic: allocation-free.
 /// </summary>
@@ -46,40 +47,56 @@ public static class TireModel
     private const float PatchStiffnessPerNewton = 40f; // N/m per N of load: saturates after ~2 cm.
     private const float PatchDampingRatio = 0.7f;
     private const float Gravity = 9.81f;
+    private const float BearingDrag = 5f; // N·m, wheel in the air.
 
-    /// <summary>Updates the wheel's spin and patch state; returns the forces on the chassis at the contact.</summary>
-    public static void Solve(ref WheelState wheel, in TireInput input, TireDefinition tire, float dt, out float forceX, out float forceY)
+    /// <summary>
+    /// Spin terms of a wheel on the ground for the coming step; <see cref="Driveline.Solve"/> turns
+    /// them into its spin. <paramref name="input"/>'s drive torque is not used: the driveline sets it.
+    /// </summary>
+    public static WheelSpin GroundSpin(in WheelState wheel, in TireInput input, TireDefinition tire) => new()
+    {
+        Omega0 = wheel.AngularVelocity,
+        Inertia = input.Inertia,
+        Radius = input.Radius,
+        Stiffness = tire.LongitudinalStiffness * input.Load / MathF.Max(MathF.Abs(input.ForwardVelocity), ReferenceSpeed),
+        ForwardVelocity = input.ForwardVelocity,
+        Limit = tire.Friction * input.Load,
+        Resist = input.BrakeTorque + (tire.RollingResistance * input.Load * input.Radius),
+    };
+
+    /// <summary>Spin terms of a wheel in the air: drive and brakes only.</summary>
+    public static WheelSpin AirSpin(in WheelState wheel, float brakeTorque, float inertia) => new()
+    {
+        Omega0 = wheel.AngularVelocity,
+        Inertia = inertia,
+        Radius = 1f,
+        Resist = brakeTorque + BearingDrag,
+    };
+
+    /// <summary>
+    /// Updates the wheel's spin and patch state; returns the forces on the chassis at the contact.
+    /// <paramref name="omega"/> and <paramref name="longitudinalForce"/>: spin and slip force solved
+    /// by the driveline (<see cref="WheelSpin.Force"/>); <paramref name="input"/>'s drive torque is the
+    /// torque the driveline delivered to this wheel.
+    /// </summary>
+    public static void Solve(ref WheelState wheel, in TireInput input, TireDefinition tire, float omega, float longitudinalForce, float dt, out float forceX, out float forceY)
     {
         var load = input.Load;
         var vx = input.ForwardVelocity;
         var vy = input.SideVelocity;
-        var r = input.Radius;
-        var inertia = input.Inertia;
         var limit = tire.Friction * load;
         var patchK = PatchStiffnessPerNewton * load;
         var patchC = 2f * PatchDampingRatio * MathF.Sqrt(patchK * load / Gravity);
         var speed = MathF.Sqrt((vx * vx) + (vy * vy));
         var blend = Math.Clamp((speed - StaticBelow) / (SlipAbove - StaticBelow), 0f, 1f);
-
-        // Longitudinal: implicit spin update against the slip force a·(ωr - vx).
-        var resist = input.BrakeTorque + (tire.RollingResistance * load * r);
-        var a = tire.LongitudinalStiffness * load / MathF.Max(MathF.Abs(vx), ReferenceSpeed);
-        var coupling = 1f + (dt * r * r * a / inertia);
-        var omega = (wheel.AngularVelocity + (dt / inertia * (input.DriveTorque + (r * a * vx)))) / coupling;
-        omega = ApplyResistance(omega, dt * resist / inertia / coupling);
-        var fx = a * ((omega * r) - vx);
-        if (MathF.Abs(fx) > limit)
-        {
-            fx = MathF.CopySign(limit, fx);
-            omega = ApplyResistance(wheel.AngularVelocity + (dt / inertia * (input.DriveTorque - (r * fx))), dt * resist / inertia);
-        }
+        var fx = longitudinalForce;
 
         // Braked to a standstill: the patch spring holds, up to what the brakes and the tire can take.
         var locked = omega == 0f && input.BrakeTorque > 0f;
         if (locked && blend < 1f)
         {
             wheel.DeflectionX += vx * dt;
-            var hold = MathF.Min(limit, (input.BrakeTorque + MathF.Abs(input.DriveTorque)) / r);
+            var hold = MathF.Min(limit, (input.BrakeTorque + MathF.Abs(input.DriveTorque)) / input.Radius);
             var fs = Patch(ref wheel.DeflectionX, vx, patchK, patchC, hold);
             fx = Lerp(fs, fx, blend);
         }
@@ -116,24 +133,22 @@ public static class TireModel
         }
 
         wheel.AngularVelocity = omega;
-        wheel.SlipVelocity = (omega * r) - vx;
+        wheel.SlipVelocity = (omega * input.Radius) - vx;
         forceX = fx;
         forceY = fy;
     }
 
-    /// <summary>Free wheel in the air: drive and brakes only.</summary>
-    public static void SpinFree(ref WheelState wheel, float driveTorque, float brakeTorque, float inertia, float dt)
+    /// <summary>Wheel in the air: takes the spin the driveline solved, no patch, no slip.</summary>
+    public static void SpinFree(ref WheelState wheel, float omega)
     {
-        const float BearingDrag = 5f; // N·m
-        var omega = wheel.AngularVelocity + (dt * driveTorque / inertia);
-        wheel.AngularVelocity = ApplyResistance(omega, dt * (brakeTorque + BearingDrag) / inertia);
+        wheel.AngularVelocity = omega;
         wheel.DeflectionX = 0f;
         wheel.DeflectionY = 0f;
         wheel.SlipVelocity = 0f;
     }
 
     /// <summary>Opposing torque: slows the spin, never reverses it.</summary>
-    private static float ApplyResistance(float omega, float decrease) =>
+    internal static float ApplyResistance(float omega, float decrease) =>
         MathF.Abs(omega) <= decrease ? 0f : omega - MathF.CopySign(decrease, omega);
 
     /// <summary>Damped spring on the patch deflection; slides (deflection clamped) past <paramref name="limit"/>.</summary>

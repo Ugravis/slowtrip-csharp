@@ -31,6 +31,18 @@ public static class VehicleDefinitionLoader
             throw new InvalidDataException($"{d.Id}: at least one forward gear is required.");
         }
 
+        var driveline = d.Driveline;
+        if ((driveline.LowRangeRatio != 0f && driveline.LowRangeRatio <= 1f) || driveline.RangeShiftRpm <= 0f || driveline.RangeShiftRpm > 1f
+            || driveline.LowRangeMaxGear < 0)
+        {
+            throw new InvalidDataException($"{d.Id}: driveline needs lowRangeRatio 0 (not fitted) or > 1, 0 < rangeShiftRpm <= 1 and lowRangeMaxGear >= 0.");
+        }
+
+        if (!Array.Exists(d.Axles, a => a.Driven))
+        {
+            throw new InvalidDataException($"{d.Id}: at least one axle must be driven.");
+        }
+
         var lights = d.Lights;
         if (lights.HeadRange <= 0f || lights.HeadInnerAngle < 0f || lights.HeadOuterAngle <= lights.HeadInnerAngle || lights.HeadOuterAngle >= 90f)
         {
