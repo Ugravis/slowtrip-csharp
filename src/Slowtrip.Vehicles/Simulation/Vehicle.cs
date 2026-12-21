@@ -37,14 +37,22 @@ public sealed partial class Vehicle
         _previousPose = new WheelPose[definition.WheelCount];
         _rollCenterHeight = new float[definition.Axles.Length];
         _axleSideForce = new float[definition.Axles.Length];
+        NominalWheelLoad = definition.Mass * world.Gravity.Length() / definition.WheelCount;
+        var comHeight = MathF.Max(definition.Chassis.CenterOfMassHeight, 0.01f);
+        var halfTrack = float.MaxValue;
+        var toAxle = float.MaxValue;
         for (var a = 0; a < definition.Axles.Length; a++)
         {
             var axle = definition.Axles[a];
+            halfTrack = MathF.Min(halfTrack, axle.Track * 0.5f);
+            toAxle = MathF.Min(toAxle, MathF.Abs(axle.Forward - definition.Chassis.CenterOfMassForward));
             _drivenWheels += axle.Driven ? 2 : 0;
             _rollCenterHeight[a] = axle.Suspension.RollCenterHeight
                 ?? (axle.Suspension.Kind == SuspensionKind.SolidAxle ? axle.Wheel.Radius : 0.1f);
         }
 
+        RollTipAngle = MathF.Atan(halfTrack / comHeight);
+        PitchTipAngle = MathF.Atan(toAxle / comHeight);
         var desc = BodyDesc(definition);
         _colliders = desc.Boxes;
         Body = world.CreateDynamicBody(desc, position, rotation);
@@ -92,6 +100,33 @@ public sealed partial class Vehicle
     public int Gear => _powertrain.Gear;
 
     public float EngineRpm => _powertrain.EngineRpm;
+
+    /// <summary>Engine torque delivered, as a fraction of its peak (0..1).</summary>
+    public float EngineLoad => _powertrain.Load;
+
+    /// <summary>A gear change is under way (torque reduced meanwhile).</summary>
+    public bool Shifting => _powertrain.ShiftTimer > 0f;
+
+    /// <summary>Load on each wheel when the vehicle stands level: its weight shared evenly, N.</summary>
+    public float NominalWheelLoad { get; }
+
+    /// <summary>Static rollover angle, radians: the roll at which the centre of mass passes over the narrowest track.</summary>
+    public float RollTipAngle { get; }
+
+    /// <summary>Static tip-over angle, radians: the pitch at which the centre of mass passes over the nearest axle.</summary>
+    public float PitchTipAngle { get; }
+
+    /// <summary>
+    /// Attitude against gravity at the last step, radians: <paramref name="pitch"/> positive nose up,
+    /// <paramref name="roll"/> positive when the right side is lower.
+    /// </summary>
+    public void Attitude(out float pitch, out float roll)
+    {
+        var forward = Vector3.Transform(-Vector3.UnitZ, _rotation);
+        var right = Vector3.Transform(Vector3.UnitX, _rotation);
+        pitch = MathF.Asin(Math.Clamp(forward.Y, -1f, 1f));
+        roll = MathF.Asin(Math.Clamp(-right.Y, -1f, 1f));
+    }
 
     /// <summary>Signed speed along the vehicle's heading, m/s.</summary>
     public float ForwardSpeed { get; private set; }
@@ -178,6 +213,7 @@ public sealed partial class Vehicle
                 Compression = _layout[i].StaticCompression,
                 SpringCompression = _layout[i].StaticCompression,
                 PreviousSpringCompression = _layout[i].StaticCompression,
+                Load = NominalWheelLoad, // Settles to the real share at the next step.
             };
         }
 
@@ -238,6 +274,7 @@ public sealed partial class Vehicle
                 Spin = float.Lerp(a.Spin, b.Spin, alpha),
                 Camber = float.Lerp(a.Camber, b.Camber, alpha),
                 SpringCompression = float.Lerp(a.SpringCompression, b.SpringCompression, alpha),
+                Load = float.Lerp(a.Load, b.Load, alpha),
                 InContact = b.InContact,
             };
         }
@@ -263,6 +300,7 @@ public sealed partial class Vehicle
                 Spin = w.SpinAngle,
                 Camber = w.Camber,
                 SpringCompression = w.SpringCompression,
+                Load = w.Load,
                 InContact = w.InContact,
             };
         }

@@ -72,5 +72,9 @@ public struct WheelPose
     public float Spin;
     public float Camber;
     public float SpringCompression;
+
+    /// <summary>Normal load on the tire, N.</summary>
+    public float Load;
+
     public bool InContact;
 }

@@ -55,6 +55,19 @@ public static class UiTheme
     /// <summary>Width of a slider's value box.</summary>
     public const float ValueBoxWidth = 52f;
 
+    /// <summary>Content width of the panels stacked on the left (perf overlay, vehicle telemetry), unscaled.</summary>
+    public const float HudPanelWidth = 220f;
+
+    /// <summary>Horizontal padding of those panels, unscaled.</summary>
+    public const float HudPanelPadding = 8f;
+
+    /// <summary>Pins the next window's width to a left-column panel's (it still sizes its height to its contents).</summary>
+    public static void HudPanelWidthNext()
+    {
+        var width = Scaled(HudPanelWidth + (2f * HudPanelPadding));
+        ImGui.SetNextWindowSizeConstraints(new System.Numerics.Vector2(width, 0f), new System.Numerics.Vector2(width, float.MaxValue));
+    }
+
     /// <summary>Current UI zoom, as set by <see cref="UiScale"/>.</summary>
     public static float Scale => ImGui.GetStyle().FontScaleMain;
 

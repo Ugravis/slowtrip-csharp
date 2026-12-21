@@ -17,6 +17,9 @@ public struct PowertrainState
 
     /// <summary>Seconds left in the current shift (torque reduced meanwhile).</summary>
     public float ShiftTimer;
+
+    /// <summary>Engine torque delivered, as a fraction of its peak (0..1): 0 off the throttle, in neutral or stopped.</summary>
+    public float Load;
 }
 
 /// <summary>
@@ -46,6 +49,7 @@ public static class Powertrain
     public static float Step(ref PowertrainState s, PowertrainDefinition d, float throttle, float wheelOmega, float dt, out float reflectedInertia)
     {
         reflectedInertia = 0f;
+        s.Load = 0f;
         if (!s.Running)
         {
             s.EngineRpm = MathF.Max(0f, s.EngineRpm - (dt * 1500f));
@@ -90,6 +94,7 @@ public static class Powertrain
             engineTorque *= ShiftTorqueFactor;
         }
 
+        s.Load = MathF.Max(0f, engineTorque) / d.MaxTorque;
         reflectedInertia = speedRatio > 0.5f ? d.EngineInertia * ratio * ratio : 0f;
         return engineTorque * multiplication * ratio * d.Efficiency;
     }
