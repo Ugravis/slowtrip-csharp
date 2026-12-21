@@ -20,8 +20,13 @@ public sealed class VehicleFleet
     /// <summary>Drop height of <see cref="Recover"/>, meters.</summary>
     public const float RecoverHeight = 1.5f;
 
+    /// <summary>Default of <see cref="MaxLitVehicles"/>.</summary>
+    public const int DefaultMaxLitVehicles = 4;
+
     private readonly Vehicle[] _vehicles;
     private readonly PhysicsWorld _world;
+    private long _lightSwitches; // Stamps Vehicle.HeadlightsSince: larger is newer.
+    private int _maxLitVehicles = DefaultMaxLitVehicles;
 
     /// <param name="definitions">In parking order: see <see cref="ParkingOrder"/>.</param>
     /// <param name="groundHeight">Terrain height at a world XZ position.</param>
@@ -47,15 +52,95 @@ public sealed class VehicleFleet
 
     public Vehicle Active => _vehicles[ActiveIndex];
 
+    /// <summary>True while the player drives <see cref="Active"/>; otherwise every vehicle is frozen.</summary>
+    public bool Driving { get; private set; }
+
+    /// <summary>
+    /// Light budget: at most this many vehicles with their headlamps on. Switching on one more
+    /// switches off the one lit the longest ago.
+    /// </summary>
+    public int MaxLitVehicles
+    {
+        get => _maxLitVehicles;
+        set
+        {
+            _maxLitVehicles = Math.Max(value, 0);
+            EnforceLightBudget();
+        }
+    }
+
     /// <summary>Lightest first; ties by id, so the order is stable.</summary>
     public static VehicleDefinition[] ParkingOrder(IEnumerable<VehicleDefinition> definitions) =>
         [.. definitions.OrderBy(d => d.Mass).ThenBy(d => d.Id, StringComparer.Ordinal)];
 
-    /// <summary>Hands the wheel to another vehicle; the previous one keeps its state, inputs released.</summary>
+    /// <summary>
+    /// Makes another vehicle the active one. The previous one is frozen (see <see cref="Vehicle.Freeze"/>);
+    /// while <see cref="Driving"/>, the new one takes the driver.
+    /// </summary>
     public void Select(int index)
     {
-        Active.Controls = VehicleControls.None;
-        ActiveIndex = ((index % _vehicles.Length) + _vehicles.Length) % _vehicles.Length;
+        index = ((index % _vehicles.Length) + _vehicles.Length) % _vehicles.Length;
+        if (index == ActiveIndex)
+        {
+            return;
+        }
+
+        Active.Freeze();
+        ActiveIndex = index;
+        if (Driving)
+        {
+            Active.Unfreeze();
+        }
+    }
+
+    /// <summary>The player takes the wheel of <see cref="Active"/>.</summary>
+    public void Enter()
+    {
+        Driving = true;
+        Active.Unfreeze();
+    }
+
+    /// <summary>The player leaves <see cref="Active"/>, which freezes: handbrake on, engine off, lights unchanged.</summary>
+    public void Leave()
+    {
+        if (Driving)
+        {
+            Driving = false;
+            Active.Freeze();
+        }
+    }
+
+    /// <summary>Switches a vehicle's headlamps; switching on may switch off the oldest lit vehicle (<see cref="MaxLitVehicles"/>).</summary>
+    public void SetHeadlights(Vehicle vehicle, bool on)
+    {
+        if (vehicle.HeadlightsOn == on)
+        {
+            return;
+        }
+
+        vehicle.HeadlightsOn = on;
+        if (on)
+        {
+            vehicle.HeadlightsSince = ++_lightSwitches;
+            EnforceLightBudget();
+        }
+    }
+
+    public void ToggleHeadlights(Vehicle vehicle) => SetHeadlights(vehicle, !vehicle.HeadlightsOn);
+
+    /// <summary>Vehicles with their headlamps on.</summary>
+    public int LitCount
+    {
+        get
+        {
+            var count = 0;
+            foreach (var vehicle in _vehicles)
+            {
+                count += vehicle.HeadlightsOn ? 1 : 0;
+            }
+
+            return count;
+        }
     }
 
     public void SelectNext(int step) => Select(ActiveIndex + step);
@@ -104,6 +189,43 @@ public sealed class VehicleFleet
         for (var i = 0; i < _vehicles.Length; i++)
         {
             _vehicles[i].Teleport(ParkedPosition(i), ParkedRotation);
+        }
+    }
+
+    /// <summary>
+    /// Initial state: every vehicle in its slot, frozen, engine and lights off; <paramref name="activeIndex"/>
+    /// active. <see cref="Driving"/> is kept: the active vehicle takes the driver again.
+    /// </summary>
+    public void Reset(int activeIndex)
+    {
+        for (var i = 0; i < _vehicles.Length; i++)
+        {
+            _vehicles[i].ResetState(ParkedPosition(i), ParkedRotation);
+        }
+
+        ActiveIndex = ((activeIndex % _vehicles.Length) + _vehicles.Length) % _vehicles.Length;
+        if (Driving)
+        {
+            Active.Unfreeze();
+        }
+    }
+
+    private void EnforceLightBudget()
+    {
+        var lit = LitCount;
+        while (lit > _maxLitVehicles)
+        {
+            Vehicle? oldest = null;
+            foreach (var vehicle in _vehicles)
+            {
+                if (vehicle.HeadlightsOn && (oldest == null || vehicle.HeadlightsSince < oldest.HeadlightsSince))
+                {
+                    oldest = vehicle;
+                }
+            }
+
+            oldest!.HeadlightsOn = false;
+            lit--;
         }
     }
 

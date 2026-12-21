@@ -15,6 +15,11 @@
     "beltHeight": 1.31,
     "dragArea": 1.35
   },
+  "lights": {
+    // Front and rear faces of the body: bodyForward -0.12 +/- length 5.37 / 2.
+    "head": { "offset": 0.68, "height": 0.98, "forward": 2.56 },
+    "tail": { "offset": 0.78, "height": 1.05, "forward": -2.80, "width": 0.3, "faceHeight": 0.1 }
+  },
   "axles": [
     {
       "forward": 1.635,

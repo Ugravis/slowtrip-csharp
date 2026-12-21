@@ -31,6 +31,12 @@ public static class VehicleDefinitionLoader
             throw new InvalidDataException($"{d.Id}: at least one forward gear is required.");
         }
 
+        var lights = d.Lights;
+        if (lights.HeadRange <= 0f || lights.HeadInnerAngle < 0f || lights.HeadOuterAngle <= lights.HeadInnerAngle || lights.HeadOuterAngle >= 90f)
+        {
+            throw new InvalidDataException($"{d.Id}: lights need headRange > 0 and 0 <= headInnerAngle < headOuterAngle < 90.");
+        }
+
         foreach (var axle in d.Axles)
         {
             var s = axle.Suspension;

@@ -29,6 +29,8 @@ public sealed record VehicleDefinition
 
     public TireDefinition Tire { get; set; } = new();
 
+    public required LightsDefinition Lights { get; init; }
+
     public int WheelCount => Axles.Length * 2;
 
     /// <summary>Distance between the frontmost and the rearmost axle.</summary>
@@ -204,4 +206,55 @@ public sealed record PowertrainDefinition
     public float StallRpm { get; set; } = 2100f;
 
     public float Efficiency { get; set; } = 0.88f;
+}
+
+/// <summary>
+/// Head and tail lamps, mirrored left and right, lit together. Headlamps cast spot lights; tail
+/// lamps only glow (no light cast, for performance).
+/// </summary>
+public sealed record LightsDefinition
+{
+    public required LampDefinition Head { get; init; }
+
+    public required LampDefinition Tail { get; init; }
+
+    /// <summary>Distance at which a headlamp's light fades out completely.</summary>
+    public float HeadRange { get; set; } = 40f;
+
+    /// <summary>Half-angle of a headlamp's beam edge.</summary>
+    public float HeadOuterAngle { get; set; } = 30f;
+
+    /// <summary>Half-angle of a headlamp's full-intensity core.</summary>
+    public float HeadInnerAngle { get; set; } = 14f;
+
+    /// <summary>Beam tilt below the horizontal.</summary>
+    public float HeadPitch { get; set; } = 4f;
+
+    /// <summary>Light intensity, relative to the sun's (1).</summary>
+    public float HeadIntensity { get; set; } = 1.6f;
+}
+
+/// <summary>A pair of lamps: the right one at <see cref="Offset"/>, the left one mirrored.</summary>
+public sealed record LampDefinition
+{
+    /// <summary>Lateral distance of each lamp from the centreline.</summary>
+    public required float Offset { get; init; }
+
+    /// <summary>Height above the ground.</summary>
+    public required float Height { get; init; }
+
+    /// <summary>Distance ahead of the origin (negative behind).</summary>
+    public required float Forward { get; init; }
+
+    /// <summary>Dev visual: width of the lamp's glowing face.</summary>
+    public float Width { get; set; } = 0.24f;
+
+    /// <summary>Dev visual: height of the lamp's glowing face.</summary>
+    public float FaceHeight { get; set; } = 0.12f;
+
+    /// <summary>Dev visual: lamp thickness along the vehicle's length, centred on <see cref="Forward"/>.</summary>
+    public float Depth { get; set; } = 0.03f;
+
+    /// <summary>Lamp centre in vehicle space (X right, Y up, -Z forward). <paramref name="side"/>: -1 left, 1 right.</summary>
+    public System.Numerics.Vector3 Position(float side) => new(side * Offset, Height, -Forward);
 }
