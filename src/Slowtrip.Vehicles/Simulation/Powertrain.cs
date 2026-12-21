@@ -33,20 +33,24 @@ public static class Powertrain
     private const float ShiftTorqueFactor = 0.3f;
     private const float ConverterCouplingRatio = 0.85f; // Speed ratio where multiplication ends.
 
-    /// <summary>Gear ratio times final drive, signed (negative in reverse); 0 in neutral.</summary>
-    public static float TotalRatio(in PowertrainState s, PowertrainDefinition d) => s.Gear switch
+    /// <summary>
+    /// Gear ratio times transfer case ratio (<paramref name="transferRatio"/>: 1 in high range) times
+    /// final drive, signed (negative in reverse); 0 in neutral.
+    /// </summary>
+    public static float TotalRatio(in PowertrainState s, PowertrainDefinition d, float transferRatio) => s.Gear switch
     {
         PowertrainState.Neutral => 0f,
-        PowertrainState.Reverse => -d.ReverseGear * d.FinalDrive,
-        _ => d.Gears[s.Gear - 1] * d.FinalDrive,
+        PowertrainState.Reverse => -d.ReverseGear * d.FinalDrive * transferRatio,
+        _ => d.Gears[s.Gear - 1] * d.FinalDrive * transferRatio,
     };
 
     /// <summary>
     /// Advances the engine by <paramref name="dt"/>. <paramref name="wheelOmega"/>: mean spin of the
-    /// driven wheels. Returns the total wheel torque; <paramref name="reflectedInertia"/> is the engine
+    /// driven wheels; <paramref name="transferRatio"/>: transfer case ratio, 1 in high range;
+    /// <paramref name="topGear"/>: highest forward gear allowed (drops to it at once). Returns the total wheel torque; <paramref name="reflectedInertia"/> is the engine
     /// inertia seen at the wheels (all driven wheels together).
     /// </summary>
-    public static float Step(ref PowertrainState s, PowertrainDefinition d, float throttle, float wheelOmega, float dt, out float reflectedInertia)
+    public static float Step(ref PowertrainState s, PowertrainDefinition d, float throttle, float wheelOmega, float transferRatio, int topGear, float dt, out float reflectedInertia)
     {
         reflectedInertia = 0f;
         s.Load = 0f;
@@ -56,10 +60,12 @@ public static class Powertrain
             return 0f;
         }
 
-        var ratio = TotalRatio(s, d);
+        topGear = Math.Clamp(topGear, 1, d.Gears.Length);
+        s.Gear = Math.Min(s.Gear, topGear);
+        var ratio = TotalRatio(s, d, transferRatio);
         var drivelineRpm = wheelOmega * ratio * RadPerSecToRpm; // Positive when the wheels turn the gear's way.
-        AutoShift(ref s, d, throttle, drivelineRpm, dt);
-        ratio = TotalRatio(s, d);
+        AutoShift(ref s, d, throttle, drivelineRpm, topGear, dt);
+        ratio = TotalRatio(s, d, transferRatio);
         drivelineRpm = wheelOmega * ratio * RadPerSecToRpm;
 
         // Converter: the engine revs freely up to stall speed, or is dragged by the wheels above it.
@@ -74,29 +80,20 @@ public static class Powertrain
         var speedRatio = Math.Clamp(drivelineRpm / MathF.Max(s.EngineRpm, 1f), 0f, 1f);
         var multiplication = Lerp(d.ConverterStallRatio, 1f, MathF.Min(speedRatio / ConverterCouplingRatio, 1f));
 
-        float engineTorque;
-        if (throttle > 0f)
-        {
-            engineTorque = s.EngineRpm >= d.MaxRpm ? 0f : throttle * d.MaxTorque * TorqueCurve(s.EngineRpm, d);
-        }
-        else if (drivelineRpm > d.IdleRpm * 1.3f)
-        {
-            engineTorque = -EngineBraking(drivelineRpm, d); // Overrun: converter locked, engine drags.
-            multiplication = 1f;
-        }
-        else
-        {
-            engineTorque = 0f; // No automatic creep: off the throttle, the vehicle does not pull.
-        }
-
+        // Throttle torque goes through the converter; overrun drag (converter locked, engine dragged by
+        // the wheels) fades in as the throttle closes, so lifting off has no step. Near idle there is
+        // neither drag nor creep: off the throttle, the vehicle does not pull.
+        var engineTorque = throttle > 0f && s.EngineRpm < d.MaxRpm ? throttle * d.MaxTorque * TorqueCurve(s.EngineRpm, d) : 0f;
+        var drag = drivelineRpm > d.IdleRpm * 1.3f ? (1f - throttle) * EngineBraking(drivelineRpm, d) : 0f;
         if (s.ShiftTimer > 0f)
         {
             engineTorque *= ShiftTorqueFactor;
+            drag *= ShiftTorqueFactor;
         }
 
-        s.Load = MathF.Max(0f, engineTorque) / d.MaxTorque;
+        s.Load = engineTorque / d.MaxTorque;
         reflectedInertia = speedRatio > 0.5f ? d.EngineInertia * ratio * ratio : 0f;
-        return engineTorque * multiplication * ratio * d.Efficiency;
+        return ((engineTorque * multiplication) - drag) * ratio * d.Efficiency;
     }
 
     /// <summary>Normalized torque (0..1) at <paramref name="rpm"/>: rises from idle, plateau, falls to the limiter.</summary>
@@ -114,7 +111,7 @@ public static class Powertrain
     private static float EngineBraking(float rpm, PowertrainDefinition d) =>
         d.MaxTorque * (0.04f + (0.1f * MathF.Min(rpm / d.MaxRpm, 1.2f)));
 
-    private static void AutoShift(ref PowertrainState s, PowertrainDefinition d, float throttle, float drivelineRpm, float dt)
+    private static void AutoShift(ref PowertrainState s, PowertrainDefinition d, float throttle, float drivelineRpm, int topGear, float dt)
     {
         if (s.ShiftTimer > 0f)
         {
@@ -129,7 +126,7 @@ public static class Powertrain
 
         // Early, gentle upshifts at light throttle; full rev range at full throttle.
         var upRpm = Lerp(d.IdleRpm + ((d.ShiftUpRpm - d.IdleRpm) * 0.65f), d.ShiftUpRpm, throttle);
-        if (s.Gear < d.Gears.Length && drivelineRpm > upRpm)
+        if (s.Gear < topGear && drivelineRpm > upRpm)
         {
             s.Gear++;
             s.ShiftTimer = ShiftDuration;

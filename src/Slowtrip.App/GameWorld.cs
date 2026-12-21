@@ -513,7 +513,8 @@ public sealed unsafe class GameWorld : IDisposable
     /// F: player/fly camera; leaving fly with F drops the player on foot right there (they fall).
     /// Shift+F or Cmd+F (Ctrl+F): back to the player where they were. Tab, shift+Tab: next/previous
     /// vehicle (not on foot). R: recover (upright, dropped from 1.5 m). At the wheel: I engine,
-    /// P parking brake, L headlights, V chase/cockpit view, C get out. On foot: E get in, Space jump.
+    /// P parking brake, L headlights, 1 four-wheel drive, 2 diff locks, 3 low range (top-row digit
+    /// keys, by position), V chase/cockpit view, C get out. On foot: E get in, Space jump.
     /// </summary>
     private void HandleGameKey(SDL_Scancode key, SDL_Keymod mod)
     {
@@ -551,6 +552,15 @@ public sealed unsafe class GameWorld : IDisposable
             case SDL_Scancode.SDL_SCANCODE_L when driving:
                 _active.Fleet.ToggleHeadlights(ActiveVehicle);
                 break;
+            case SDL_Scancode.SDL_SCANCODE_1 when driving:
+                ActiveVehicle.ToggleFourWheelDrive();
+                break;
+            case SDL_Scancode.SDL_SCANCODE_2 when driving:
+                ActiveVehicle.ToggleDiffLock();
+                break;
+            case SDL_Scancode.SDL_SCANCODE_3 when driving:
+                ActiveVehicle.ToggleLowRange();
+                break;
             case SDL_Scancode.SDL_SCANCODE_R:
                 _active.Fleet.Recover(ActiveVehicle);
                 break;
@@ -563,7 +573,11 @@ public sealed unsafe class GameWorld : IDisposable
         if (!_player.OnFoot)
         {
             HandleHudClicks(VehicleHud.Draw(ActiveVehicle, UiText.Text(_catalog.NameOf(ActiveVehicle.Definition))));
-            VehicleTelemetryHud.Draw(ActiveVehicle, _overlay.LeftColumnBottom);
+            HudPanel.BeginColumn(_overlay.LeftColumnBottom);
+            VehicleTelemetryHud.Draw(ActiveVehicle);
+            var driveline = DrivelineHud.Draw(ActiveVehicle);
+            HudPanel.EndColumn();
+            HandleDrivelineClicks(driveline);
             DrawStationHud();
         }
         else if (_player.TryGetPromptAnchor(out var anchor) && camera.Project(anchor, ImGui.GetIO().DisplaySize, out var screen))
@@ -606,6 +620,25 @@ public sealed unsafe class GameWorld : IDisposable
         if ((clicked & VehicleHudActions.Headlights) != 0)
         {
             _active.Fleet.ToggleHeadlights(ActiveVehicle);
+        }
+    }
+
+    /// <summary>Driveline boxes act like their keys: 1, 2, 3.</summary>
+    private void HandleDrivelineClicks(DrivelineHudActions clicked)
+    {
+        if ((clicked & DrivelineHudActions.FourWheelDrive) != 0)
+        {
+            ActiveVehicle.ToggleFourWheelDrive();
+        }
+
+        if ((clicked & DrivelineHudActions.DiffLock) != 0)
+        {
+            ActiveVehicle.ToggleDiffLock();
+        }
+
+        if ((clicked & DrivelineHudActions.LowRange) != 0)
+        {
+            ActiveVehicle.ToggleLowRange();
         }
     }
 }

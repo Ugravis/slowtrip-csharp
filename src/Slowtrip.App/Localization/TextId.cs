@@ -116,6 +116,10 @@ public enum TextId
     HudFront,
     HudAxleFront,
     HudAxleRear,
+    HudDriveline,
+    HudFourWheelDrive,
+    HudDiffLock,
+    HudLowRange,
 
     StationsPlaceholder,
     StationRestart,

@@ -27,6 +27,9 @@ public sealed record VehicleDefinition
 
     public required PowertrainDefinition Powertrain { get; init; }
 
+    /// <summary>Driver-selectable driveline options; none fitted by default.</summary>
+    public DrivelineDefinition Driveline { get; set; } = new();
+
     public TireDefinition Tire { get; set; } = new();
 
     public required LightsDefinition Lights { get; init; }
@@ -224,6 +227,31 @@ public sealed record PowertrainDefinition
     public float StallRpm { get; set; } = 2100f;
 
     public float Efficiency { get; set; } = 0.88f;
+}
+
+/// <summary>
+/// Driveline options the driver can switch, each one absent unless fitted. Axles marked
+/// <see cref="AxleDefinition.Driven"/> are always driven; the others only in four-wheel drive.
+/// </summary>
+public sealed record DrivelineDefinition
+{
+    /// <summary>Part-time four-wheel drive: engages every axle, the transfer case locks them together (no centre differential).</summary>
+    public bool FourWheelDrive { get; set; }
+
+    /// <summary>Lockers: every driven axle's wheels turn together, and so do the driven axles.</summary>
+    public bool DiffLocks { get; set; }
+
+    /// <summary>Transfer case low-range reduction, e.g. 2.72; 0 when not fitted.</summary>
+    public float LowRangeRatio { get; set; }
+
+    /// <summary>Highest forward gear the gearbox uses in low range; 0 for all of them.</summary>
+    public int LowRangeMaxGear { get; set; }
+
+    /// <summary>
+    /// Share of the rev limiter at which low range may engage in its top gear: asked for faster, the
+    /// vehicle eases down to that speed first.
+    /// </summary>
+    public float RangeShiftRpm { get; set; } = 0.9f;
 }
 
 /// <summary>
