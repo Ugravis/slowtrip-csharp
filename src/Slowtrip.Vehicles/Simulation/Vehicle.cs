@@ -25,6 +25,8 @@ public sealed partial class Vehicle
     private Quaternion _previousRotation;
     private readonly ColliderBox[] _colliders;
     private int _restSnapshots; // EndStep calls since the body fell asleep, capped at 2.
+    private readonly PhysicsBody _wheelProxy; // Wheel boxes that push loose props: the wheels themselves are rays.
+    private bool _wheelProxyMoving;
 
     public Vehicle(VehicleDefinition definition, PhysicsWorld world, Vector3 position, Quaternion rotation)
     {
@@ -46,6 +48,7 @@ public sealed partial class Vehicle
         var desc = BodyDesc(definition);
         _colliders = desc.Boxes;
         Body = world.CreateDynamicBody(desc, position, rotation);
+        _wheelProxy = world.CreateWheelProxy(WheelBoxes(), position, rotation);
         Teleport(position, rotation);
     }
 
@@ -166,6 +169,8 @@ public sealed partial class Vehicle
     public void Teleport(Vector3 position, Quaternion rotation)
     {
         Body.Reset(position, rotation);
+        _wheelProxy.Reset(position, rotation);
+        _wheelProxyMoving = true; // Reset wakes it: the next step settles it.
         for (var i = 0; i < _wheels.Length; i++)
         {
             _wheels[i] = new WheelState
@@ -264,6 +269,19 @@ public sealed partial class Vehicle
     }
 
     /// <summary>Wheel centre in vehicle space at a given compression.</summary>
+    /// <summary>One box per wheel at ride height, in body space, for the wheel stand-ins.</summary>
+    private ColliderBox[] WheelBoxes()
+    {
+        var boxes = new ColliderBox[_layout.Length];
+        for (var i = 0; i < boxes.Length; i++)
+        {
+            var wheel = Definition.Axles[_layout[i].Axle].Wheel;
+            boxes[i] = new ColliderBox(WheelCenter(i, _layout[i].StaticCompression), new Vector3(wheel.Width * 0.5f, wheel.Radius, wheel.Radius));
+        }
+
+        return boxes;
+    }
+
     private Vector3 WheelCenter(int wheel, float compression)
     {
         ref readonly var l = ref _layout[wheel];

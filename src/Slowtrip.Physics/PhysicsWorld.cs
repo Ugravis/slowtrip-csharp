@@ -52,10 +52,16 @@ public sealed class PhysicsWorld : IDisposable
         _pairFilter = new ObjectLayerPairFilterTable(PhysicsLayers.ObjectLayerCount);
         _pairFilter.EnableCollision(PhysicsLayers.Static, PhysicsLayers.Moving);
         _pairFilter.EnableCollision(PhysicsLayers.Moving, PhysicsLayers.Moving);
+        _pairFilter.EnableCollision(PhysicsLayers.Props, PhysicsLayers.Static);
+        _pairFilter.EnableCollision(PhysicsLayers.Props, PhysicsLayers.Moving);
+        _pairFilter.EnableCollision(PhysicsLayers.Props, PhysicsLayers.Props);
+        _pairFilter.EnableCollision(PhysicsLayers.Props, PhysicsLayers.WheelProxies);
 
         _broadPhaseLayers = new BroadPhaseLayerInterfaceTable(PhysicsLayers.ObjectLayerCount, PhysicsLayers.BroadPhaseLayerCount);
         _broadPhaseLayers.MapObjectToBroadPhaseLayer(PhysicsLayers.Static, PhysicsLayers.StaticBroadPhase);
         _broadPhaseLayers.MapObjectToBroadPhaseLayer(PhysicsLayers.Moving, PhysicsLayers.MovingBroadPhase);
+        _broadPhaseLayers.MapObjectToBroadPhaseLayer(PhysicsLayers.Props, PhysicsLayers.MovingBroadPhase);
+        _broadPhaseLayers.MapObjectToBroadPhaseLayer(PhysicsLayers.WheelProxies, PhysicsLayers.MovingBroadPhase);
 
         _objectVsBroadPhase = new ObjectVsBroadPhaseLayerFilterTable(
             _broadPhaseLayers, PhysicsLayers.BroadPhaseLayerCount, _pairFilter, PhysicsLayers.ObjectLayerCount);
@@ -129,7 +135,36 @@ public sealed class PhysicsWorld : IDisposable
     /// <summary>Call once all static geometry is in: rebuilds the broad-phase tree for fast queries.</summary>
     public void OptimizeBroadPhase() => _system.OptimizeBroadPhase();
 
-    public PhysicsBody CreateDynamicBody(in DynamicBodyDesc desc, Vector3 position, Quaternion rotation)
+    public PhysicsBody CreateDynamicBody(in DynamicBodyDesc desc, Vector3 position, Quaternion rotation) =>
+        CreateDynamicBody(desc, position, rotation, PhysicsLayers.Moving);
+
+    /// <summary>
+    /// Kinematic body that follows a vehicle's wheels (<see cref="PhysicsBody.MoveKinematic"/>) and
+    /// pushes loose props only: wheels themselves are rays, which props would not feel.
+    /// </summary>
+    public PhysicsBody CreateWheelProxy(ColliderBox[] boxes, Vector3 position, Quaternion rotation)
+    {
+        var shapes = new BoxShapeSettings[boxes.Length];
+        for (var i = 0; i < shapes.Length; i++)
+        {
+            shapes[i] = new BoxShapeSettings(boxes[i].HalfExtents, 0.02f);
+        }
+
+        using ShapeSettings shape = Compound(boxes, shapes);
+        using var creation = new BodyCreationSettings(shape, position, rotation, MotionType.Kinematic, PhysicsLayers.WheelProxies);
+        var body = _system.BodyInterface.CreateBody(creation);
+        _system.BodyInterface.AddBody(body, Activation.DontActivate);
+        var handle = new PhysicsBody(body, _system.BodyInterface, 0f);
+        _dynamicBodies.Add(handle);
+        foreach (var box in shapes)
+        {
+            box.Dispose();
+        }
+
+        return handle;
+    }
+
+    internal PhysicsBody CreateDynamicBody(in DynamicBodyDesc desc, Vector3 position, Quaternion rotation, ObjectLayer layer)
     {
         if (desc.Boxes.Length == 0)
         {
@@ -158,7 +193,7 @@ public sealed class PhysicsWorld : IDisposable
         mass.SetMassAndInertiaOfSolidBox(desc.InertiaBoxSize, 1f);
         mass.ScaleToMass(desc.Mass);
 
-        using var creation = new BodyCreationSettings(shape, position, rotation, MotionType.Dynamic, PhysicsLayers.Moving)
+        using var creation = new BodyCreationSettings(shape, position, rotation, MotionType.Dynamic, layer)
         {
             OverrideMassProperties = OverrideMassProperties.MassAndInertiaProvided,
             MassPropertiesOverride = mass,
