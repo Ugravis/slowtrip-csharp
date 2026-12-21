@@ -8,70 +8,72 @@ public sealed partial class LabCourse
     private const float ObstacleHalfWidth = 4f; // Obstacles span the lane but its painted edges.
     private const float LaneRunIn = 10f; // Flat ground between the start line and the first obstacle.
 
-    /// <summary>Top of the continuous ramp; the stepped ramp climbs as high.</summary>
-    private const float RampTop = 15f;
+    private const float RampLanding = 10f; // Flat landings and summits of both ramps.
+    private const float RampDescent = 20f; // Way down from both summits, in degrees.
 
-    /// <summary>Five steeper and steeper climbs between flat landings, then a long gentle descent.</summary>
+    /// <summary>
+    /// Five climbs of 8 m (horizontal) at 10°, 20°, 30°, 40° and 45°, each followed by a 10 m
+    /// landing (the last one is the summit, 23.65 m up), then a 20° descent to the ground.
+    /// </summary>
     private float SteppedRamp(in CourseFrame f, CourseMesh solid)
     {
-        const float Rise = RampTop / 5f;
-        const float Landing = 8f;
-        const float Descent = 20f;
+        const float Run = 8f;
         ReadOnlySpan<float> climbs = [10f, 20f, 30f, 40f, 45f];
         var profile = new List<Vector2> { new(LaneRunIn, 0f) };
         var v = LaneRunIn;
         var h = 0f;
         foreach (var angle in climbs)
         {
-            var run = Rise / MathF.Tan(Radians(angle));
-            SlopeValue(f, v + (run * 0.5f), h + (Rise * 0.5f), angle);
-            v += run;
-            h += Rise;
+            var rise = Run * MathF.Tan(Radians(angle));
+            SlopeValue(f, v + (Run * 0.5f), h + (rise * 0.5f), angle);
+            v += Run;
+            h += rise;
             profile.Add(new Vector2(v, h));
-            v += Landing;
+            v += RampLanding;
             profile.Add(new Vector2(v, h));
         }
 
-        var down = h / MathF.Tan(Radians(Descent));
-        SlopeValue(f, v + (down * 0.5f), h * 0.5f, -Descent);
-        v += down;
-        profile.Add(new Vector2(v, 0f));
-        solid.AddProfile(f, [.. profile], -ObstacleHalfWidth, ObstacleHalfWidth, Concrete, smooth: false);
-        return v + LaneRunIn;
+        return Descend(f, solid, profile, v, h);
     }
 
     /// <summary>
-    /// One climb from 2° growing to 45° (tan grows as the cube of the distance), a landing, a gentle
-    /// descent. The 2° foot clears the ground within a metre, so the ramp starts on the line, as the others.
+    /// 60 m climb (horizontal) whose angle grows linearly to 45°: h(s) = -ln(cos(k s)) / k,
+    /// k = (π/4) / 60, but held at 2° until it gets there (2.67 m), so that the ramp clears the ground
+    /// right at its foot (4 cm higher all along, 26.52 m up); a 10 m summit, then a 20° descent.
     /// </summary>
     private float ContinuousRamp(in CourseFrame f, CourseMesh solid)
     {
-        const float Foot = 0.035f; // tan(2°): slope where the climb starts.
-        const float Climb = RampTop / (Foot + ((1f - Foot) * 0.25f)); // tan(slope) = Foot + (1 - Foot) t^3 reaches 1 (45°) at the top.
-        const float Landing = 10f;
-        const float Descent = 15f;
-        static float Height(float t) => Climb * ((Foot * t) + ((1f - Foot) * t * t * t * t * 0.25f));
+        const float Climb = 60f;
+        const float K = MathF.PI / 4f / Climb; // Slope angle, in radians, per meter.
+        const float Foot = 2f * MathF.PI / 180f; // Least slope, in radians.
+        const float FootRun = Foot / K;
+        static float Height(float s) => s <= FootRun
+            ? s * MathF.Tan(Foot)
+            : (FootRun * MathF.Tan(Foot)) + ((MathF.Log(MathF.Cos(Foot)) - MathF.Log(MathF.Cos(K * s))) / K);
         var profile = new List<Vector2>();
-        var steps = (int)MathF.Ceiling(Climb);
-        for (var i = 0; i <= steps; i++)
+        for (var s = 0f; s <= Climb + 1e-3f; s += 0.5f)
         {
-            var t = i / (float)steps;
-            profile.Add(new Vector2(LaneRunIn + (Climb * t), Height(t)));
+            profile.Add(new Vector2(LaneRunIn + s, Height(s)));
         }
 
         foreach (var angle in (ReadOnlySpan<float>)[10f, 20f, 30f, 40f, 45f])
         {
-            var t = MathF.Cbrt((MathF.Tan(Radians(angle)) - Foot) / (1f - Foot));
-            t -= angle >= 45f ? 0.8f / Climb : 0f; // 45°: just below the top edge, clear of the 40° value.
-            var tan = Foot + ((1f - Foot) * t * t * t);
-            SlopeValue(f, LaneRunIn + (Climb * t), Height(t), MathF.Atan(tan) * 180f / MathF.PI, Slope(angle));
+            var s = Radians(angle) / K;
+            s -= angle >= 45f ? 0.8f : 0f; // 45°: just below the top edge, clear of the 40° value.
+            SlopeValue(f, LaneRunIn + s, Height(s), K * s * 180f / MathF.PI, Slope(angle));
         }
 
-        var top = RampTop;
-        var v = LaneRunIn + Climb + Landing;
+        var top = Height(Climb);
+        var v = LaneRunIn + Climb + RampLanding;
         profile.Add(new Vector2(v, top));
-        var down = top / MathF.Tan(Radians(Descent));
-        SlopeValue(f, v + (down * 0.5f), top * 0.5f, -Descent);
+        return Descend(f, solid, profile, v, top);
+    }
+
+    /// <summary>Closes a ramp profile with a <see cref="RampDescent"/> slope from (v, h) to the ground, builds it, and returns the lane length.</summary>
+    private float Descend(in CourseFrame f, CourseMesh solid, List<Vector2> profile, float v, float h)
+    {
+        var down = h / MathF.Tan(Radians(RampDescent));
+        SlopeValue(f, v + (down * 0.5f), h * 0.5f, -RampDescent);
         v += down;
         profile.Add(new Vector2(v, 0f));
         solid.AddProfile(f, [.. profile], -ObstacleHalfWidth, ObstacleHalfWidth, Concrete, smooth: false);
