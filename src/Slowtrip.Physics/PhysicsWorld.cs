@@ -14,10 +14,13 @@ public sealed class StaticMesh
 /// <summary>Closest hit of a ray against static geometry.</summary>
 public readonly record struct RayHit(float Fraction, Vector3 Point, Vector3 Normal);
 
+/// <summary>Axis-aligned box of a body's collision shape, in body space.</summary>
+public readonly record struct ColliderBox(Vector3 Center, Vector3 HalfExtents);
+
 /// <summary>Shape and mass of a dynamic body, in body space (origin at the body position).</summary>
+/// <param name="Boxes">Collision shape: one box, or several joined into a compound.</param>
 public readonly record struct DynamicBodyDesc(
-    Vector3 BoxCenter,
-    Vector3 BoxHalfExtents,
+    ColliderBox[] Boxes,
     Vector3 CenterOfMass,
     float Mass,
     Vector3 InertiaBoxSize,
@@ -128,10 +131,28 @@ public sealed class PhysicsWorld : IDisposable
 
     public PhysicsBody CreateDynamicBody(in DynamicBodyDesc desc, Vector3 position, Quaternion rotation)
     {
-        var halfExtents = desc.BoxHalfExtents;
-        using var box = new BoxShapeSettings(halfExtents, 0.05f);
-        using var placed = new RotatedTranslatedShapeSettings(desc.BoxCenter, Quaternion.Identity, box);
-        using var shape = new OffsetCenterOfMassShapeSettings(desc.CenterOfMass - desc.BoxCenter, placed);
+        if (desc.Boxes.Length == 0)
+        {
+            throw new ArgumentException("A dynamic body needs at least one collision box.", nameof(desc));
+        }
+
+        // The shape's own centre of mass (volume-weighted box centres) is moved to the given one.
+        var boxes = new BoxShapeSettings[desc.Boxes.Length];
+        var weighted = Vector3.Zero;
+        var volume = 0f;
+        for (var i = 0; i < boxes.Length; i++)
+        {
+            var b = desc.Boxes[i];
+            boxes[i] = new BoxShapeSettings(b.HalfExtents, 0.05f);
+            var v = b.HalfExtents.X * b.HalfExtents.Y * b.HalfExtents.Z;
+            weighted += b.Center * v;
+            volume += v;
+        }
+
+        using ShapeSettings placed = boxes.Length == 1
+            ? new RotatedTranslatedShapeSettings(desc.Boxes[0].Center, Quaternion.Identity, boxes[0])
+            : Compound(desc.Boxes, boxes);
+        using var shape = new OffsetCenterOfMassShapeSettings(desc.CenterOfMass - (weighted / volume), placed);
 
         var mass = new MassProperties();
         mass.SetMassAndInertiaOfSolidBox(desc.InertiaBoxSize, 1f);
@@ -150,7 +171,23 @@ public sealed class PhysicsWorld : IDisposable
         _system.BodyInterface.AddBody(body, Activation.Activate);
         var handle = new PhysicsBody(body, _system.BodyInterface, desc.Mass);
         _dynamicBodies.Add(handle);
+        foreach (var box in boxes)
+        {
+            box.Dispose();
+        }
+
         return handle;
+    }
+
+    private static StaticCompoundShapeSettings Compound(ColliderBox[] layout, BoxShapeSettings[] boxes)
+    {
+        var compound = new StaticCompoundShapeSettings();
+        for (var i = 0; i < boxes.Length; i++)
+        {
+            compound.AddShape(layout[i].Center, Quaternion.Identity, boxes[i]);
+        }
+
+        return compound;
     }
 
     public void DestroyBody(PhysicsBody body)
