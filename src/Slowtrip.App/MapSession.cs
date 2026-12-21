@@ -1,4 +1,5 @@
 using System.Numerics;
+using Hexa.NET.ImGui;
 using Slowtrip.App.Input;
 using Slowtrip.App.Localization;
 using Slowtrip.App.Vehicles;
@@ -12,6 +13,7 @@ using Slowtrip.Render.Terrain;
 using Slowtrip.Render.Text;
 using Slowtrip.Render.Vehicles;
 using Slowtrip.Sim;
+using Slowtrip.Sim.Courses;
 using Slowtrip.Sim.Terrain;
 using Slowtrip.Vehicles;
 using Slowtrip.Vehicles.Parking;
@@ -34,6 +36,15 @@ public sealed class MapSession : IDisposable
     private const float LabelTextHeight = 0.2f;
     private const float LabelSideMargin = 0.15f; // Between the signs of neighbouring slots.
     private const float ExitClearance = 0.45f; // Feet beside the driver's door: an opened door's width, about.
+    private const float ProbeHeadroom = 50f; // Ground rays start this far above the highest terrain.
+    private const float ConeHeight = 0.7f;
+    private const int ConeSegments = 12;
+    private const float PaintTextAlpha = 0.9f; // Painted text, a little see-through.
+
+    // Traffic cone: one box for its shape, 3 kg, centre of mass low.
+    private static readonly DynamicBodyDesc ConeBody = new(
+        [new ColliderBox(new Vector3(0f, ConeHeight * 0.5f, 0f), new Vector3(0.15f, ConeHeight * 0.5f, 0.15f))],
+        new Vector3(0f, 0.2f, 0f), 3f, new Vector3(0.3f, ConeHeight, 0.3f), 0.8f);
 
     private readonly Vector2[] _footprints;
     private readonly Vector2 _parkingSize;
@@ -43,6 +54,9 @@ public sealed class MapSession : IDisposable
     private readonly OrientedBox[] _vehicleBoxes;
     private readonly int[] _vehicleBoxOwners;
     private readonly Func<float, float, float> _groundHeight; // Cached: a method group allocates a delegate per use.
+    private int _mannequinVertices; // Prop vertices before the cones.
+    private bool _conesMoved = true; // Cone meshes need a rebuild.
+    private int _paintedLanguage = -1; // Language of the ground text, -1 before it is painted.
 
     public MapSession(GpuContext gpu, in TerrainSettings settings, VehicleCatalog catalog)
     {
@@ -64,7 +78,22 @@ public sealed class MapSession : IDisposable
         Map = new MapInstance(WithParking(settings));
         Physics = new PhysicsWorld();
         TerrainCollider.Build(Physics, Map.Terrain);
-        Fleet = new VehicleFleet(Physics, definitions, ParkingLayout.Create(_footprints, ParkingCenter(), SlotMargin), Terrain.SampleHeight);
+        if (Map.Kind == MapKind.Lab)
+        {
+            Course = LabCourse.Build(Map.Spawn, TerrainSettings.LabGroundHeight);
+            CourseCollider.Build(Physics, Course.Solids);
+            var homes = new Vector3[Course.Cones.Count];
+            for (var i = 0; i < homes.Length; i++)
+            {
+                homes[i] = Course.Cones[i];
+            }
+
+            Cones = new PropBodies(Physics, ConeBody, homes);
+        }
+
+        // Obstacles stand on the terrain: where there are some, the ground is found by a ray.
+        _groundHeight = Course != null ? ProbeGround : Terrain.SampleHeight;
+        Fleet = new VehicleFleet(Physics, definitions, ParkingLayout.Create(_footprints, ParkingCenter(), SlotMargin), _groundHeight);
         Fleet.MaxLitVehicles = SceneLights.MaxSpots / 2; // Two headlamps each.
         StartVehicleIndex = Math.Max(Fleet.IndexOf(VehicleCatalog.StartVehicleId), 0);
         Fleet.Select(StartVehicleIndex);
@@ -83,11 +112,17 @@ public sealed class MapSession : IDisposable
                 _vehicleBoxOwners[b++] = v;
             }
         }
-        _groundHeight = Terrain.SampleHeight;
         Pedestrian = new Pedestrian(new PedestrianSettings { Height = MannequinMesh.Height });
 
         TerrainRenderer = new TerrainRenderer(gpu, Map.Terrain);
-        PropRenderer = new PropRenderer(gpu, MannequinMesh.VertexCount + ((definitions.Length + 3) * PropMeshBuilder.BoxVertexCount));
+        var coneVertices = (Cones?.Bodies.Length ?? 0) * PropMeshBuilder.ConeVertexCount(ConeSegments);
+        PropRenderer = new PropRenderer(gpu, MannequinMesh.VertexCount + ((definitions.Length + 3) * PropMeshBuilder.BoxVertexCount) + coneVertices);
+        if (Course != null)
+        {
+            CourseRenderer = CreateCourseRenderer(gpu, Course);
+            GroundText = new LabelRenderer(gpu, GlyphBudget(Course));
+        }
+
         VehicleRenderer = new VehicleDevRenderer(gpu);
         SyncWithMap();
     }
@@ -127,6 +162,18 @@ public sealed class MapSession : IDisposable
 
     public VehicleDevRenderer VehicleRenderer { get; }
 
+    /// <summary>Obstacle stations (Lab map only); null elsewhere.</summary>
+    public LabCourse? Course { get; }
+
+    /// <summary>Traffic cones of the <see cref="Course"/>; null without one.</summary>
+    public PropBodies? Cones { get; }
+
+    /// <summary>Static geometry and markings of the <see cref="Course"/>, built once; null without one.</summary>
+    public PropRenderer? CourseRenderer { get; }
+
+    /// <summary>Names and values painted on the ground of the <see cref="Course"/>; null without one.</summary>
+    public LabelRenderer? GroundText { get; }
+
     /// <summary>Camera poses saved when the map was last left; null before that.</summary>
     public CameraViews? Views { get; set; }
 
@@ -151,7 +198,7 @@ public sealed class MapSession : IDisposable
         var vehicle = Fleet.Active;
         Fleet.Leave();
         var feet = vehicle.Body.Position + Vector3.Transform(vehicle.Definition.DriverExitPoint(ExitClearance), vehicle.Body.Rotation);
-        feet.Y = Terrain.SampleHeight(feet.X, feet.Z);
+        feet.Y = _groundHeight(feet.X, feet.Z);
         PlaceOnFoot(feet);
     }
 
@@ -181,11 +228,17 @@ public sealed class MapSession : IDisposable
         Map.Regenerate(WithParking(settings));
         Physics.ClearStatic();
         TerrainCollider.Build(Physics, Terrain);
+        if (Course != null)
+        {
+            CourseCollider.Build(Physics, Course.Solids);
+        }
+
         Fleet.ResetToParking();
+        ResetCones();
         if (OnFoot)
         {
             var feet = Pedestrian.Position;
-            PlaceOnFoot(feet with { Y = Terrain.SampleHeight(feet.X, feet.Z) });
+            PlaceOnFoot(feet with { Y = _groundHeight(feet.X, feet.Z) });
         }
 
         SyncWithMap();
@@ -200,6 +253,67 @@ public sealed class MapSession : IDisposable
         Fleet.Reset(StartVehicleIndex);
         Fleet.Enter();
         OnFoot = false;
+        ResetCones();
+    }
+
+    /// <summary>Index into <see cref="LabCourse.Stations"/> of the station holding <paramref name="position"/>, or -1.</summary>
+    public int StationAt(Vector3 position) => Course?.Locate(new Vector2(position.X, position.Z)) ?? -1;
+
+    /// <summary>
+    /// The driven vehicle goes to the entry of station <paramref name="index"/>, at rest, facing the
+    /// course; knocked-over cones go back in place.
+    /// </summary>
+    public void SendToStation(int index)
+    {
+        if (Course == null || (uint)index >= (uint)Course.Stations.Length)
+        {
+            return;
+        }
+
+        var station = Course.Stations[index];
+        Fleet.Place(Fleet.Active, new Vector2(station.Entry.X, station.Entry.Z), station.Heading);
+        ResetCones();
+    }
+
+    /// <summary>Rebuilds the cone meshes when cones moved. Once a frame, before rendering.</summary>
+    public void UpdateProps()
+    {
+        if (Cones == null || !(_conesMoved || Cones.AnyActive))
+        {
+            return;
+        }
+
+        _conesMoved = false;
+        var builder = PropRenderer.BeginMesh(_mannequinVertices);
+        foreach (var cone in Cones.Bodies)
+        {
+            var transform = Matrix4x4.CreateFromQuaternion(cone.Rotation) * Matrix4x4.CreateTranslation(cone.Position);
+            builder.AddCone(transform, ConeHeight, 0.19f, 0.15f, 0.035f, ConeSegments, new Vector3(0.95f, 0.38f, 0.08f), new Vector3(0.92f, 0.92f, 0.9f));
+        }
+
+        PropRenderer.EndMesh(builder);
+    }
+
+    /// <summary>
+    /// Paints the course's ground text with <paramref name="font"/> in the current language, when
+    /// it is not painted yet, the language changed or the font atlas moved. Inside the ImGui frame.
+    /// </summary>
+    public void PaintGroundText(ImFontPtr font)
+    {
+        if (Course == null || GroundText == null || (_paintedLanguage == (int)UiText.Language && !GroundText.IsStale(font)))
+        {
+            return;
+        }
+
+        _paintedLanguage = (int)UiText.Language;
+        GroundText.Begin(Vector3.Zero, font);
+        var labels = Course.Labels;
+        for (var i = 0; i < labels.Count; i++)
+        {
+            var label = labels[i];
+            var text = label.Name is { } id ? UiText.Text(UiNames.Station(id)) : label.Text;
+            GroundText.AddFlat(label.Anchor, label.Right, label.Up, text, label.Height, label.MaxWidth, PaintColor(label.Color));
+        }
     }
 
     /// <summary>A sign above each parking slot with the name of the vehicle it belongs to.</summary>
@@ -217,6 +331,8 @@ public sealed class MapSession : IDisposable
     {
         TerrainRenderer.Dispose();
         PropRenderer.Dispose();
+        CourseRenderer?.Dispose();
+        GroundText?.Dispose();
         VehicleRenderer.Dispose();
         Physics.Dispose();
     }
@@ -277,6 +393,62 @@ public sealed class MapSession : IDisposable
         var builder = PropRenderer.BeginMesh();
         MannequinMesh.Build(ref builder, Map.SpawnFrontPoint(MannequinInset), MannequinMesh.DefaultColor);
         PropRenderer.EndMesh(builder);
+        _mannequinVertices = builder.Count;
+        _conesMoved = true;
+    }
+
+    /// <summary>ABGR of a painted text color.</summary>
+    private static uint PaintColor(Vector3 rgb)
+    {
+        static uint Byte(float c) => (uint)MathF.Round(Math.Clamp(c, 0f, 1f) * 255f);
+        return (Byte(PaintTextAlpha) << 24) | (Byte(rgb.Z) << 16) | (Byte(rgb.Y) << 8) | Byte(rgb.X);
+    }
+
+    private void ResetCones()
+    {
+        Cones?.ResetAll();
+        _conesMoved = true;
+    }
+
+    /// <summary>Height of the highest static surface (terrain or obstacle) under a world XZ position.</summary>
+    private float ProbeGround(float x, float z)
+    {
+        var top = Terrain.MaxHeight + ProbeHeadroom;
+        var depth = top - Terrain.MinHeight + 1f;
+        return Physics.CastRayStatic(new Vector3(x, top, z), new Vector3(0f, -depth, 0f), out var hit) ? hit.Point.Y : Terrain.SampleHeight(x, z);
+    }
+
+    /// <summary>Every course triangle as non-indexed prop vertices, uploaded once.</summary>
+    private static PropRenderer CreateCourseRenderer(GpuContext gpu, LabCourse course)
+    {
+        var count = course.Paint.Indices.Length;
+        foreach (var solid in course.Solids)
+        {
+            count += solid.Indices.Length;
+        }
+
+        var renderer = new PropRenderer(gpu, count);
+        var builder = renderer.BeginMesh();
+        foreach (var solid in course.Solids)
+        {
+            builder.AddCourseMesh(solid);
+        }
+
+        builder.AddCourseMesh(course.Paint);
+        renderer.EndMesh(builder);
+        return renderer;
+    }
+
+    /// <summary>Glyph capacity of the ground text: every byte of every label, names at their longest.</summary>
+    private static int GlyphBudget(LabCourse course)
+    {
+        var glyphs = 0;
+        foreach (var label in course.Labels)
+        {
+            glyphs += label.Text?.Length ?? 64;
+        }
+
+        return glyphs;
     }
 
 }

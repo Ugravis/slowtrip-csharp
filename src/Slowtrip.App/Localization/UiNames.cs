@@ -1,4 +1,5 @@
 using Slowtrip.Render.Terrain;
+using Slowtrip.Sim.Courses;
 using Slowtrip.Sim.Terrain;
 
 namespace Slowtrip.App.Localization;
@@ -20,5 +21,26 @@ public static class UiNames
         TerrainViewMode.Altitude => TextId.ViewAltitude,
         TerrainViewMode.Slope => TextId.ViewSlope,
         _ => TextId.ViewNormal,
+    };
+
+    public static TextId Station(StationId station) => station switch
+    {
+        StationId.MountainRoad => TextId.StationMountainRoad,
+        StationId.SteppedRamp => TextId.StationSteppedRamp,
+        StationId.ContinuousRamp => TextId.StationContinuousRamp,
+        StationId.SideSlope => TextId.StationSideSlope,
+        StationId.CrossAxle => TextId.StationCrossAxle,
+        StationId.StepsAndStairs => TextId.StationStepsAndStairs,
+        StationId.Ditches => TextId.StationDitches,
+        StationId.LaneChange => TextId.StationLaneChange,
+        StationId.Washboard => TextId.StationWashboard,
+        StationId.RockGarden => TextId.StationRockGarden,
+        StationId.ForestTrail => TextId.StationForestTrail,
+        StationId.SpeedHumps => TextId.StationSpeedHumps,
+        StationId.Jumps => TextId.StationJumps,
+        StationId.RoughGround => TextId.StationRoughGround,
+        StationId.HardGround => TextId.StationHardGround,
+        StationId.SkidPad => TextId.StationSkidPad,
+        _ => TextId.StationStraight,
     };
 }
