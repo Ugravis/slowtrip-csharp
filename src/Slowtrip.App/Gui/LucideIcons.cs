@@ -24,6 +24,30 @@ public static unsafe class LucideIcons
     /// <summary>Engine block: engine on/off.</summary>
     public static ReadOnlySpan<byte> Engine => "\uE758"u8;
 
+    /// <summary>Play triangle: start or resume a game.</summary>
+    public static ReadOnlySpan<byte> Play => "\uE13C"u8;
+
+    /// <summary>Cog: settings.</summary>
+    public static ReadOnlySpan<byte> Settings => "\uE154"u8;
+
+    /// <summary>Bar chart (bar-chart-3): statistics.</summary>
+    public static ReadOnlySpan<byte> BarChart => "\uE2A3"u8;
+
+    /// <summary>Counter-clockwise arrow: restart.</summary>
+    public static ReadOnlySpan<byte> RotateCcw => "\uE148"u8;
+
+    /// <summary>Arrow out of a door (log-out): quit to the start menu.</summary>
+    public static ReadOnlySpan<byte> LogOut => "\uE10E"u8;
+
+    /// <summary>Power symbol: quit the game.</summary>
+    public static ReadOnlySpan<byte> Power => "\uE140"u8;
+
+    /// <summary>Left arrow: back.</summary>
+    public static ReadOnlySpan<byte> ArrowLeft => "\uE048"u8;
+
+    /// <summary>Cross: cancel.</summary>
+    public static ReadOnlySpan<byte> X => "\uE1B2"u8;
+
     /// <summary>Merges the embedded icon font into the last added font. Call once, at startup.</summary>
     /// <param name="size">Size of the font merged into, in pixels.</param>
     public static void MergeInto(ImFontAtlasPtr atlas, float size)

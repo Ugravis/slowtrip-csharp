@@ -364,7 +364,7 @@ public sealed unsafe class DevPanel
     private void Slider(ReadOnlySpan<byte> label, ref float value, float min, float max, string format = "F1") =>
         _committed |= (UiWidgets.Slider(label, ref value, min, max, format) & SliderResult.Committed) != 0;
 
-    /// <summary>Language selector: one segment per language, each named in its own language.</summary>
+    /// <summary>Interface section: the language selector.</summary>
     private static void DrawInterface()
     {
         if (!UiWidgets.BeginSection(UiText.Label(TextId.SectionInterface)))
@@ -372,19 +372,7 @@ public sealed unsafe class DevPanel
             return;
         }
 
-        UiWidgets.RowLabel(UiText.Text(TextId.Language));
-        if (UiWidgets.Segment("EN###lang-en"u8, UiText.Language == Language.English, 0, 2))
-        {
-            UiText.SetLanguage(Language.English);
-        }
-
-        UiWidgets.Tooltip(UiText.NativeName(Language.English));
-        if (UiWidgets.Segment("FR###lang-fr"u8, UiText.Language == Language.French, 1, 2))
-        {
-            UiText.SetLanguage(Language.French);
-        }
-
-        UiWidgets.Tooltip(UiText.NativeName(Language.French));
+        LanguagePicker.Draw();
         UiWidgets.EndSection();
     }
 }

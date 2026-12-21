@@ -32,6 +32,9 @@ public static class UiTheme
     public static readonly Vector4 AccentActive = Rgb(AccentActiveRgb);
     public static readonly Vector4 TextDim = Rgb(TextDimRgb);
     public static readonly Vector4 Warning = Rgb(0xF59E0B);
+    public static readonly Vector4 Danger = Rgb(0xDC2626);
+    public static readonly Vector4 DangerHovered = Rgb(0xEF4444);
+    public static readonly Vector4 DangerActive = Rgb(0xB91C1C);
 
     // Draw-list colors (ImGui packs them as 0xAABBGGRR).
     public static readonly uint AccentU32 = U32(AccentRgb);
