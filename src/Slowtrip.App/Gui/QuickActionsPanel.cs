@@ -12,6 +12,8 @@ namespace Slowtrip.App.Gui;
 /// </summary>
 public static class QuickActionsPanel
 {
+    private const float FitMapDisabledAlpha = 0.22f;
+
     private const ImGuiWindowFlags PanelFlags = ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoSavedSettings
         | ImGuiWindowFlags.NoFocusOnAppearing | ImGuiWindowFlags.NoNav | ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoCollapse
         | ImGuiWindowFlags.NoTitleBar;
@@ -51,23 +53,42 @@ public static class QuickActionsPanel
 
     private static void DrawCameraMode(ref CameraMode mode, ref bool fitMap)
     {
-        if (UiWidgets.Segment(UiText.Label(TextId.CameraFly), mode == CameraMode.Fly, 0, 3))
+        // Icons only: four segments share the row.
+        if (CameraSegment(LucideIcons.Joystick, "vehicle-camera"u8, mode == CameraMode.Vehicle, 0, TextId.CameraVehicle))
+        {
+            mode = CameraMode.Vehicle;
+        }
+
+        if (CameraSegment(LucideIcons.Feather, "fly-camera"u8, mode == CameraMode.Fly, 1, TextId.CameraFly))
         {
             mode = CameraMode.Fly;
         }
 
-        if (UiWidgets.Segment(UiText.Label(TextId.CameraMap), mode == CameraMode.Map, 1, 3))
+        if (CameraSegment(LucideIcons.VectorPolygon, "map-camera"u8, mode == CameraMode.Map, 2, TextId.CameraMap))
         {
             mode = CameraMode.Map;
         }
 
         // Always laid out, so the row does not reflow; usable in Map mode only.
+        // Faded well below the default disabled look, so it reads as unavailable at a glance.
+        ImGui.PushStyleVar(ImGuiStyleVar.DisabledAlpha, FitMapDisabledAlpha);
         ImGui.BeginDisabled(mode != CameraMode.Map);
         ImGui.PushID("fit-map"u8);
-        fitMap = UiWidgets.Segment(LucideIcons.Locate, false, 2, 3) && mode == CameraMode.Map;
+        fitMap = UiWidgets.Segment(LucideIcons.Locate, false, 3, 4) && mode == CameraMode.Map;
         ImGui.PopID();
         ImGui.EndDisabled();
+        ImGui.PopStyleVar();
         UiWidgets.Tooltip(UiText.Text(TextId.FitMap), ImGuiHoveredFlags.AllowWhenDisabled);
+    }
+
+    /// <summary>One icon segment of the camera row, with its name as tooltip.</summary>
+    private static bool CameraSegment(ReadOnlySpan<byte> icon, ReadOnlySpan<byte> id, bool selected, int index, TextId tooltip)
+    {
+        ImGui.PushID(id);
+        var pressed = UiWidgets.Segment(icon, selected, index, 4);
+        ImGui.PopID();
+        UiWidgets.Tooltip(UiText.Text(tooltip));
+        return pressed;
     }
 
     private static void DrawMap(ref MapKind map)

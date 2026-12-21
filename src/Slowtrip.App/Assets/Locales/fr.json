@@ -70,7 +70,8 @@
   "Biome": "biome",
 
   "QuickMap": "carte",
-  "QuickCamera": "caméra (F6)",
+  "QuickCamera": "caméra (F, F6)",
+  "CameraVehicle": "Véhicule",
   "CameraFly": "Vol",
   "CameraMap": "Carte",
   "FitMap": "Cadrer la carte",
@@ -82,5 +83,11 @@
   "OutsideMap": "Caméra hors de la carte",
   "Chunk": "Chunk",
   "Version": "version",
-  "AboveGround": "au-dessus du sol"
+  "AboveGround": "au-dessus du sol",
+
+  "VehiclePickupIfs": "Pickup indépendant",
+  "VehiclePickupSolid": "Pickup ponts rigides",
+
+  "HudEngine": "Moteur (I)",
+  "HudHandbrake": "Frein à main (P)"
 }

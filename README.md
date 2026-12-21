@@ -17,11 +17,18 @@ dotnet run --project src/Slowtrip.App -- --benchmark 10   # uncapped, prints fra
 
 Each launch uses a random terrain seed (shown in the dev panel); pass `--seed <n>` to reproduce one.
 
-Controls: the mouse is captured at start and moving it looks around. Esc frees the cursor;
+Driving: the game starts in a vehicle (the independent-suspension pickup), parked with the others
+on the spawn, lightest on the left. WASD (ZQSD on AZERTY) or the arrows drive: forward/back are
+throttle or brake depending on the direction of travel (automatic gearbox, reverse engaged at
+standstill), left/right steer. I starts or stops the engine, P toggles the parking brake, Tab /
+Shift+Tab switch to the next / previous vehicle. The camera follows behind; drag to orbit, wheel to
+zoom. F toggles between this vehicle camera and the fly camera.
+
+Fly camera: the mouse is captured and moving it looks around. Esc frees the cursor;
 while free, left-drag looks around (the cursor stays put) and a plain left click (outside the UI)
 captures it again. Cmd (macOS) / Ctrl with + / - / 0 zooms the UI in, out, or back to 100%.
 WASD moves horizontally, Space up, C down, Shift to boost, mouse wheel for speed,
-F1 to cycle the performance overlay (compact FPS and frame-time graph by default, full, hidden), F2 the dev panel (terrain seed, biome parameters, regenerate, view), F4 to cycle terrain views (normal, biomes, altitude, slope), F5 to toggle contour lines, F3 to toggle chunk borders and info (or start with `--chunks`). F6 (or Camera mode in the Quick actions panel, top right) switches between Fly and Map cameras: Map shows the whole map from above without fog; drag orbits, shift + drag or right drag pans, wheel zooms. Map (Quick actions panel, or start with `--map world|lab`) switches between World (procedural relief) and Lab (flat grey floor with a 1 m grid, red X and blue Z axes through the centre). Both share the 6 x 6 m flat spawn at the map centre, outlined in white, with a 1.80 m reference mannequin near its front (+Z) edge. Maps are independent: each keeps its terrain, props and camera poses while the other is shown (frozen, not simulated); a map is generated on its first visit.
+F1 to cycle the performance overlay (compact FPS and frame-time graph by default, full, hidden), F2 the dev panel (terrain seed, biome parameters, regenerate, view), F4 to cycle terrain views (normal, biomes, altitude, slope), F5 to toggle contour lines, F3 to toggle chunk borders and info (or start with `--chunks`). F6 (or Camera mode in the Quick actions panel, top right) switches to and from the Map camera: Map shows the whole map from above without fog; drag orbits, shift + drag or right drag pans, wheel zooms. Map (Quick actions panel, or start with `--map world|lab`) switches between World (procedural relief) and Lab (flat grey floor with a 1 m grid, red X and blue Z axes through the centre). Both share the flat spawn at the map centre, outlined in white, sized to hold the parking row (one white-lined slot per vehicle, all sized for the largest) with a 1.80 m reference mannequin ahead of it, near the front (+Z) edge. Maps are independent: each keeps its terrain, props and camera poses while the other is shown (frozen, not simulated); a map is generated on its first visit.
 Close the window (Cmd+Q / Alt+F4) to quit.
 
 ### Shaders
@@ -45,7 +52,9 @@ dotnet publish src/Slowtrip.App -c Release -r <rid>   # linux-x64, win-x64, osx-
 | Path | Role |
 |---|---|
 | `src/Slowtrip.Sim` | Simulation. No reference to rendering, SDL or UI. Testable headless. |
-| `src/Slowtrip.Render` | SDL_GPU rendering (terrain, Dear ImGui). Reads sim state, never writes it. |
+| `src/Slowtrip.Physics` | Jolt rigid-body physics (JoltPhysicsSharp): world, bodies, ray casts, terrain collider. No SDL, rendering or UI. |
+| `src/Slowtrip.Vehicles` | Vehicle simulation: JSON definitions (`src/Slowtrip.App/Assets/Vehicles`), suspensions, tires, powertrain, parking. Testable headless. |
+| `src/Slowtrip.Render` | SDL_GPU rendering (terrain, props, dev vehicles, Dear ImGui). Reads sim state, never writes it. |
 | `src/Slowtrip.App` | Entry point, window, main loop, input, debug overlay. |
 | `tests/` | Unit tests (xUnit v3). |
 
