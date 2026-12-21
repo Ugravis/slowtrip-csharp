@@ -157,6 +157,12 @@ public sealed record SuspensionDefinition
 
     /// <summary>Leaf only: interleaf friction, as a fraction of the spring force.</summary>
     public float LeafFriction { get; set; } = 0.08f;
+
+    /// <summary>Leaf only, dev visual: main leaf length, eye to eye.</summary>
+    public float LeafLength { get; set; } = 1.24f;
+
+    /// <summary>Leaf only, dev visual: leaf width.</summary>
+    public float LeafWidth { get; set; } = 0.064f;
 }
 
 public sealed record WheelDefinition

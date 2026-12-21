@@ -62,6 +62,11 @@ public static class VehicleDefinitionLoader
             {
                 throw new InvalidDataException($"{d.Id}: solid axle at {axle.Forward} m needs 0 < springTrack <= track.");
             }
+
+            if (s.Spring == SpringKind.Leaf && (s.LeafLength <= 0f || s.LeafWidth <= 0f))
+            {
+                throw new InvalidDataException($"{d.Id}: leaf springs at {axle.Forward} m need a positive leafLength and leafWidth.");
+            }
         }
     }
 }

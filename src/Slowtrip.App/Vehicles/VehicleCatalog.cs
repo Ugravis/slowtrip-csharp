@@ -8,7 +8,7 @@ namespace Slowtrip.App.Vehicles;
 public sealed class VehicleCatalog
 {
     /// <summary>The vehicle the player starts in.</summary>
-    public const string StartVehicleId = "pickup_ifs";
+    public const string StartVehicleId = "pickup_hd_coil";
 
     private const string ResourcePrefix = "Vehicles/";
 

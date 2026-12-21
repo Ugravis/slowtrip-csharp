@@ -93,7 +93,10 @@
   "AboveGround": "au-dessus du sol",
 
   "VehiclePickupIfs": "Pickup indépendant",
-  "VehiclePickupSolid": "Pickup ponts rigides",
+  "VehiclePickupHdIfsCoil": "Pickup lourd, indépendant + pont hélico",
+  "VehiclePickupHdIfsLeaf": "Pickup lourd, indépendant + pont à lames",
+  "VehiclePickupHdCoil": "Pickup lourd, ponts hélico",
+  "VehiclePickupHdLeaf": "Pickup lourd, ponts à lames",
 
   "HudEngine": "Moteur (I)",
   "HudHandbrake": "Frein à main (P)",
