@@ -89,5 +89,6 @@
   "VehiclePickupSolid": "Pickup ponts rigides",
 
   "HudEngine": "Moteur (I)",
-  "HudHandbrake": "Frein à main (P)"
+  "HudHandbrake": "Frein à main (P)",
+  "HudHeadlights": "Phares (L)"
 }

@@ -89,5 +89,6 @@
   "VehiclePickupSolid": "Solid-axle pickup",
 
   "HudEngine": "Engine (I)",
-  "HudHandbrake": "Handbrake (P)"
+  "HudHandbrake": "Handbrake (P)",
+  "HudHeadlights": "Headlights (L)"
 }

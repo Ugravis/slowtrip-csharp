@@ -36,6 +36,9 @@ public sealed unsafe class FreeCameraController
     /// <inheritdoc cref="MouseLook.ReleaseCursor"/>
     public void ReleaseCursor() => _mouse.ReleaseCursor();
 
+    /// <inheritdoc cref="MouseLook.Capture"/>
+    public void Capture() => _mouse.Capture();
+
     /// <param name="uiWantsMouse">True when the cursor is over the UI: clicks then never capture.</param>
     public void ProcessEvent(in SDL_Event e, bool uiWantsMouse)
     {

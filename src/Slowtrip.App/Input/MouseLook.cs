@@ -31,8 +31,30 @@ public sealed unsafe class MouseLook
     /// <inheritdoc cref="FreeCameraLogic.TakeLook"/>
     public Vector2 TakeLook() => Logic.TakeLook();
 
-    /// <summary>Locks the cursor: motion drives the view.</summary>
-    public void Capture() => Apply(Logic.Capture());
+    /// <summary>
+    /// Locks the cursor: motion drives the view. Re-applies relative mode when already captured:
+    /// the OS may have ignored it (macOS, before the window has focus) while SDL believes it set.
+    /// Brings the pointer over the window first when it is elsewhere.
+    /// </summary>
+    public void Capture()
+    {
+        var actions = Logic.Capture();
+        if (actions == CursorActions.None && Logic.Captured)
+        {
+            SetRelativeMode(false, cursorVisible: true); // SDL skips setting the state it believes in.
+            actions = CursorActions.Capture;
+        }
+
+        // macOS: relative mode only takes hold with the pointer over the window (mouse focus).
+        if ((actions & CursorActions.Capture) != 0 && SDL_GetMouseFocus() != _window)
+        {
+            int w, h;
+            SDL_GetWindowSize(_window, &w, &h);
+            SDL_WarpMouseInWindow(_window, w * 0.5f, h * 0.5f);
+        }
+
+        Apply(actions);
+    }
 
     /// <summary>Frees the cursor and ends any drag, e.g. when another controller takes over.</summary>
     public void ReleaseCursor() => Apply(Logic.OnFocusLost());
