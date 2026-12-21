@@ -1,5 +1,6 @@
 using System.Numerics;
 using Hexa.NET.ImGui;
+using Slowtrip.App.Localization;
 using Slowtrip.Render.Terrain;
 using Slowtrip.Sim.Terrain;
 
@@ -71,9 +72,10 @@ public sealed unsafe class DevPanel
         {
             Width = ImGui.GetWindowSize().X;
             _committed = false;
-            if (UiWidgets.PanelHeader("Dev panel (F2)"u8, ref _collapsed))
+            if (UiWidgets.PanelHeader(UiText.Text(TextId.DevPanelTitle), ref _collapsed))
             {
                 Span<byte> buf = stackalloc byte[160];
+                DrawInterface();
                 DrawView(ref view);
                 DrawMap(buf, map);
                 DrawRelief();
@@ -92,34 +94,34 @@ public sealed unsafe class DevPanel
 
     private static void DrawCamera(Span<byte> buf, TerrainMap map, Vector3 cameraPosition, ref float cameraSpeed)
     {
-        if (!UiWidgets.BeginSection("Camera"u8))
+        if (!UiWidgets.BeginSection(UiText.Label(TextId.SectionCamera)))
         {
             return;
         }
 
-        UiWidgets.Slider("Speed (m/s)"u8, ref cameraSpeed, 1f, 500f, "F0", logarithmic: true);
+        UiWidgets.Slider(UiText.Label(TextId.CameraSpeed), ref cameraSpeed, 1f, 500f, "F0", logarithmic: true);
         var biome = map.BiomeAt(cameraPosition.X, cameraPosition.Z);
-        ImGuiText.Line(buf, $"Ground {map.SampleHeight(cameraPosition.X, cameraPosition.Z):F1} m   biome ");
+        ImGuiText.Line(buf, $"{UiText.Text(TextId.Ground)} {map.SampleHeight(cameraPosition.X, cameraPosition.Z):F1} m   {UiText.Text(TextId.Biome)} ");
         ImGui.SameLine(0f, 0f);
-        ImGui.TextUnformatted(BiomeName(biome));
+        ImGui.TextUnformatted(UiText.Text(UiNames.Biome(biome)));
         UiWidgets.EndSection();
     }
 
     private static void DrawView(ref TerrainView view)
     {
-        if (!UiWidgets.BeginSection("View"u8))
+        if (!UiWidgets.BeginSection(UiText.Label(TextId.SectionView)))
         {
             return;
         }
 
-        UiWidgets.RowLabel("Mode (F4)"u8);
+        UiWidgets.RowLabel(UiText.Text(TextId.ViewMode));
         ImGui.SetNextItemWidth(-float.Epsilon);
-        if (ImGui.BeginCombo("##mode"u8, TerrainView.Name(view.Mode)))
+        if (ImGui.BeginCombo("##mode"u8, UiText.Text(UiNames.ViewMode(view.Mode))))
         {
             for (var i = 0; i < TerrainView.ModeCount; i++)
             {
                 var mode = (TerrainViewMode)i;
-                if (ImGui.Selectable(TerrainView.Name(mode), mode == view.Mode))
+                if (ImGui.Selectable(UiText.Label(UiNames.ViewMode(mode)), mode == view.Mode))
                 {
                     view.Mode = mode;
                 }
@@ -129,7 +131,7 @@ public sealed unsafe class DevPanel
         }
 
         var contours = view.Contours;
-        UiWidgets.RowLabel("Contour lines (F5)"u8);
+        UiWidgets.RowLabel(UiText.Text(TextId.ContourLines));
         if (UiWidgets.Checkbox("##contours"u8, ref contours))
         {
             view.Contours = contours;
@@ -138,11 +140,11 @@ public sealed unsafe class DevPanel
         if (contours)
         {
             var interval = view.ContourInterval;
-            UiWidgets.Slider("Interval (m)"u8, ref interval, 1f, 50f, "F0");
+            UiWidgets.Slider(UiText.Label(TextId.ContourInterval), ref interval, 1f, 50f, "F0");
             view.ContourInterval = interval;
 
             var major = view.MajorContourEvery;
-            UiWidgets.Slider("Major every"u8, ref major, 1, 10);
+            UiWidgets.Slider(UiText.Label(TextId.MajorContourEvery), ref major, 1, 10);
             view.MajorContourEvery = major;
         }
 
@@ -151,21 +153,21 @@ public sealed unsafe class DevPanel
 
     private void DrawMap(Span<byte> buf, TerrainMap map)
     {
-        if (!UiWidgets.BeginSection("Map"u8))
+        if (!UiWidgets.BeginSection(UiText.Label(TextId.SectionMap)))
         {
             return;
         }
 
         var s = map.Settings;
         ImGui.PushStyleColor(ImGuiCol.Text, UiTheme.TextDim);
-        ImGuiText.Line(buf, $"Layout {s.ChunksX}x{s.ChunksZ} chunks x {s.ChunkCells} cells");
-        ImGuiText.Line(buf, $"Size {s.WorldSizeX:F0} x {s.WorldSizeZ:F0} m, cell {s.CellSize:F1} m");
-        ImGuiText.Line(buf, $"Seed {s.Seed}");
-        ImGuiText.Line(buf, $"Generated in {LastGenerationMs:F1} ms");
+        ImGuiText.Line(buf, $"{UiText.Text(TextId.MapLayout)} {s.ChunksX}x{s.ChunksZ} {UiText.Text(TextId.Chunks)} x {s.ChunkCells} {UiText.Text(TextId.Cells)}");
+        ImGuiText.Line(buf, $"{UiText.Text(TextId.MapSize)} {s.WorldSizeX:F0} x {s.WorldSizeZ:F0} m, {UiText.Text(TextId.Cell)} {s.CellSize:F1} m");
+        ImGuiText.Line(buf, $"{UiText.Text(TextId.Seed)} {s.Seed}");
+        ImGuiText.Line(buf, $"{UiText.Text(TextId.GeneratedIn)} {LastGenerationMs:F1} ms");
         ImGui.PopStyleColor();
 
         var seed = _edit.Seed;
-        UiWidgets.RowLabel("Seed"u8);
+        UiWidgets.RowLabel(UiText.Text(TextId.Seed));
         ImGui.SetNextItemWidth(-float.Epsilon);
         if (ImGui.InputScalar("##seed"u8, ImGuiDataType.U64, &seed))
         {
@@ -175,7 +177,7 @@ public sealed unsafe class DevPanel
         _committed |= ImGui.IsItemDeactivatedAfterEdit();
 
         var auto = AutoRegenerate;
-        UiWidgets.RowLabel("Auto regenerate"u8);
+        UiWidgets.RowLabel(UiText.Text(TextId.AutoRegenerate));
         if (UiWidgets.Checkbox("##auto"u8, ref auto))
         {
             AutoRegenerate = auto;
@@ -183,25 +185,22 @@ public sealed unsafe class DevPanel
 
         // One row of three: narrower padding so the labels fit the fixed panel width.
         ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, ImGui.GetStyle().FramePadding with { X = UiTheme.Scaled(3f) });
-        if (UiWidgets.Segment("Random"u8, false, 0, 3))
+        if (UiWidgets.Segment(UiText.Label(TextId.Random), false, 0, 3))
         {
             _edit = _edit with { Seed = (ulong)Random.Shared.NextInt64() };
             _regenerate = true;
         }
 
-        if (ImGui.IsItemHovered())
-        {
-            ImGui.SetTooltip("Random seed"u8);
-        }
+        UiWidgets.Tooltip(UiText.Text(TextId.RandomSeed));
 
-        if (UiWidgets.Segment("Defaults"u8, false, 1, 3))
+        if (UiWidgets.Segment(UiText.Label(TextId.Defaults), false, 1, 3))
         {
             _edit = TerrainSettings.For(_edit.Kind) with { Seed = _edit.Seed };
             _regenerate = true;
         }
 
         // Accent-filled: the main action of the row.
-        if (UiWidgets.Segment("Regenerate"u8, true, 2, 3))
+        if (UiWidgets.Segment(UiText.Label(TextId.Regenerate), true, 2, 3))
         {
             _regenerate = true;
         }
@@ -213,7 +212,7 @@ public sealed unsafe class DevPanel
 
     private void DrawRelief()
     {
-        if (!UiWidgets.BeginSection("Relief"u8))
+        if (!UiWidgets.BeginSection(UiText.Label(TextId.SectionRelief)))
         {
             return;
         }
@@ -223,17 +222,17 @@ public sealed unsafe class DevPanel
         var wavelength = e.BaseWavelength;
         var octaves = e.Octaves;
         var jitter = e.Jitter;
-        Slider("Mountain relief (m)"u8, ref heightScale, 0f, 250f);
-        Slider("Detail wavelength (m)"u8, ref wavelength, 50f, 1000f);
-        _committed |= (UiWidgets.Slider("Detail octaves"u8, ref octaves, 1, 8) & SliderResult.Committed) != 0;
-        Slider("Grid jitter"u8, ref jitter, 0f, 0.45f, "F2");
+        Slider(UiText.Label(TextId.MountainRelief), ref heightScale, 0f, 250f);
+        Slider(UiText.Label(TextId.DetailWavelength), ref wavelength, 50f, 1000f);
+        _committed |= (UiWidgets.Slider(UiText.Label(TextId.DetailOctaves), ref octaves, 1, 8) & SliderResult.Committed) != 0;
+        Slider(UiText.Label(TextId.GridJitter), ref jitter, 0f, 0.45f, "F2");
         _edit = e with { HeightScale = heightScale, BaseWavelength = wavelength, Octaves = octaves, Jitter = jitter };
         UiWidgets.EndSection();
     }
 
     private void DrawBiomes()
     {
-        if (!UiWidgets.BeginSection("Biomes"u8))
+        if (!UiWidgets.BeginSection(UiText.Label(TextId.SectionBiomes)))
         {
             return;
         }
@@ -257,30 +256,30 @@ public sealed unsafe class DevPanel
         var flatBonus = b.FlatTreeLineBonus;
         var snow = b.SnowLine;
 
-        Slider("Region size (m)"u8, ref region, 100f, 3000f, "F0");
-        Slider("Warp (m)"u8, ref warp, 0f, 300f, "F0");
-        Slider("Blend width"u8, ref blend, 0.01f, 0.25f, "F2");
-        if (UiWidgets.BeginSection("Thresholds"u8))
+        Slider(UiText.Label(TextId.RegionSize), ref region, 100f, 3000f, "F0");
+        Slider(UiText.Label(TextId.Warp), ref warp, 0f, 300f, "F0");
+        Slider(UiText.Label(TextId.BlendWidth), ref blend, 0.01f, 0.25f, "F2");
+        if (UiWidgets.BeginSection(UiText.Label(TextId.SectionThresholds)))
         {
-            Slider("Hills"u8, ref hillsT, 0f, 1f, "F2");
-            Slider("Mountains"u8, ref mountainsT, 0f, 1f, "F2");
-            Slider("Lakes"u8, ref lakeT, 0f, 1f, "F2");
+            Slider(UiText.Label(TextId.ThresholdHills), ref hillsT, 0f, 1f, "F2");
+            Slider(UiText.Label(TextId.ThresholdMountains), ref mountainsT, 0f, 1f, "F2");
+            Slider(UiText.Label(TextId.ThresholdLakes), ref lakeT, 0f, 1f, "F2");
             UiWidgets.EndSection();
         }
 
-        if (UiWidgets.BeginSection("Heights (m)"u8))
+        if (UiWidgets.BeginSection(UiText.Label(TextId.SectionHeights)))
         {
-            Slider("Water level"u8, ref water, -20f, 40f);
-            Slider("Plains height"u8, ref plainsH, -10f, 40f);
-            Slider("Plains relief"u8, ref plainsR, 0f, 20f);
-            Slider("Hills height"u8, ref hillsH, 0f, 60f);
-            Slider("Hills relief"u8, ref hillsR, 0f, 80f);
-            Slider("Mountains foot"u8, ref mountainsH, 0f, 80f);
-            Slider("Lake depth"u8, ref lakeDepth, 0f, 40f);
-            Slider("Bank width"u8, ref bank, 0f, 10f);
-            Slider("Tree line (steep)"u8, ref treeLine, 0f, 250f);
-            Slider("Flat ground bonus"u8, ref flatBonus, 0f, 100f);
-            Slider("Snow line"u8, ref snow, 0f, 300f);
+            Slider(UiText.Label(TextId.WaterLevel), ref water, -20f, 40f);
+            Slider(UiText.Label(TextId.PlainsHeight), ref plainsH, -10f, 40f);
+            Slider(UiText.Label(TextId.PlainsRelief), ref plainsR, 0f, 20f);
+            Slider(UiText.Label(TextId.HillsHeight), ref hillsH, 0f, 60f);
+            Slider(UiText.Label(TextId.HillsRelief), ref hillsR, 0f, 80f);
+            Slider(UiText.Label(TextId.MountainsFoot), ref mountainsH, 0f, 80f);
+            Slider(UiText.Label(TextId.LakeDepth), ref lakeDepth, 0f, 40f);
+            Slider(UiText.Label(TextId.BankWidth), ref bank, 0f, 10f);
+            Slider(UiText.Label(TextId.TreeLine), ref treeLine, 0f, 250f);
+            Slider(UiText.Label(TextId.FlatGroundBonus), ref flatBonus, 0f, 100f);
+            Slider(UiText.Label(TextId.SnowLine), ref snow, 0f, 300f);
             UiWidgets.EndSection();
         }
 
@@ -314,11 +313,27 @@ public sealed unsafe class DevPanel
     private void Slider(ReadOnlySpan<byte> label, ref float value, float min, float max, string format = "F1") =>
         _committed |= (UiWidgets.Slider(label, ref value, min, max, format) & SliderResult.Committed) != 0;
 
-    private static ReadOnlySpan<byte> BiomeName(Biome biome) => biome switch
+    /// <summary>Language selector: one segment per language, each named in its own language.</summary>
+    private static void DrawInterface()
     {
-        Biome.Plains => "plains"u8,
-        Biome.Hills => "hills"u8,
-        Biome.Mountains => "mountains"u8,
-        _ => "lake"u8,
-    };
+        if (!UiWidgets.BeginSection(UiText.Label(TextId.SectionInterface)))
+        {
+            return;
+        }
+
+        UiWidgets.RowLabel(UiText.Text(TextId.Language));
+        if (UiWidgets.Segment("EN###lang-en"u8, UiText.Language == Language.English, 0, 2))
+        {
+            UiText.SetLanguage(Language.English);
+        }
+
+        UiWidgets.Tooltip(UiText.NativeName(Language.English));
+        if (UiWidgets.Segment("FR###lang-fr"u8, UiText.Language == Language.French, 1, 2))
+        {
+            UiText.SetLanguage(Language.French);
+        }
+
+        UiWidgets.Tooltip(UiText.NativeName(Language.French));
+        UiWidgets.EndSection();
+    }
 }

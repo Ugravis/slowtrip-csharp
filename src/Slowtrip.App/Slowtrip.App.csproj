@@ -11,9 +11,12 @@
     <!-- JetBrains Mono NL 2.304, OFL license: jetbrains-mono-OFL.txt. -->
     <EmbeddedResource Include="Assets/Fonts/JetBrainsMonoNL-Regular.ttf" LogicalName="Fonts/JetBrainsMonoNL-Regular.ttf" />
     <EmbeddedResource Include="Assets/Fonts/JetBrainsMonoNL-SemiBold.ttf" LogicalName="Fonts/JetBrainsMonoNL-SemiBold.ttf" />
+    <!-- UI strings, one file per language (see Localization/UiText.cs). -->
+    <EmbeddedResource Include="Assets/Locales/*.json" LogicalName="Locales/%(Filename)%(Extension)" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../Slowtrip.Input/Slowtrip.Input.csproj" />
+    <ProjectReference Include="../Slowtrip.Localization/Slowtrip.Localization.csproj" />
     <ProjectReference Include="../Slowtrip.Render/Slowtrip.Render.csproj" />
     <ProjectReference Include="../Slowtrip.Sim/Slowtrip.Sim.csproj" />
   </ItemGroup>

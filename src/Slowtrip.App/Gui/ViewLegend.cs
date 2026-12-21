@@ -1,6 +1,8 @@
 using System.Numerics;
 using Hexa.NET.ImGui;
+using Slowtrip.App.Localization;
 using Slowtrip.Render.Terrain;
+using Slowtrip.Sim.Terrain;
 
 namespace Slowtrip.App.Gui;
 
@@ -12,8 +14,6 @@ public static unsafe class ViewLegend
 {
     private const ImGuiWindowFlags Flags = ImGuiWindowFlags.NoDecoration | ImGuiWindowFlags.AlwaysAutoResize
         | ImGuiWindowFlags.NoSavedSettings | ImGuiWindowFlags.NoFocusOnAppearing | ImGuiWindowFlags.NoNav | ImGuiWindowFlags.NoInputs;
-
-    private static readonly string[] BiomeNames = ["Plains", "Hills", "Mountains", "Lake"];
 
     public static void Draw(in TerrainView view)
     {
@@ -28,7 +28,7 @@ public static unsafe class ViewLegend
         if (ImGui.Begin("legend"u8, Flags))
         {
             Span<byte> buf = stackalloc byte[96];
-            ImGui.TextUnformatted(TerrainView.Name(view.Mode));
+            ImGui.TextUnformatted(UiText.Text(UiNames.ViewMode(view.Mode)));
             ImGui.Separator();
             switch (view.Mode)
             {
@@ -37,7 +37,7 @@ public static unsafe class ViewLegend
                     for (var i = 0; i < biomes.Length; i++)
                     {
                         Swatch(biomes[i]);
-                        ImGuiText.Line(buf, $"{BiomeNames[i]}");
+                        ImGui.TextUnformatted(UiText.Text(UiNames.Biome((Biome)i)));
                     }
 
                     break;
@@ -52,7 +52,7 @@ public static unsafe class ViewLegend
             if (view.Contours)
             {
                 ImGui.Separator();
-                ImGuiText.Line(buf, $"Contours every {view.ContourInterval:F0} m, thick every {view.ContourInterval * view.MajorContourEvery:F0} m");
+                ImGuiText.Line(buf, $"{UiText.Text(TextId.ContoursEvery)} {view.ContourInterval:F0} m, {UiText.Text(TextId.ThickEvery)} {view.ContourInterval * view.MajorContourEvery:F0} m");
             }
         }
 

@@ -5,6 +5,7 @@ using SDL;
 using Slowtrip.App.Diagnostics;
 using Slowtrip.App.Gui;
 using Slowtrip.App.Input;
+using Slowtrip.App.Localization;
 using Slowtrip.App.Platform;
 using Slowtrip.Input;
 using Slowtrip.Render;
@@ -74,6 +75,7 @@ public sealed unsafe class Game : IDisposable
         _frameRenderer = new FrameRenderer(_gpu, _active.TerrainRenderer, _active.PropRenderer, _debugLines, _guiRenderer);
         _cameraController = new FreeCameraController(_window);
         _mapCameraController = new MapCameraController(_window) { GroundHeight = Terrain.SampleHeight };
+        UiText.Load();
         _devPanel = new DevPanel(Terrain.Settings);
         ResetCameras();
     }

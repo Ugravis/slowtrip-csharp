@@ -103,13 +103,14 @@ public static unsafe class UiWidgets
 
     /// <summary>
     /// Starts a labelled row: dimmed label, cut with an ellipsis (full text in a tooltip) when longer
-    /// than its column. The cursor is left on the value column.
+    /// than its column. Text from "##" on is an ID, not shown. The cursor is left on the value column.
     /// </summary>
     public static void RowLabel(ReadOnlySpan<byte> label)
     {
         var valueX = ImGui.GetStyle().WindowPadding.X + UiTheme.Scaled(UiTheme.ValueColumnX);
         var width = valueX - ImGui.GetCursorPosX() - ImGui.GetStyle().ItemSpacing.X;
-        TruncatedText(label, width, UiTheme.TextDimU32);
+        var hidden = label.IndexOf("##"u8);
+        TruncatedText(hidden < 0 ? label : label[..hidden], width, UiTheme.TextDimU32);
         ImGui.SameLine(valueX);
     }
 
@@ -144,6 +145,17 @@ public static unsafe class UiWidgets
 
         ImGui.Dummy(new Vector2(maxWidth, ImGui.GetFrameHeight()));
         if (truncated && ImGui.IsItemHovered())
+        {
+            ImGui.BeginTooltip();
+            ImGui.TextUnformatted(text);
+            ImGui.EndTooltip();
+        }
+    }
+
+    /// <summary>Tooltip of the last item, while hovered. The text is shown as is, never read as a printf format.</summary>
+    public static void Tooltip(ReadOnlySpan<byte> text, ImGuiHoveredFlags flags = ImGuiHoveredFlags.None)
+    {
+        if (ImGui.IsItemHovered(flags))
         {
             ImGui.BeginTooltip();
             ImGui.TextUnformatted(text);

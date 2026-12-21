@@ -1,5 +1,6 @@
 using System.Numerics;
 using Hexa.NET.ImGui;
+using Slowtrip.App.Localization;
 using Slowtrip.App.Gui;
 using Slowtrip.Render;
 using Slowtrip.Render.Terrain;
@@ -156,12 +157,12 @@ public sealed unsafe class PerfOverlay
         {
             Span<byte> buf = stackalloc byte[160];
             var s = map.Settings;
-            ImGuiText.Line(buf, $"Map {s.ChunksX}x{s.ChunksZ} chunks of {s.ChunkCells} cells ({s.WorldSizeX:F0} x {s.WorldSizeZ:F0} m)");
+            ImGuiText.Line(buf, $"{UiText.Text(TextId.ChunksMap)} {s.ChunksX}x{s.ChunksZ} {UiText.Text(TextId.ChunksOf)} {s.ChunkCells} {UiText.Text(TextId.Cells)} ({s.WorldSizeX:F0} x {s.WorldSizeZ:F0} m)");
 
             var (cx, cz) = view.CameraChunk;
             if (cx < 0)
             {
-                ImGuiText.Line(buf, $"Camera outside the map");
+                ImGui.TextUnformatted(UiText.Text(TextId.OutsideMap));
             }
             else
             {
@@ -169,8 +170,8 @@ public sealed unsafe class PerfOverlay
                 var localX = (int)(p.X / s.CellSize) - (cx * s.ChunkCells);
                 var localZ = (int)(p.Z / s.CellSize) - (cz * s.ChunkCells);
                 var ground = map.SampleHeight(p.X, p.Z);
-                ImGuiText.Line(buf, $"Chunk {cx}, {cz}   cell {localX}, {localZ}   version {map.GetChunk(cx, cz).Version}");
-                ImGuiText.Line(buf, $"Ground {ground:F1} m   above ground {p.Y - ground:F1} m");
+                ImGuiText.Line(buf, $"{UiText.Text(TextId.Chunk)} {cx}, {cz}   {UiText.Text(TextId.Cell)} {localX}, {localZ}   {UiText.Text(TextId.Version)} {map.GetChunk(cx, cz).Version}");
+                ImGuiText.Line(buf, $"{UiText.Text(TextId.Ground)} {ground:F1} m   {UiText.Text(TextId.AboveGround)} {p.Y - ground:F1} m");
             }
         }
 

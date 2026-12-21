@@ -60,14 +60,6 @@ public record struct TerrainView
     public const float SpawnLineOpacity = 0.7f;
 
     public static TerrainView Default => new() { Mode = TerrainViewMode.Normal, ContourInterval = 5f, MajorContourEvery = 5, AltitudeMax = 150f };
-
-    public static ReadOnlySpan<byte> Name(TerrainViewMode mode) => mode switch
-    {
-        TerrainViewMode.Biomes => "Biomes"u8,
-        TerrainViewMode.Altitude => "Altitude"u8,
-        TerrainViewMode.Slope => "Slope"u8,
-        _ => "Normal"u8,
-    };
 }
 
 /// <summary>Colors of the debug views. Single source for the shader uniforms and the on-screen legend.</summary>
