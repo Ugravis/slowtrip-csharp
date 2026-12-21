@@ -67,6 +67,9 @@ public sealed record ChassisDefinition
     /// <summary>Forward offset of the centre of mass from the origin.</summary>
     public float CenterOfMassForward { get; init; }
 
+    /// <summary>Centre of mass in vehicle space, from <see cref="CenterOfMassHeight"/> and <see cref="CenterOfMassForward"/>.</summary>
+    public System.Numerics.Vector3 CenterOfMass => new(0f, CenterOfMassHeight, -CenterOfMassForward);
+
     /// <summary>Visual and collision: length of the cab, which sits on the lower body, centred on it.</summary>
     public float CabLength { get; set; } = 2f;
 
