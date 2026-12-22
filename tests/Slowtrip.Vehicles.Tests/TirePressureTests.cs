@@ -350,6 +350,86 @@ public class TirePressureTests
         Assert.True(shakes < 15, $"Hubs shook {shakes} times.");
     }
 
+    /// <summary>A wheel losing the ground falls as fast as its damper lets it: it is never found hanging a step later.</summary>
+    [Theory]
+    [InlineData("pickup_ifs", StationId.CrossAxle)]
+    [InlineData("pickup_hd_leaf", StationId.CrossAxle)]
+    [InlineData("pickup_hd_ifs_coil", StationId.CrossAxle)]
+    [InlineData("pickup_hd_ifs_coil", StationId.StepsAndStairs)]
+    public void HangingWheels_FallWithoutJumping(string id, StationId station)
+    {
+        var map = new MapInstance(TerrainSettings.Lab);
+        var course = LabCourse.Build(map.Spawn, TerrainSettings.LabGroundHeight);
+        using var world = new PhysicsWorld(2048);
+        TerrainCollider.Build(world, map.Terrain);
+        CourseCollider.Build(world, course.Solids, i => LabCourse.SurfaceOf((StationId)i));
+        var s = course.Stations[(int)station];
+        var heading = Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.Atan2(-s.Heading.X, -s.Heading.Y));
+        var vehicle = new Vehicle(TestWorld.Load(id), world, s.Entry + new Vector3(0f, 0.05f, 0f), heading);
+        vehicle.ToggleEngine();
+        vehicle.ToggleHandbrake();
+        vehicle.ToggleFourWheelDrive();
+        var last = new float[vehicle.Wheels.Length];
+        var fall = 0f;
+        for (var step = 0; step < 2400; step++)
+        {
+            vehicle.Controls = new VehicleControls { Drive = vehicle.ForwardSpeed < 4f ? 0.5f : 0f };
+            vehicle.Step(world, TestWorld.Step);
+            world.Step(TestWorld.Step);
+            vehicle.EndStep();
+            for (var i = 0; i < last.Length; i++)
+            {
+                fall = step > 0 ? MathF.Max(fall, last[i] - vehicle.Wheels[i].Compression) : 0f;
+                last[i] = vehicle.Wheels[i].Compression;
+            }
+        }
+
+        Assert.True(fall < 0.045f, $"A wheel dropped {fall:F3} m in one step.");
+    }
+
+    /// <summary>
+    /// Crawling over rocks up to 75 cm: whatever the sweep finds beside or under a wheel, the vehicle
+    /// is lifted over them, not thrown.
+    /// </summary>
+    [Theory]
+    [InlineData(1.5f, 0f, 2.4f, 115f)]
+    [InlineData(1.5f, -1.2f, 1.1f, 55f)]
+    [InlineData(1.5f, 0f, 1.1f, 85f)]
+    [InlineData(3f, 0f, 1.1f, 85f)]
+    public void Rocks_DoNotThrowTheVehicle(float speed, float side, float pressure, float from)
+    {
+        var map = new MapInstance(TerrainSettings.Lab);
+        var course = LabCourse.Build(map.Spawn, TerrainSettings.LabGroundHeight);
+        using var world = new PhysicsWorld(2048);
+        TerrainCollider.Build(world, map.Terrain);
+        CourseCollider.Build(world, course.Solids, i => LabCourse.SurfaceOf((StationId)i));
+        var station = course.Stations[(int)StationId.RockGarden];
+        var heading = Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.Atan2(-station.Heading.X, -station.Heading.Y));
+        var right = Vector3.Transform(Vector3.UnitX, heading);
+        var start = station.Entry + (right * side) + Vector3.Transform(new Vector3(0f, 1f, -from), heading);
+        var vehicle = new Vehicle(TestWorld.Load("pickup_ifs"), world, start, heading) { TirePressureTarget = pressure };
+        vehicle.ToggleEngine();
+        vehicle.ToggleHandbrake();
+        vehicle.ToggleFourWheelDrive();
+        var thrown = 0f;
+        for (var step = 0; step < 3000; step++)
+        {
+            var off = Vector3.Dot(vehicle.Body.Position - start, right);
+            var turned = Vector3.Dot(Vector3.Transform(-Vector3.UnitZ, vehicle.Body.Rotation), right);
+            vehicle.Controls = new VehicleControls
+            {
+                Drive = step > 120 && vehicle.ForwardSpeed < speed ? 0.7f : 0f,
+                Steer = Math.Clamp((-0.3f * off) - (2f * turned), -1f, 1f),
+            };
+            vehicle.Step(world, TestWorld.Step);
+            world.Step(TestWorld.Step);
+            vehicle.EndStep();
+            thrown = step > 240 ? MathF.Max(thrown, vehicle.Body.LinearVelocity.Y) : 0f;
+        }
+
+        Assert.True(thrown < 1.6f, $"Thrown up at {thrown:F1} m/s.");
+    }
+
     /// <summary>Jolt sometimes reports ground far below as a deep overlap at the start: the sweep must not pass it on.</summary>
     [Fact]
     public void WheelSweep_OnAPlane_NeverReportsAFalseOverlap()
@@ -370,17 +450,23 @@ public class TirePressureTests
     }
 
     /// <summary>
-    /// Driven at 5 m/s into a ledge about as high as the hub: the wheels hit it and stop, or climb it.
+    /// Driven into a ledge about as high as the hub, or a little lower: the wheels hit it and stop, or climb it.
     /// They are never found on top of it, which threw the vehicle in the air.
     /// </summary>
     [Theory]
-    [InlineData("pickup_ifs", 0.35f, 2.4f)]
-    [InlineData("pickup_ifs", 0.35f, 1.1f)]
-    [InlineData("pickup_ifs", 0.45f, 2.4f)]
-    [InlineData("pickup_hd_leaf", 0.45f, 2.4f)]
-    [InlineData("pickup_hd_leaf", 0.45f, 1.1f)]
-    [InlineData("pickup_hd_leaf", 0.6f, 1.1f)]
-    public void LedgeAtHubHeight_DoesNotThrowTheVehicle(string id, float height, float pressure)
+    [InlineData("pickup_ifs", 0.35f, 2.4f, 5f)]
+    [InlineData("pickup_ifs", 0.35f, 1.1f, 5f)]
+    [InlineData("pickup_ifs", 0.45f, 2.4f, 5f)]
+    [InlineData("pickup_hd_leaf", 0.45f, 2.4f, 5f)]
+    [InlineData("pickup_hd_leaf", 0.45f, 1.1f, 5f)]
+    [InlineData("pickup_hd_leaf", 0.6f, 1.1f, 5f)]
+    [InlineData("pickup_ifs", 0.33f, 2.4f, 5f)]
+    [InlineData("pickup_ifs", 0.3f, 1.1f, 8f)]
+    [InlineData("pickup_hd_leaf", 0.42f, 2.4f, 8f)]
+    [InlineData("pickup_hd_leaf", 0.39f, 1.1f, 5f)]
+    [InlineData("pickup_hd_ifs_coil", 0.42f, 2.4f, 8f)]
+    [InlineData("pickup_hd_ifs_coil", 0.39f, 1.1f, 8f)]
+    public void LedgeAtHubHeight_DoesNotThrowTheVehicle(string id, float height, float pressure, float speed)
     {
         using var world = new TestWorld();
         AddStep(world, face: -9f, height);
@@ -395,7 +481,7 @@ public class TirePressureTests
         var climb = 0f;
         for (var step = 0; step < 600; step++)
         {
-            vehicle.Controls = new VehicleControls { Drive = vehicle.ForwardSpeed < 5f ? 0.7f : 0f };
+            vehicle.Controls = new VehicleControls { Drive = vehicle.ForwardSpeed < speed ? 0.7f : 0f };
             world.Run(vehicle, TestWorld.Step);
             rise = MathF.Max(rise, vehicle.Body.Position.Y - start);
             climb = MathF.Max(climb, vehicle.Body.LinearVelocity.Y);
