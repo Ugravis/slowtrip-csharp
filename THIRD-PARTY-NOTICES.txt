@@ -21,6 +21,11 @@ freely, subject to the following restrictions:
    misrepresented as being the original software.
 3. This notice may not be removed or altered from any source distribution.
 
+=== Windows builds only ===
+
+Microsoft Visual C++ Runtime (vcruntime140.dll, vcruntime140_1.dll)
+Copyright (c) Microsoft Corporation. Redistributed under the Visual Studio license terms.
+
 === MIT License ===
 
 - Jolt Physics - Copyright 2021 Jorrit Rouwe

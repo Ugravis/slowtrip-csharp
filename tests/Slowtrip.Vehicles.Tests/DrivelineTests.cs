@@ -294,9 +294,7 @@ public class DrivelineTests
         vehicle.Controls = new VehicleControls { Drive = 1f, Steer = 0.3f };
         world.Run(vehicle, 1f);
 
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        world.Run(vehicle, 4f);
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Allocations.AssertNone(() => world.Run(vehicle, 4f));
         Assert.True(vehicle.LowRange && vehicle.FourWheelDrive && vehicle.DiffLocked);
         Assert.True(vehicle.ForwardSpeed > 1f, $"{vehicle.ForwardSpeed:F2} m/s.");
         Assert.True(Vector3.Transform(Vector3.UnitY, vehicle.Body.Rotation).Y > 0.95f);

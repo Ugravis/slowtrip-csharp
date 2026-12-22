@@ -1,4 +1,5 @@
 using Slowtrip.App;
+using Slowtrip.App.Localization;
 using Slowtrip.App.Platform;
 
 using Slowtrip.Sim.Terrain;
@@ -14,6 +15,14 @@ using Slowtrip.Sim.Terrain;
 //   --quick-menu: keeps the quick menu open, as if X were held (to measure or tune it).
 //   --view:      starts in a terrain view: normal, biomes, altitude or slope (same as F4).
 //   --contours:  starts with contour lines (same as F5).
+//   --info:      prints the version and the startup language, then exits without opening a window.
+if (args.Contains("--info"))
+{
+    UiText.Load();
+    Console.WriteLine($"slowtrip {typeof(Game).Assembly.GetName().Version}, language: {UiText.Language}");
+    return 0;
+}
+
 var benchmarkSeconds = 0.0;
 ulong? seedArg = null;
 var map = MapKind.Lab;

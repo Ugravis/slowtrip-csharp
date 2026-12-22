@@ -258,9 +258,7 @@ public class MultiAxleTests
         using var world = new TestWorld();
         var vehicle = Start(world, id);
         Drive(world, vehicle, 15f, steer: 0.5f, seconds: 1f);
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        Drive(world, vehicle, 15f, steer: 0.5f, seconds: 2f);
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Allocations.AssertNone(() => Drive(world, vehicle, 15f, steer: 0.5f, seconds: 2f));
     }
 
     [Theory]
