@@ -59,5 +59,5 @@
     "stallRpm": 2400
   },
   "driveline": { "fourWheelDrive": true, "diffLocks": true, "lowRangeRatio": 2.72, "lowRangeMaxGear": 3 },
-  "tire": { "friction": 0.9 }
+  "tire": { "friction": 1.1, "lateralStiffness": 30 }
 }
