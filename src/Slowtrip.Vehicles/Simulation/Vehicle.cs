@@ -35,6 +35,7 @@ public sealed partial class Vehicle
     private Quaternion _rotation;
     private Quaternion _previousRotation;
     private readonly ColliderBox[] _colliders;
+    private readonly ColliderBox[] _wheelColliders;
     private int _restSnapshots; // EndStep calls since the body fell asleep, capped at 2.
     private readonly PhysicsBody _wheelProxy; // Wheel boxes that push loose props: the wheels themselves are swept cylinders.
     private bool _wheelProxyMoving;
@@ -88,7 +89,8 @@ public sealed partial class Vehicle
         var desc = BodyDesc(definition);
         _colliders = desc.Boxes;
         Body = world.CreateDynamicBody(desc, position, rotation);
-        _wheelProxy = world.CreateWheelProxy(WheelBoxes(), position, rotation);
+        _wheelColliders = WheelBoxes();
+        _wheelProxy = world.CreateWheelProxy(_wheelColliders, position, rotation);
         Teleport(position, rotation);
     }
 
@@ -99,6 +101,9 @@ public sealed partial class Vehicle
     /// cab on top of it. The same boxes for the physics and for people on foot.
     /// </summary>
     public ReadOnlySpan<ColliderBox> Colliders => _colliders;
+
+    /// <summary>One box per wheel at ride height, in vehicle space: what pushes loose props.</summary>
+    public ReadOnlySpan<ColliderBox> WheelColliders => _wheelColliders;
 
     public PhysicsBody Body { get; }
 
@@ -275,6 +280,8 @@ public sealed partial class Vehicle
         HeadlightsOn = false;
         _driveline = default;
         _rangeShiftBlend = 0f;
+        _emergencyBlend = 0f;
+        ResetCoast();
         _tirePressureTarget = TirePressure = Simulation.TirePressure.Reference;
         UpdateGrip();
         Frozen = true;
