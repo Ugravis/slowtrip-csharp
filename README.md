@@ -4,6 +4,17 @@
 
 Game in C# — SDL3, SDL_GPU, Jolt. Target: stable 60 fps on desktop.
 
+## Install
+
+Download the archive for your system from the [releases](https://github.com/Ugravis/slowtrip-csharp/releases) and extract it.
+The builds are not signed, so the first launch needs a confirmation:
+
+- **Windows 11** (x64): run `slowtrip.exe`; on the SmartScreen warning, *More info* > *Run anyway*.
+- **macOS 15+** (Apple silicon): open `slowtrip.app`, dismiss the warning, then *System Settings* > *Privacy & Security* > *Open Anyway*.
+- **Linux** (x64, Ubuntu 24.04 or as recent): run `./slowtrip`.
+
+Windows and Linux need a graphics driver with Vulkan support.
+
 ## Build
 
 Requires the .NET 10 SDK (see `global.json`).
@@ -53,6 +64,13 @@ Compiled outputs are committed, so a normal build needs no shader toolchain. Aft
 brew install glslang spirv-cross   # once
 ./scripts/compile-shaders.sh
 ```
+
+### Icon
+
+The source is `src/Slowtrip.App/Assets/Icon/slowtrip.svg`. After editing it, run `./scripts/build-icons.sh` (macOS)
+and commit the outputs.
+
+### Release builds
 
 Daily builds run on the JIT. NativeAOT is only used for releases:
 
