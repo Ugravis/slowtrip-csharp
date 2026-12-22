@@ -1,10 +1,12 @@
 using System.Numerics;
 using SDL;
-using Slowtrip.Render.Lighting;
+using Slowtrip.Physics;
 using Slowtrip.Render.Debug;
+using Slowtrip.Render.Lighting;
 using Slowtrip.Render.Props;
 using Slowtrip.Render.Terrain;
 using Slowtrip.Vehicles.Definitions;
+using Slowtrip.Vehicles.Display;
 using Slowtrip.Vehicles.Simulation;
 
 namespace Slowtrip.Render.Vehicles;
@@ -19,7 +21,6 @@ namespace Slowtrip.Render.Vehicles;
 /// </summary>
 public sealed unsafe class VehicleDevRenderer : IDisposable
 {
-    private const int WheelSegments = 20;
     private const int MaxWheelsPerVehicle = 16;
     private const int TubeSides = 6;
     private const int CoilSegmentsPerTurn = 8;
@@ -28,8 +29,11 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
     private const int SphereSegments = 14;
     private const int LeafSegments = 8;
 
-    /// <summary>Upper bound of solid vertices for one vehicle: wheels, beams, coil springs and mounts.</summary>
-    private const int SolidVerticesPerVehicle = 24000;
+    /// <summary>Upper bound of solid vertices for one vehicle: beams, coil springs and mounts. Wheels have their own renderer.</summary>
+    private const int SolidVerticesPerVehicle = 20000;
+
+    private const float DetailedTireDistance = 30f; // m from the camera: closer, tires wrap rocks and edges.
+    private const float LugDepth = 0.025f; // m, at most a sixth of the sidewall.
 
     /// <summary>Upper bound of translucent vertices for one vehicle: frame, arms and leaf springs.</summary>
     private const int ShellVerticesPerVehicle = 8000;
@@ -43,7 +47,7 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
     private const float SpringX = 0.55f; // Independent corners: coil spring axis, just outside the rails.
 
     private static readonly Vector3 FrameColor = new(0.25f, 0.27f, 0.30f);
-    private static readonly Vector3 WheelBarColor = new(0.80f, 0.81f, 0.83f);
+    private static readonly Vector3 RimColor = new(0.38f, 0.39f, 0.41f);
     private static readonly Vector3 AxleColor = new(0.40f, 0.42f, 0.46f);
     private static readonly Vector3 SpringColor = new(0.95f, 0.76f, 0.16f);
     private static readonly Vector3 LeafColor = new(0.92f, 0.56f, 0.16f);
@@ -60,6 +64,11 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
     private readonly PropRenderer _solid;
     private readonly PropRenderer _shell;
     private readonly DebugLineRenderer _lines;
+    private readonly WheelRenderer _wheelRenderer;
+    private readonly WheelInstance[] _wheelInstances; // MaxWheelsPerVehicle per vehicle index: a resting vehicle's stay as they are.
+    private readonly int[] _wheelCounts; // Wheels to draw, per vehicle index.
+    private readonly WheelCache[] _wheelCache;
+    private int _vehicleCount;
     private readonly WheelPose[] _wheels = new WheelPose[MaxWheelsPerVehicle];
 
     // Prefix of the buffers holding the vehicles at rest, and what it was built from.
@@ -76,9 +85,25 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
         _solid = new PropRenderer(gpu, maxVehicles * SolidVerticesPerVehicle);
         _shell = new PropRenderer(gpu, maxVehicles * ShellVerticesPerVehicle, translucent: true);
         _lines = new DebugLineRenderer(gpu, maxVehicles * 1500);
+        _wheelRenderer = new WheelRenderer(gpu);
+        _wheelInstances = new WheelInstance[maxVehicles * MaxWheelsPerVehicle];
+        _wheelCounts = new int[maxVehicles];
+        _wheelCache = new WheelCache[maxVehicles];
     }
 
-    public int Triangles => _solid.Triangles + _shell.Triangles;
+    public int Triangles
+    {
+        get
+        {
+            var wheels = 0;
+            foreach (var count in _wheelCounts.AsSpan(0, _vehicleCount))
+            {
+                wheels += count;
+            }
+
+            return _solid.Triangles + _shell.Triangles + (wheels * _wheelRenderer.TrianglesPerWheel);
+        }
+    }
 
     /// <summary>Draws each vehicle's centre of mass as a sphere in the mannequin's colour.</summary>
     public bool ShowCenterOfMass
@@ -97,9 +122,11 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
     /// <summary>
     /// Builds every vehicle at <paramref name="alpha"/> between the last two steps, and fills
     /// <paramref name="lights"/> with the headlamps that are on (two spots per vehicle, while the budget lasts).
+    /// Tires near <paramref name="eye"/> are shaped by rays in <paramref name="world"/>; <paramref name="dt"/>, the frame's duration, eases them.
     /// </summary>
-    public void Build(ReadOnlySpan<Vehicle> vehicles, float alpha, ref SceneLights lights)
+    public void Build(ReadOnlySpan<Vehicle> vehicles, PhysicsWorld world, Vector3 eye, float alpha, float dt, ref SceneLights lights)
     {
+        BuildWheels(vehicles, world, eye, alpha, dt);
         ulong rest = 0, lit = 0;
         var count = Math.Min(vehicles.Length, 64);
         for (var i = 0; i < count; i++)
@@ -164,11 +191,19 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
         _solid.Upload(copyPass);
         _shell.Upload(copyPass);
         _lines.Upload(copyPass);
+        _wheelRenderer.Upload(copyPass);
     }
 
     /// <summary>Opaque parts. Draw with the other opaque geometry.</summary>
-    public void DrawOpaque(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, in Matrix4x4 viewProjection, in TerrainLighting lighting, in SceneLights lights) =>
+    public void DrawOpaque(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, in Matrix4x4 viewProjection, in TerrainLighting lighting, in SceneLights lights)
+    {
         _solid.Draw(cmd, pass, viewProjection, lighting, lights);
+        _wheelRenderer.Begin(cmd, pass, viewProjection, lighting, lights);
+        for (var v = 0; v < _vehicleCount; v++)
+        {
+            _wheelRenderer.Draw(cmd, pass, _wheelInstances.AsSpan(v * MaxWheelsPerVehicle, _wheelCounts[v]));
+        }
+    }
 
     /// <summary>Translucent frame, then the body and frame edges on top. Draw after all opaque geometry.</summary>
     public void DrawTranslucent(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, in Matrix4x4 viewProjection, in TerrainLighting lighting, in SceneLights lights)
@@ -182,6 +217,67 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
         _solid.Dispose();
         _shell.Dispose();
         _lines.Dispose();
+        _wheelRenderer.Dispose();
+    }
+
+    /// <summary>What the kept wheels of a vehicle were built from.</summary>
+    private enum WheelCache : byte
+    {
+        None,
+        RestingFar,
+        RestingNear,
+    }
+
+    /// <summary>Pose, colour and squash of every wheel. A resting vehicle's are kept until it moves or the camera comes near.</summary>
+    private void BuildWheels(ReadOnlySpan<Vehicle> vehicles, PhysicsWorld world, Vector3 eye, float alpha, float dt)
+    {
+        _vehicleCount = Math.Min(vehicles.Length, _wheelCounts.Length);
+        Span<float> measured = stackalloc float[TireShape.Length];
+        for (var v = 0; v < _vehicleCount; v++)
+        {
+            var vehicle = vehicles[v];
+            vehicle.InterpolateBody(alpha, out var center, out _);
+            var near = Vector3.DistanceSquared(center, eye) < DetailedTireDistance * DetailedTireDistance;
+            var state = !vehicle.AtRest ? WheelCache.None : near ? WheelCache.RestingNear : WheelCache.RestingFar;
+            if (state != WheelCache.None && state == _wheelCache[v])
+            {
+                continue;
+            }
+
+            _wheelCache[v] = state;
+            var d = vehicle.Definition;
+            _wheelCounts[v] = d.WheelCount <= MaxWheelsPerVehicle ? d.WheelCount : 0;
+            var poses = _wheels.AsSpan(0, _wheelCounts[v]);
+            if (poses.IsEmpty)
+            {
+                continue;
+            }
+
+            vehicle.Interpolate(alpha, out var position, out var rotation, poses);
+            var body = Matrix4x4.CreateFromQuaternion(rotation) * Matrix4x4.CreateTranslation(position);
+            for (var i = 0; i < poses.Length; i++)
+            {
+                ref var wheel = ref _wheelInstances[(v * MaxWheelsPerVehicle) + i];
+                ref readonly var pose = ref poses[i];
+                ref readonly var layout = ref vehicle.Layout[i];
+                var size = d.Axles[layout.Axle].Wheel;
+                wheel.Knuckle = Matrix4x4.CreateRotationZ(pose.Camber) * Matrix4x4.CreateRotationY(-pose.Steer) * Matrix4x4.CreateTranslation(pose.Center) * body;
+                wheel.Size = new Vector4(size.Radius, size.Width * 0.5f, size.RimFlangeRadius, size.Radius - layout.RimDeflection);
+                wheel.Motion = new Vector4(pose.Spin, MathF.Min(LugDepth, (size.Radius - size.RimFlangeRadius) / 6f), 0f, 0f);
+                wheel.TireColor = new Vector4(WheelLoadColors.Evaluate(pose.Load, vehicle.NominalWheelLoad, pose.InContact), 1f);
+                wheel.RimColor = new Vector4(RimColor, 1f);
+                TireShape.Measure(vehicle, i, pose, position, rotation, near ? world : null, measured);
+                Span<float> shown = wheel.Ground;
+                if (state != WheelCache.None || shown[0] == 0f)
+                {
+                    measured.CopyTo(shown); // At rest, or first shown.
+                }
+                else
+                {
+                    TireShape.Ease(shown, measured, vehicle.ForwardSpeed, dt);
+                }
+            }
+        }
     }
 
     private void AddVehicle(ref PropMeshBuilder solid, ref PropMeshBuilder shell, Vehicle vehicle, float alpha)
@@ -200,7 +296,7 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
         AddFrame(ref shell, d, world);
         for (var a = 0; a < d.Axles.Length; a++)
         {
-            AddAxle(ref solid, ref shell, d, a, wheels, vehicle.Layout, vehicle.NominalWheelLoad, world);
+            AddAxle(ref solid, ref shell, d, a, wheels, vehicle.Layout, world);
         }
 
         AddLamps(ref solid, vehicle, world);
@@ -312,13 +408,11 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
         }
     }
 
-    private static void AddAxle(ref PropMeshBuilder solid, ref PropMeshBuilder shell, VehicleDefinition d, int axleIndex, ReadOnlySpan<WheelPose> wheels, ReadOnlySpan<WheelLayout> layout, float nominalLoad, in Matrix4x4 world)
+    private static void AddAxle(ref PropMeshBuilder solid, ref PropMeshBuilder shell, VehicleDefinition d, int axleIndex, ReadOnlySpan<WheelPose> wheels, ReadOnlySpan<WheelLayout> layout, in Matrix4x4 world)
     {
         var axle = d.Axles[axleIndex];
         ref readonly var left = ref wheels[axleIndex * 2];
         ref readonly var right = ref wheels[(axleIndex * 2) + 1];
-        AddWheel(ref solid, axle, left, -1f, nominalLoad, world);
-        AddWheel(ref solid, axle, right, 1f, nominalLoad, world);
 
         if (axle.Suspension.Kind == SuspensionKind.SolidAxle)
         {
@@ -329,23 +423,6 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
             AddIndependentCorner(ref solid, ref shell, d, axle, left, layout[axleIndex * 2].Side, world);
             AddIndependentCorner(ref solid, ref shell, d, axle, right, layout[(axleIndex * 2) + 1].Side, world);
         }
-    }
-
-    /// <summary>
-    /// Solid wheel of one colour, its load's (<see cref="WheelLoadColors"/>, grey off the ground), with a bar across its
-    /// diameter on the outer face to show the spin (horizontal at rest).
-    /// </summary>
-    private static void AddWheel(ref PropMeshBuilder solid, AxleDefinition axle, in WheelPose pose, float side, float nominalLoad, in Matrix4x4 world)
-    {
-        // Spin about the axle (forward roll turns the top towards -Z), camber, then steer about Y.
-        var knuckle = Matrix4x4.CreateRotationZ(pose.Camber) * Matrix4x4.CreateRotationY(-pose.Steer) * Matrix4x4.CreateTranslation(pose.Center) * world;
-        var wheel = Matrix4x4.CreateRotationX(-pose.Spin) * knuckle;
-        var radius = axle.Wheel.Radius;
-        var halfWidth = axle.Wheel.Width * 0.5f;
-        var tire = WheelLoadColors.Evaluate(pose.Load, nominalLoad, pose.InContact);
-        solid.AddCylinder(wheel, radius, halfWidth, WheelSegments, tire, tire, tire);
-        var bar = new Vector3(0.006f, 0.05f, radius * 0.9f);
-        solid.AddBox(Matrix4x4.CreateTranslation(side * (halfWidth + bar.X), 0f, 0f) * wheel, bar, WheelBarColor);
     }
 
     /// <summary>Double wishbone: two arms from the rail to the wheel, a vertical coil spring from the lower arm to a tower.</summary>

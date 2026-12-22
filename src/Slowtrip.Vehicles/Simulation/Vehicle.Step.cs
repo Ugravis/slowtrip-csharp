@@ -27,6 +27,7 @@ public sealed partial class Vehicle
     /// </summary>
     public void Step(PhysicsWorld world, float dt)
     {
+        UpdatePressure(dt);
         if (!Body.IsActive)
         {
             if (!WantsToMove())
@@ -49,12 +50,23 @@ public sealed partial class Vehicle
         UpdateRange(dt);
         UpdateDriver(dt);
         UpdateSteering(dt);
-        ProbeGround(world, position, rotation, up);
+        var settling = false;
+        for (var i = 0; i < _wheels.Length; i++)
+        {
+            settling |= ProbeTire(world, i, position, rotation, up, dt);
+            settling |= BalanceTire(i, dt);
+        }
+
         var contacts = 0;
         for (var a = 0; a < Definition.Axles.Length; a++)
         {
             contacts += SolveAxle(a, position, rotation, up, dt);
             _axleSideForce[a] = 0f; // Re-accumulated by the tires below, used by the next step.
+        }
+
+        if (settling || TirePressure != _tirePressureTarget)
+        {
+            Body.ResetSleepTimer(); // Jolt would freeze a slow rebound at its crest.
         }
 
         // Powertrain: the driven wheels' mean spin sets the engine speed, then the driveline shares the
@@ -78,11 +90,18 @@ public sealed partial class Vehicle
             PrepareTire(i, forward, right, contacts);
         }
 
+        var walls = 0;
+        foreach (ref readonly var w in _wheels.AsSpan())
+        {
+            walls += w.WallNormal != Vector3.Zero ? 1 : 0;
+        }
+
         var locked = _driveline.DiffLocked;
         Driveline.Solve(_spins, _axleDriven, locked, locked || _driveline.FourWheelDrive, torque, reflected, meanOmega, dt, _spinOmega, _spinTorque);
         for (var i = 0; i < _wheels.Length; i++)
         {
             ApplyTire(i, right, dt);
+            ApplyEdgeStop(i, position, rotation, up, contacts, walls, dt);
         }
 
         var speed = velocity.Length();
@@ -107,7 +126,18 @@ public sealed partial class Vehicle
     }
 
     private bool WantsToMove() =>
-        Controls.Drive != 0f || Controls.Steer != 0f || _steer != 0f || (EngineRunning && !HandbrakeEngaged);
+        Controls.Drive != 0f || Controls.Steer != 0f || _steer != 0f || (EngineRunning && !HandbrakeEngaged)
+        || TirePressure != _tirePressureTarget;
+
+    /// <summary>Central inflation: the pressure follows the driver's target, and the grip follows the pressure.</summary>
+    private void UpdatePressure(float dt)
+    {
+        if (TirePressure != _tirePressureTarget)
+        {
+            TirePressure = Simulation.TirePressure.Approach(TirePressure, _tirePressureTarget, Definition.Tire, dt);
+            UpdateGrip();
+        }
+    }
 
     /// <summary>
     /// The transfer case leaves low range at once. It enters it once the vehicle is slow enough for its
@@ -215,31 +245,6 @@ public sealed partial class Vehicle
             var turnRight = center > 0f;
             _wheels[a * 2].Steer = MathF.CopySign(turnRight ? outer : inner, center); // Left wheel.
             _wheels[(a * 2) + 1].Steer = MathF.CopySign(turnRight ? inner : outer, center);
-        }
-    }
-
-    /// <summary>One ray per wheel along the suspension axis: raw compression and contact.</summary>
-    private void ProbeGround(PhysicsWorld world, Vector3 position, Quaternion rotation, Vector3 up)
-    {
-        for (var i = 0; i < _wheels.Length; i++)
-        {
-            ref readonly var l = ref _layout[i];
-            ref var w = ref _wheels[i];
-            var travel = Definition.Axles[l.Axle].Suspension.Travel;
-            var radius = Definition.Axles[l.Axle].Wheel.Radius;
-            var mount = position + Vector3.Transform(l.Mount, rotation);
-            if (world.CastRayStatic(mount, -up * l.Reach, out var hit))
-            {
-                w.InContact = true;
-                w.Compression = travel + radius - (hit.Fraction * l.Reach);
-                w.ContactPoint = hit.Point;
-                w.ContactNormal = hit.Normal;
-            }
-            else
-            {
-                w.InContact = false;
-                w.Compression = float.NegativeInfinity;
-            }
         }
     }
 
@@ -354,10 +359,10 @@ public sealed partial class Vehicle
             SideVelocity = Vector3.Dot(v, fy),
             BrakeTorque = brake,
             Inertia = inertia,
-            Radius = axle.Wheel.Radius,
+            Radius = axle.Wheel.Radius - w.TireDeflection, // Rolls on its squashed radius.
             SideMass = Body.EffectiveMass(w.ContactPoint, fy) / Math.Max(contacts, 1),
         };
-        _spins[i] = TireModel.GroundSpin(w, _tireInputs[i], Definition.Tire);
+        _spins[i] = TireModel.GroundSpin(w, _tireInputs[i], _grip[(int)w.Surface]);
     }
 
     /// <summary>Wheel <paramref name="i"/> takes the spin the driveline solved; on the ground, its tire pushes the body.</summary>
@@ -368,15 +373,17 @@ public sealed partial class Vehicle
         if (!w.InContact || w.Load <= 0f)
         {
             TireModel.SpinFree(ref w, omega);
+            _tireForce[i] = Vector3.Zero;
         }
         else
         {
             ref var input = ref _tireInputs[i];
             input.DriveTorque = _spinTorque[i];
-            TireModel.Solve(ref w, input, Definition.Tire, omega, _spins[i].Force(omega), dt, out var forceX, out var forceY);
+            TireModel.Solve(ref w, input, _grip[(int)w.Surface], omega, _spins[i].Force(omega), dt, out var forceX, out var forceY);
             var n = w.ContactNormal;
             var force = (_contactX[i] * forceX) + (_contactY[i] * forceY);
             Body.AddForce(force, w.ContactPoint + (n * _rollCenterHeight[_layout[i].Axle]));
+            _tireForce[i] = force;
             _axleSideForce[_layout[i].Axle] += Vector3.Dot(force, right);
         }
 

@@ -114,6 +114,13 @@
   "HudFourWheelDrive": "Transmission intégrale",
   "HudDiffLock": "Blocage différentiels",
   "HudLowRange": "Gamme courte",
+  "HudTires": "Pneus",
+  "HudPressureTarget": "Cible",
+  "HudPressureRoad": "Route",
+  "HudPressureGravel": "Gravier",
+  "HudPressureMud": "Boue",
+  "HudPressureRock": "Rocher",
+  "HudPressureSand": "Sable",
 
   "StationsPlaceholder": "Stations…",
   "StationRestart": "Recommencer",

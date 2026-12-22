@@ -1,5 +1,6 @@
 using System.Numerics;
 using Slowtrip.Sim.Courses;
+using Slowtrip.Sim.Terrain;
 
 namespace Slowtrip.Physics;
 
@@ -9,16 +10,17 @@ namespace Slowtrip.Physics;
 /// </summary>
 public static class CourseCollider
 {
-    public static void Build(PhysicsWorld world, ReadOnlySpan<CourseMesh> meshes)
+    /// <param name="surface">What the mesh at an index is made of.</param>
+    public static void Build(PhysicsWorld world, ReadOnlySpan<CourseMesh> meshes, Func<int, SurfaceKind> surface)
     {
         var sources = meshes.ToArray();
         var prepared = new StaticMesh?[sources.Length];
         Parallel.For(0, sources.Length, i => prepared[i] = Prepare(sources[i]));
-        foreach (var mesh in prepared)
+        for (var i = 0; i < prepared.Length; i++)
         {
-            if (mesh != null)
+            if (prepared[i] is { } mesh)
             {
-                world.AddStaticMesh(mesh);
+                world.AddStaticMesh(mesh, new UniformSurface(surface(i)));
             }
         }
 

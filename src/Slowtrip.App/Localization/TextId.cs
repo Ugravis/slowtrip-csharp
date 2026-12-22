@@ -120,6 +120,13 @@ public enum TextId
     HudFourWheelDrive,
     HudDiffLock,
     HudLowRange,
+    HudTires,
+    HudPressureTarget,
+    HudPressureRoad,
+    HudPressureGravel,
+    HudPressureMud,
+    HudPressureRock,
+    HudPressureSand,
 
     StationsPlaceholder,
     StationRestart,

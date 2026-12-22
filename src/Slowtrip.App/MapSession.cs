@@ -81,7 +81,7 @@ public sealed class MapSession : IDisposable
         if (Map.Kind == MapKind.Lab)
         {
             Course = LabCourse.Build(Map.Spawn, TerrainSettings.LabGroundHeight);
-            CourseCollider.Build(Physics, Course.Solids);
+            CourseCollider.Build(Physics, Course.Solids, i => LabCourse.SurfaceOf((StationId)i));
             var homes = new Vector3[Course.Cones.Count];
             for (var i = 0; i < homes.Length; i++)
             {
@@ -230,7 +230,7 @@ public sealed class MapSession : IDisposable
         TerrainCollider.Build(Physics, Terrain);
         if (Course != null)
         {
-            CourseCollider.Build(Physics, Course.Solids);
+            CourseCollider.Build(Physics, Course.Solids, i => LabCourse.SurfaceOf((StationId)i));
         }
 
         Fleet.ResetToParking();
