@@ -47,8 +47,13 @@ public readonly record struct ColliderBox(Vector3 Center, Vector3 HalfExtents);
 
 /// <summary>Shape and mass of a dynamic body, in body space (origin at the body position).</summary>
 /// <param name="Boxes">Collision shape: one box, or several joined into a compound.</param>
+/// <param name="WheelBoxes">
+/// Extra boxes that only meet other bodies of <see cref="PhysicsLayers.Moving"/>: the ground is felt by the
+/// wheel casts, and loose props by the wheel proxy. May be empty.
+/// </param>
 public readonly record struct DynamicBodyDesc(
     ColliderBox[] Boxes,
+    ColliderBox[] WheelBoxes,
     Vector3 CenterOfMass,
     float Mass,
     Vector3 InertiaBoxSize,
@@ -70,6 +75,7 @@ public sealed class PhysicsWorld : IDisposable
     private readonly BroadPhaseLayerInterfaceTable _broadPhaseLayers;
     private readonly ObjectVsBroadPhaseLayerFilterTable _objectVsBroadPhase;
     private readonly StaticLayerFilter _staticOnly = new();
+    private readonly WheelBoxFilter _wheelBoxes = new();
     private readonly Dictionary<BodyID, StaticGround> _staticBodies = [];
     private readonly List<PhysicsBody> _dynamicBodies = [];
     private readonly List<WheelShape> _wheelShapes = [];
@@ -104,6 +110,7 @@ public sealed class PhysicsWorld : IDisposable
             BroadPhaseLayerInterface = _broadPhaseLayers,
             ObjectVsBroadPhaseLayerFilter = _objectVsBroadPhase,
         });
+        _system.SetSimShapeFilter(_wheelBoxes);
         _jobs = new JobSystemThreadPool();
         _temp = TempAllocator.CreateImpl(16 * 1024 * 1024);
     }
@@ -147,7 +154,7 @@ public sealed class PhysicsWorld : IDisposable
         using var creation = new BodyCreationSettings(mesh.Shape, Vector3.Zero, Quaternion.Identity, MotionType.Static, PhysicsLayers.Static);
         var body = _system.BodyInterface.CreateBody(creation);
         _system.BodyInterface.AddBody(body, Activation.DontActivate);
-        _staticBodies.Add(body.ID, new StaticGround(body, surface ?? UniformSurface.Hard));
+        _staticBodies.Add(body.ID, new StaticGround(body, mesh, surface ?? UniformSurface.Hard));
     }
 
     /// <summary>Removes every static body (e.g. before the terrain is rebuilt).</summary>
@@ -174,23 +181,18 @@ public sealed class PhysicsWorld : IDisposable
     /// </summary>
     public PhysicsBody CreateWheelProxy(ColliderBox[] boxes, Vector3 position, Quaternion rotation)
     {
-        var shapes = new BoxShapeSettings[boxes.Length];
+        var shapes = new BoxShape[boxes.Length];
         for (var i = 0; i < shapes.Length; i++)
         {
-            shapes[i] = new BoxShapeSettings(boxes[i].HalfExtents, 0.02f);
+            shapes[i] = new BoxShape(boxes[i].HalfExtents, 0.02f);
         }
 
-        using ShapeSettings shape = Compound(boxes, shapes);
+        var shape = Compound(boxes, shapes);
         using var creation = new BodyCreationSettings(shape, position, rotation, MotionType.Kinematic, PhysicsLayers.WheelProxies);
         var body = _system.BodyInterface.CreateBody(creation);
         _system.BodyInterface.AddBody(body, Activation.DontActivate);
-        var handle = new PhysicsBody(body, _system.BodyInterface, 0f);
+        var handle = new PhysicsBody(body, _system.BodyInterface, 0f, [.. shapes, shape]);
         _dynamicBodies.Add(handle);
-        foreach (var box in shapes)
-        {
-            box.Dispose();
-        }
-
         return handle;
     }
 
@@ -202,22 +204,23 @@ public sealed class PhysicsWorld : IDisposable
         }
 
         // The shape's own centre of mass (volume-weighted box centres) is moved to the given one.
-        var boxes = new BoxShapeSettings[desc.Boxes.Length];
+        ColliderBox[] layout = [.. desc.Boxes, .. desc.WheelBoxes];
+        var boxes = new BoxShape[layout.Length];
         var weighted = Vector3.Zero;
         var volume = 0f;
         for (var i = 0; i < boxes.Length; i++)
         {
-            var b = desc.Boxes[i];
-            boxes[i] = new BoxShapeSettings(b.HalfExtents, 0.05f);
+            var b = layout[i];
+            boxes[i] = new BoxShape(b.HalfExtents, 0.05f) { UserData = i < desc.Boxes.Length ? 0UL : WheelBoxFilter.Tag };
             var v = b.HalfExtents.X * b.HalfExtents.Y * b.HalfExtents.Z;
             weighted += b.Center * v;
             volume += v;
         }
 
-        using ShapeSettings placed = boxes.Length == 1
-            ? new RotatedTranslatedShapeSettings(desc.Boxes[0].Center, Quaternion.Identity, boxes[0])
-            : Compound(desc.Boxes, boxes);
-        using var shape = new OffsetCenterOfMassShapeSettings(desc.CenterOfMass - (weighted / volume), placed);
+        Shape placed = boxes.Length == 1
+            ? new RotatedTranslatedShape(layout[0].Center, Quaternion.Identity, boxes[0])
+            : Compound(layout, boxes);
+        var shape = new OffsetCenterOfMassShape(desc.CenterOfMass - (weighted / volume), placed);
 
         var mass = new MassProperties();
         mass.SetMassAndInertiaOfSolidBox(desc.InertiaBoxSize, 1f);
@@ -234,30 +237,26 @@ public sealed class PhysicsWorld : IDisposable
         };
         var body = _system.BodyInterface.CreateBody(creation);
         _system.BodyInterface.AddBody(body, Activation.Activate);
-        var handle = new PhysicsBody(body, _system.BodyInterface, desc.Mass);
+        var handle = new PhysicsBody(body, _system.BodyInterface, desc.Mass, [.. boxes, placed, shape]);
         _dynamicBodies.Add(handle);
-        foreach (var box in boxes)
-        {
-            box.Dispose();
-        }
-
         return handle;
     }
 
-    private static StaticCompoundShapeSettings Compound(ColliderBox[] layout, BoxShapeSettings[] boxes)
+    private static StaticCompoundShape Compound(ColliderBox[] layout, BoxShape[] boxes)
     {
-        var compound = new StaticCompoundShapeSettings();
+        using var compound = new StaticCompoundShapeSettings();
         for (var i = 0; i < boxes.Length; i++)
         {
             compound.AddShape(layout[i].Center, Quaternion.Identity, boxes[i]);
         }
 
-        return compound;
+        return new StaticCompoundShape(compound);
     }
 
     public void DestroyBody(PhysicsBody body)
     {
         _system.BodyInterface.RemoveAndDestroyBody(body.Id);
+        body.ReleaseShapes();
         _dynamicBodies.Remove(body);
     }
 
@@ -394,7 +393,8 @@ public sealed class PhysicsWorld : IDisposable
         return MathF.Min(search->Support.Fraction, 1f);
     }
 
-    private readonly record struct StaticGround(Body Body, IGroundSurface Surface);
+    /// <param name="Mesh">Held for the shape filter, like <see cref="PhysicsBody"/>'s shapes.</param>
+    private readonly record struct StaticGround(Body Body, StaticMesh Mesh, IGroundSurface Surface);
 
     private struct Candidate
     {
@@ -433,6 +433,7 @@ public sealed class PhysicsWorld : IDisposable
         foreach (var body in _dynamicBodies)
         {
             _system.BodyInterface.RemoveAndDestroyBody(body.Id);
+            body.ReleaseShapes();
         }
 
         _dynamicBodies.Clear();
@@ -444,6 +445,7 @@ public sealed class PhysicsWorld : IDisposable
         _broadPhaseLayers.Dispose();
         _pairFilter.Dispose();
         _staticOnly.Dispose();
+        _wheelBoxes.Dispose();
     }
 
     private static void EnsureFoundation()
@@ -468,5 +470,16 @@ public sealed class PhysicsWorld : IDisposable
     private sealed class StaticLayerFilter : ObjectLayerFilter
     {
         protected override bool ShouldCollide(ObjectLayer layer) => layer == PhysicsLayers.Static;
+    }
+
+    /// <summary>Keeps the wheel boxes of a body to vehicle against vehicle. Called by the physics threads, for each pair of shapes.</summary>
+    private sealed class WheelBoxFilter : SimShapeFilter
+    {
+        /// <summary>User data of a wheel box; other shapes have 0.</summary>
+        public const ulong Tag = 1;
+
+        protected override bool ShouldCollide(Body body1, Shape shape1, in SubShapeID subShape1, Body body2, Shape shape2, in SubShapeID subShape2) =>
+            (body1.ObjectLayer == PhysicsLayers.Moving && body2.ObjectLayer == PhysicsLayers.Moving)
+            || (shape1.UserData != Tag && shape2.UserData != Tag);
     }
 }

@@ -11,6 +11,8 @@ public readonly struct UnderbodyPart
 {
     public const float AxleRadius = 0.05f;
     public const float DifferentialRadius = 0.15f;
+    public const float FrameDifferentialRadius = 0.12f; // Between independent wheels: tucked up into the frame...
+    public const float FrameDifferentialLift = 0.1f; // ...this far above the wheel centres at ride height.
     public const float FrameHalfWidth = 0.49f; // Outer face of the frame rails: the wishbones' pivots.
     public const float BallJointInset = 0.05f; // Ball joints, inboard of the wheel.
     public const float WishboneHeight = 0.05f; // Lower wishbone, above the wheel centre.
@@ -19,6 +21,11 @@ public readonly struct UnderbodyPart
 
     private const float LinkRadius = 0.05f; // Thin links are a little fatter than drawn: a step must not carry them through a face.
     private const float WishboneSpread = 0.09f; // Between a wishbone's legs, halfway out, half of it.
+
+    public const float BogiePivotHeight = 0.13f; // Underside of a bogie's leaf pack over its pivot, above the wheel centres at ride height.
+
+    /// <summary>Axles and links of a heavy vehicle, against those of a pickup: as its wheels.</summary>
+    public static float Scale(WheelDefinition wheel) => MathF.Max(wheel.Radius / 0.46f, 1f);
 
     public int Axle { get; init; }
 
@@ -47,7 +54,7 @@ public readonly struct UnderbodyPart
             var axle = d.Axles[a];
             ref readonly var wheel = ref layout[a * 2];
             var droop = wheel.Mount.Y - axle.Suspension.Travel; // Wheel centre.
-            if (axle.Suspension.Kind == SuspensionKind.SolidAxle)
+            if (axle.Suspension.IsBeam)
             {
                 AddSolidAxle(parts, d, a, droop, droop + wheel.StaticCompression);
             }
@@ -64,18 +71,24 @@ public readonly struct UnderbodyPart
     {
         var axle = d.Axles[index];
         var s = axle.Suspension;
-        Add(0f, 0f, 0f, AxleRadius, (axle.Track - axle.Wheel.Width) * 0.5f, 1f);
-        if (axle.Driven)
+        var scale = Scale(axle.Wheel);
+        Add(0f, 0f, 0f, AxleRadius * scale, (axle.Track - axle.Wheel.Width) * 0.5f, 1f);
+        if (d.HasDifferential(index))
         {
-            Add(0f, 0f, 0f, DifferentialRadius, DifferentialRadius, 1f);
+            Add(0f, 0f, 0f, DifferentialRadius * scale, DifferentialRadius * scale, 1f);
         }
 
-        var rearward = axle.Forward > d.Axles[^1].Forward ? 1f : -1f; // Towards the vehicle's middle.
+        var rearward = axle.Forward > 0f ? 1f : -1f; // Towards the vehicle's middle, the origin.
         var frameEye = d.Axles[0].Wheel.Radius + LeafEyeHeight - ride; // Above the axle at ride height.
         for (var side = -1f; side <= 1f; side += 2f)
         {
             var x = side * s.SpringTrack * 0.5f;
-            if (s.Spring == SpringKind.Leaf)
+            if (d.BogiePartner(index) is >= 0 and var partner)
+            {
+                // The pack lies over the axles. Below it, a torque rod from the axle to the pivot's bracket: its middle.
+                Add(x, 0f, (axle.Forward - d.Axles[partner].Forward) * 0.25f, LinkRadius, LinkRadius, 0.5f);
+            }
+            else if (s.Spring == SpringKind.Leaf)
             {
                 const float Pack = LeafPackHeight * 0.5f;
                 Add(x, -Pack, 0f, Pack, s.LeafWidth * 0.5f, 1f);
@@ -120,9 +133,9 @@ public readonly struct UnderbodyPart
                 parts.Add(new UnderbodyPart
                 {
                     Axle = index,
-                    Center = new Vector3(side * (ball + FrameHalfWidth) * 0.5f, droop + (staticCompression * (1f - Follow)) + WishboneHeight, (leg * WishboneSpread) - axle.Forward),
+                    Center = new Vector3(side * (ball + axle.Suspension.ArmPivot) * 0.5f, droop + (staticCompression * (1f - Follow)) + WishboneHeight, (leg * WishboneSpread) - axle.Forward),
                     Radius = LinkRadius,
-                    HalfWidth = MathF.Max((ball - FrameHalfWidth) * 0.5f, 0.02f),
+                    HalfWidth = MathF.Max((ball - axle.Suspension.ArmPivot) * 0.5f, 0.02f),
                     Left = side < 0f ? Follow : 0f,
                     Right = side < 0f ? 0f : Follow,
                 });

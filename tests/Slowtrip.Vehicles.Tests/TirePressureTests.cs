@@ -82,18 +82,19 @@ public class TirePressureTests
         var vehicle = world.Spawn(TestWorld.Load(id));
         world.Run(vehicle, 3f);
         var roadHeight = vehicle.Body.Position.Y;
+        var rated = vehicle.Definition.Tire.RatedDeflection;
         foreach (var w in vehicle.Wheels)
         {
-            Assert.InRange(w.TireDeflection, 0.02f, 0.04f); // About 3 cm at road pressure.
+            Assert.InRange(w.TireDeflection, 0.7f * rated, 1.3f * rated);
         }
 
         vehicle.TirePressureTarget = TirePressure.Min;
         world.Run(vehicle, 6f);
-        Assert.True(roadHeight - vehicle.Body.Position.Y > 0.03f, $"Lowered by {roadHeight - vehicle.Body.Position.Y:F3} m.");
+        Assert.True(roadHeight - vehicle.Body.Position.Y > rated, $"Lowered by {roadHeight - vehicle.Body.Position.Y:F3} m.");
         for (var i = 0; i < vehicle.Wheels.Length; i++)
         {
             var w = vehicle.Wheels[i];
-            Assert.True(w.TireDeflection > 0.05f, $"Wheel {i} squashed {w.TireDeflection:F3} m.");
+            Assert.True(w.TireDeflection > 1.7f * rated, $"Wheel {i} squashed {w.TireDeflection:F3} m.");
             Assert.True(w.TireDeflection <= vehicle.Layout[i].RimDeflection, "Past the rim.");
             Assert.True(w.InContact);
         }
@@ -155,7 +156,7 @@ public class TirePressureTests
     public static TheoryData<string, float, float> StepCases()
     {
         var data = new TheoryData<string, float, float>();
-        foreach (var id in (ReadOnlySpan<string>)["pickup_ifs", "pickup_hd_leaf", "pickup_hd_coil"])
+        foreach (var id in (ReadOnlySpan<string>)["pickup_ifs", "pickup_hd_coil_leaf", "pickup_hd_coil_leaf"])
         {
             foreach (var height in (ReadOnlySpan<float>)[0.06f, 0.12f, 0.2f])
             {
@@ -191,7 +192,7 @@ public class TirePressureTests
     public void WallAlongside_DoesNotSquashTheTire()
     {
         using var world = new TestWorld();
-        var definition = TestWorld.Load("pickup_hd_leaf");
+        var definition = TestWorld.Load("pickup_hd_coil_leaf");
         var x = (definition.Axles[0].Track * 0.5f) + (definition.Axles[0].Wheel.Width * 0.5f) - 0.01f;
         Vector3[] wall = [new(x, 0f, 20f), new(x, 0f, -20f), new(x, 0.45f, -20f), new(x, 0.45f, 20f)];
         world.World.AddStaticMesh(wall, [0, 2, 1, 0, 3, 2]);
@@ -206,14 +207,14 @@ public class TirePressureTests
     /// at its face, never go into it, and do not throw the vehicle back.
     /// </summary>
     [Theory]
-    [MemberData(nameof(VehicleDynamicsTests.Vehicles), MemberType = typeof(VehicleDynamicsTests))]
+    [MemberData(nameof(VehicleDynamicsTests.OffRoaders), MemberType = typeof(VehicleDynamicsTests))] // The bumper of the others meets it first.
     public void TallStep_SquashesTheTiresWithoutPenetrationOrRebound(string id)
     {
-        const float Face = -3.2f; // Step face, world Z; the vehicle faces -Z.
-        const float Height = 0.55f; // Above every hub: a face to stop against, no lip to climb.
-        using var world = new TestWorld();
-        AddStep(world, Face, Height);
         var definition = TestWorld.Load(id);
+        var face = -definition.Axles[0].Forward - 1.2f; // Step face, world Z; the vehicle faces -Z.
+        var height = MathF.Max(0.55f, definition.Axles[0].Wheel.Radius + 0.05f); // Above every hub: a face to stop against, no lip to climb.
+        using var world = new TestWorld();
+        AddStep(world, face, height);
         var vehicle = world.Spawn(definition);
         world.Run(vehicle, 1f);
         vehicle.ToggleEngine();
@@ -234,9 +235,9 @@ public class TirePressureTests
             var w = vehicle.Wheels[0];
             var across = w.OnEdge ? MathF.Abs(w.ContactNormal.Z) : 1f;
             var give = front.Wheel.Radius - ((front.Wheel.Radius - MathF.Max(wallSquash, w.TireDeflection)) * across);
-            Assert.True(hubZ - front.Wheel.Radius > Face - give - 0.03f, $"Tire {Face - (hubZ - front.Wheel.Radius):F3} m into the step, {give:F3} m allowed, at {t:F2} s.");
+            Assert.True(hubZ - front.Wheel.Radius > face - give - 0.03f, $"Tire {face - (hubZ - front.Wheel.Radius):F3} m into the step, {give:F3} m allowed, at {t:F2} s.");
             Assert.True(give <= vehicle.Layout[0].RimDeflection + 0.03f || w.OnEdge, $"Hub {give:F3} m too close.");
-            touched |= hubZ - front.Wheel.Radius < Face + 0.05f;
+            touched |= hubZ - front.Wheel.Radius < face + 0.05f;
             if (touched)
             {
                 minSpeed = MathF.Min(minSpeed, vehicle.ForwardSpeed);
@@ -353,9 +354,9 @@ public class TirePressureTests
     /// <summary>A wheel losing the ground falls as fast as its damper lets it: it is never found hanging a step later.</summary>
     [Theory]
     [InlineData("pickup_ifs", StationId.CrossAxle)]
-    [InlineData("pickup_hd_leaf", StationId.CrossAxle)]
-    [InlineData("pickup_hd_ifs_coil", StationId.CrossAxle)]
-    [InlineData("pickup_hd_ifs_coil", StationId.StepsAndStairs)]
+    [InlineData("pickup_hd_coil_leaf", StationId.CrossAxle)]
+    [InlineData("pickup_hd_ifs_leaf", StationId.CrossAxle)]
+    [InlineData("pickup_hd_ifs_leaf", StationId.StepsAndStairs)]
     public void HangingWheels_FallWithoutJumping(string id, StationId station)
     {
         var map = new MapInstance(TerrainSettings.Lab);
@@ -457,15 +458,15 @@ public class TirePressureTests
     [InlineData("pickup_ifs", 0.35f, 2.4f, 5f)]
     [InlineData("pickup_ifs", 0.35f, 1.1f, 5f)]
     [InlineData("pickup_ifs", 0.45f, 2.4f, 5f)]
-    [InlineData("pickup_hd_leaf", 0.45f, 2.4f, 5f)]
-    [InlineData("pickup_hd_leaf", 0.45f, 1.1f, 5f)]
-    [InlineData("pickup_hd_leaf", 0.6f, 1.1f, 5f)]
+    [InlineData("pickup_hd_coil_leaf", 0.45f, 2.4f, 5f)]
+    [InlineData("pickup_hd_coil_leaf", 0.45f, 1.1f, 5f)]
+    [InlineData("pickup_hd_coil_leaf", 0.6f, 1.1f, 5f)]
     [InlineData("pickup_ifs", 0.33f, 2.4f, 5f)]
     [InlineData("pickup_ifs", 0.3f, 1.1f, 8f)]
-    [InlineData("pickup_hd_leaf", 0.42f, 2.4f, 8f)]
-    [InlineData("pickup_hd_leaf", 0.39f, 1.1f, 5f)]
-    [InlineData("pickup_hd_ifs_coil", 0.42f, 2.4f, 8f)]
-    [InlineData("pickup_hd_ifs_coil", 0.39f, 1.1f, 8f)]
+    [InlineData("pickup_hd_coil_leaf", 0.42f, 2.4f, 8f)]
+    [InlineData("pickup_hd_coil_leaf", 0.39f, 1.1f, 5f)]
+    [InlineData("pickup_hd_ifs_leaf", 0.42f, 2.4f, 8f)]
+    [InlineData("pickup_hd_ifs_leaf", 0.39f, 1.1f, 8f)]
     public void LedgeAtHubHeight_DoesNotThrowTheVehicle(string id, float height, float pressure, float speed)
     {
         using var world = new TestWorld();

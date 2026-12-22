@@ -11,12 +11,12 @@ public sealed class UnderbodyTests
 
     /// <summary>A post no wheel touches, higher than the axle but under the body, stops the vehicle at its front axle.</summary>
     [Theory]
-    [InlineData("pickup_hd_leaf", 0f, 0.55f, 1.5f)]
-    [InlineData("pickup_hd_leaf", 0f, 0.55f, 5f)]
-    [InlineData("pickup_hd_coil", 0.3f, 0.55f, 3f)]
+    [InlineData("pickup_hd_coil_leaf", 0f, 0.55f, 1.5f)]
+    [InlineData("pickup_hd_coil_leaf", 0f, 0.55f, 5f)]
+    [InlineData("pickup_hd_coil_leaf", 0.3f, 0.55f, 3f)]
     [InlineData("pickup_ifs", 0.56f, 0.48f, 1.5f)]
     [InlineData("pickup_ifs", 0.56f, 0.48f, 5f)]
-    [InlineData("pickup_hd_ifs_coil", 0.57f, 0.58f, 3f)]
+    [InlineData("pickup_hd_ifs_leaf", 0.57f, 0.58f, 3f)]
     public void Post_StopsTheFrontAxle(string id, float x, float height, float speed)
     {
         using var world = new TestWorld();
@@ -42,11 +42,10 @@ public sealed class UnderbodyTests
 
     /// <summary>A sloped hump between the wheels lifts what passes over it: no part goes through it, the vehicle crosses.</summary>
     [Theory]
-    [InlineData("pickup_hd_leaf", 0f, 0.48f)]
-    [InlineData("pickup_hd_leaf", 0.6f, 0.36f)]
-    [InlineData("pickup_hd_coil", 0f, 0.48f)]
+    [InlineData("pickup_hd_coil_leaf", 0f, 0.42f)] // Under both differentials: higher, it would leave the front wheels hanging.
+    [InlineData("pickup_hd_coil_leaf", 0.6f, 0.36f)]
     [InlineData("pickup_ifs", 0.56f, 0.45f)]
-    [InlineData("pickup_hd_ifs_coil", 0f, 0.48f)]
+    [InlineData("pickup_hd_ifs_leaf", 0f, 0.48f)]
     public void Hump_LiftsThePartsOverIt(string id, float x, float height)
     {
         using var world = new TestWorld();
@@ -77,8 +76,8 @@ public sealed class UnderbodyTests
 
     /// <summary>Stopped with the front axle on a block: it rests there, still, and falls asleep.</summary>
     [Theory]
-    [InlineData("pickup_hd_leaf", 0f)]
-    [InlineData("pickup_hd_coil", 0.4f)]
+    [InlineData("pickup_hd_coil_leaf", 0f)]
+    [InlineData("pickup_hd_coil_leaf", 0.4f)]
     [InlineData("pickup_ifs", 0.56f)]
     public void RestingOnABlock_SettlesAndSleeps(string id, float x)
     {
@@ -95,6 +94,25 @@ public sealed class UnderbodyTests
         Assert.False(vehicle.Body.IsActive);
         var share = (vehicle.Wheels[0].Load + vehicle.Wheels[1].Load) / (2f * vehicle.Layout[0].StaticLoad);
         Assert.True(share < 0.9f, $"The front tires still carry {share:P0} of their load.");
+    }
+
+    /// <summary>Every axle the engine can drive has its differential, on the axle or in the body between independent wheels; the others have none.</summary>
+    [Theory]
+    [InlineData("truck_6x6", 3, 0)]
+    [InlineData("military_10x10", 5, 0)]
+    [InlineData("pickup_hd_coil_leaf", 2, 0)]
+    [InlineData("pickup_hd_ifs_leaf", 1, 1)]
+    [InlineData("pickup_ifs", 0, 2)]
+    [InlineData("race_gt3", 0, 1)]
+    [InlineData("suv_compact", 0, 1)]
+    public void Differentials_OnEveryAxleThatCanBeDriven(string id, int onAxles, int onFrame)
+    {
+        using var world = new TestWorld();
+        var vehicle = world.Spawn(TestWorld.Load(id));
+        var parts = UnderbodyPart.Build(vehicle.Definition, vehicle.Layout);
+
+        Assert.Equal(onAxles, parts.Count(p => p.Radius == p.HalfWidth && p.Center.X == 0f));
+        Assert.Equal(onFrame, vehicle.Colliders.Length - 2 - vehicle.Definition.Chassis.Boxes.Length);
     }
 
     private static Vehicle Start(TestWorld world, string id)

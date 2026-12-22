@@ -27,6 +27,10 @@ public sealed partial class Vehicle
     private readonly WheelSpin[] _spins;
     private readonly float[] _spinOmega;
     private readonly float[] _spinTorque;
+    private readonly int[] _bogiePartner; // Per axle: the other axle of its bogie, or -1.
+    private readonly float[] _bogieEnds; // Per wheel, this step: spring seat compression at the other end of its leaf pack.
+    private readonly float _fixedSteerPivot;
+    private float _rearSteerBlend; // 0..1: how far the rear axles steer.
     private readonly float _tipThreshold; // Side acceleration that lifts the inner wheels of a rigid vehicle, g.
     private readonly float _driveRadius; // Wheel radius of the first always-driven axle.
     private PowertrainState _powertrain;
@@ -62,6 +66,10 @@ public sealed partial class Vehicle
         _pitchCenterHeight = new float[definition.Axles.Length];
         _axleSideForce = new float[definition.Axles.Length];
         _axleDriven = new bool[definition.Axles.Length];
+        _bogiePartner = new int[definition.Axles.Length];
+        _bogieEnds = new float[definition.WheelCount];
+        _fixedSteerPivot = definition.FixedSteerPivot;
+        _driveline = InitialDriveline;
         _tireInputs = new TireInput[definition.WheelCount];
         _contactX = new Vector3[definition.WheelCount];
         _contactY = new Vector3[definition.WheelCount];
@@ -76,19 +84,20 @@ public sealed partial class Vehicle
         NominalWheelLoad = definition.Mass * world.Gravity.Length() / definition.WheelCount;
         var comHeight = MathF.Max(definition.Chassis.CenterOfMassHeight, 0.01f);
         var halfTrack = float.MaxValue;
-        var toAxle = float.MaxValue;
+        var chassis = definition.Chassis;
+        var toAxle = MathF.Min(MathF.Abs(definition.Axles[0].Forward - chassis.CenterOfMassForward), MathF.Abs(definition.Axles[^1].Forward - chassis.CenterOfMassForward));
         for (var a = 0; a < definition.Axles.Length; a++)
         {
             var axle = definition.Axles[a];
             halfTrack = MathF.Min(halfTrack, axle.Track * 0.5f);
-            toAxle = MathF.Min(toAxle, MathF.Abs(axle.Forward - definition.Chassis.CenterOfMassForward));
+            _bogiePartner[a] = definition.BogiePartner(a);
             if (axle.Driven && _driveRadius == 0f)
             {
                 _driveRadius = axle.Wheel.Radius;
             }
 
             _wheelShapes[a] = world.CreateWheelShape(axle.Wheel.Radius, axle.Wheel.Width * 0.5f);
-            var linkHeight = axle.Suspension.Kind == SuspensionKind.SolidAxle ? axle.Wheel.Radius : 0.1f;
+            var linkHeight = axle.Suspension.IsBeam ? axle.Wheel.Radius : 0.1f;
             _rollCenterHeight[a] = axle.Suspension.RollCenterHeight ?? linkHeight;
             _pitchCenterHeight[a] = AntiPitch * linkHeight; // Tuning the roll leaves squat, dive and climbing alone.
         }
@@ -96,10 +105,10 @@ public sealed partial class Vehicle
         _tipThreshold = halfTrack / comHeight;
         RollTipAngle = MathF.Atan(_tipThreshold);
         PitchTipAngle = MathF.Atan(toAxle / comHeight);
-        var desc = BodyDesc(definition);
+        _wheelColliders = WheelBoxes();
+        var desc = BodyDesc(definition, _wheelColliders);
         _colliders = desc.Boxes;
         Body = world.CreateDynamicBody(desc, position, rotation);
-        _wheelColliders = WheelBoxes();
         _underbody = UnderbodyPart.Build(definition, _layout);
         _underbodyContacts = new UnderbodyContact[_underbody.Length];
         _underbodyShapes = Array.ConvertAll(_underbody, p => world.CreateWheelShape(p.Radius, p.HalfWidth));
@@ -112,11 +121,11 @@ public sealed partial class Vehicle
 
     /// <summary>
     /// Collision shape, in vehicle space: the lower body (full length, up to the belt line) then the
-    /// cab on top of it. The same boxes for the physics and for people on foot.
+    /// cab on top of it, then the other boxes of the body. The same boxes for the physics and for people on foot.
     /// </summary>
     public ReadOnlySpan<ColliderBox> Colliders => _colliders;
 
-    /// <summary>One box per wheel at ride height, in vehicle space: what pushes loose props.</summary>
+    /// <summary>One box per wheel at ride height, in vehicle space: what pushes loose props and stops other vehicles.</summary>
     public ReadOnlySpan<ColliderBox> WheelColliders => _wheelColliders;
 
     /// <summary>One box per axle, differential, spring or arm at ride height, in vehicle space: they too push loose props.</summary>
@@ -194,6 +203,14 @@ public sealed partial class Vehicle
         }
     }
 
+    /// <summary>Rear steering switched on (see <see cref="DrivelineDefinition.RearSteer"/>).</summary>
+    public bool RearSteer => _driveline.RearSteer;
+
+    /// <summary>Rear steering switched on, but too fast for it: the rear axles are held straight.</summary>
+    public bool RearSteerSuspended => _driveline.RearSteer && Definition.Driveline.RearSteer is { } rear && MathF.Abs(ForwardSpeed) >= rear.OffSpeed;
+
+    private DrivelineState InitialDriveline => new() { RearSteer = Definition.Driveline.RearSteer != null };
+
     private float TransferRatio => _driveline.LowRange ? Definition.Driveline.LowRangeRatio : 1f;
 
     private int LowRangeTopGear => Definition.Driveline.LowRangeMaxGear > 0
@@ -211,7 +228,7 @@ public sealed partial class Vehicle
     /// <summary>Static rollover angle, radians: the roll at which the centre of mass passes over the narrowest track.</summary>
     public float RollTipAngle { get; }
 
-    /// <summary>Static tip-over angle, radians: the pitch at which the centre of mass passes over the nearest axle.</summary>
+    /// <summary>Static tip-over angle, radians: the pitch at which the centre of mass passes over the first or the last axle, the nearer one.</summary>
     public float PitchTipAngle { get; }
 
     /// <summary>
@@ -295,7 +312,8 @@ public sealed partial class Vehicle
         StopEngine();
         _powertrain.EngineRpm = 0f;
         HeadlightsOn = false;
-        _driveline = default;
+        _driveline = InitialDriveline;
+        _rearSteerBlend = 0f;
         _launch = 0f;
         _rangeShiftBlend = 0f;
         _emergencyBlend = 0f;
@@ -341,6 +359,16 @@ public sealed partial class Vehicle
         if (Definition.Driveline.LowRangeRatio > 0f)
         {
             _driveline.LowRangeRequested = !_driveline.LowRangeRequested;
+            Body.Wake();
+        }
+    }
+
+    /// <summary>Switches the rear steering; does nothing when not fitted.</summary>
+    public void ToggleRearSteer()
+    {
+        if (Definition.Driveline.RearSteer != null)
+        {
+            _driveline.RearSteer = !_driveline.RearSteer;
             Body.Wake();
         }
     }
@@ -507,23 +535,18 @@ public sealed partial class Vehicle
     private static WheelLayout[] BuildLayout(VehicleDefinition d, float gravity)
     {
         var layout = new WheelLayout[d.WheelCount];
-        var front = d.Axles[0].Forward;
-        var rear = d.Axles[^1].Forward;
-        var frontShare = Math.Clamp((d.Chassis.CenterOfMassForward - rear) / (front - rear), 0f, 1f);
+        StaticShares(d, out var share, out var slope);
         for (var a = 0; a < d.Axles.Length; a++)
         {
             var axle = d.Axles[a];
             var s = axle.Suspension;
-
-            // Two axles: lever rule on the centre of mass. More: an even split (good enough for ride height).
-            var axleShare = d.Axles.Length == 2 ? (a == 0 ? frontShare : 1f - frontShare) : 1f / d.Axles.Length;
+            var axleShare = MathF.Max(share + (slope * SupportForward(d, a)), 0f);
             var wheelLoad = d.Mass * gravity * axleShare * 0.5f;
             var staticCompression = MathF.Min(wheelLoad / s.Stiffness, 0.85f * s.Travel);
             var wheel = axle.Wheel;
             var rimDeflection = d.Tire.RimContact * (wheel.Radius - wheel.RimFlangeRadius);
             var tireDeflection = MathF.Min(d.Tire.RatedDeflection, rimDeflection); // The ride height is the definition's at road pressure.
-            var solid = s.Kind == SuspensionKind.SolidAxle;
-            var extraDroop = solid ? 0.6f * s.Travel : 0f;
+            var extraDroop = s.IsBeam ? 0.6f * s.Travel : 0f;
             for (var side = 0; side < 2; side++)
             {
                 var sign = side == 0 ? -1f : 1f;
@@ -545,7 +568,39 @@ public sealed partial class Vehicle
         return layout;
     }
 
-    private static DynamicBodyDesc BodyDesc(VehicleDefinition d)
+    /// <summary>
+    /// Share of the weight on each axle of the level vehicle: <paramref name="share"/> + <paramref name="slope"/>
+    /// × <see cref="SupportForward"/>. In balance about the centre of mass; with two axles, the lever rule.
+    /// With more, the most even split that balances: the springs are set for it.
+    /// </summary>
+    private static void StaticShares(VehicleDefinition d, out float share, out float slope)
+    {
+        var count = d.Axles.Length;
+        var mean = 0f;
+        for (var a = 0; a < count; a++)
+        {
+            mean += SupportForward(d, a) / count;
+        }
+
+        var spread = 0f;
+        for (var a = 0; a < count; a++)
+        {
+            var offset = SupportForward(d, a) - mean;
+            spread += offset * offset;
+        }
+
+        slope = (d.Chassis.CenterOfMassForward - mean) / spread;
+        share = (1f / count) - (slope * mean);
+    }
+
+    /// <summary>Where an axle holds the body up, distance ahead of the origin: the pivot for the axles of a bogie, which share their load.</summary>
+    private static float SupportForward(VehicleDefinition d, int axle)
+    {
+        var partner = d.BogiePartner(axle);
+        return partner < 0 ? d.Axles[axle].Forward : (d.Axles[axle].Forward + d.Axles[partner].Forward) * 0.5f;
+    }
+
+    private static DynamicBodyDesc BodyDesc(VehicleDefinition d, ColliderBox[] wheels)
     {
         var c = d.Chassis;
         var bottom = c.CollisionBottom;
@@ -554,12 +609,24 @@ public sealed partial class Vehicle
         [
             new(new Vector3(0f, (bottom + c.BeltHeight) * 0.5f, body), new Vector3(c.Width * 0.5f, (c.BeltHeight - bottom) * 0.5f, c.Length * 0.5f)),
             new(new Vector3(0f, (c.BeltHeight + c.Height) * 0.5f, body - c.CabForward), new Vector3((c.Width * 0.5f) - c.CabInset, (c.Height - c.BeltHeight) * 0.5f, c.CabLength * 0.5f)),
+            .. Array.ConvertAll(c.Boxes, b => new ColliderBox(new Vector3(0f, (b.Bottom + b.Top) * 0.5f, -b.Forward), new Vector3(b.Width * 0.5f, (b.Top - b.Bottom) * 0.5f, b.Length * 0.5f))),
         ];
+        for (var a = 0; a < d.Axles.Length; a++)
+        {
+            // Between independent wheels the differential hangs from the frame: part of the body.
+            var axle = d.Axles[a];
+            if (!axle.Suspension.IsBeam && d.HasDifferential(a))
+            {
+                boxes = [.. boxes, new(new Vector3(0f, axle.Wheel.Radius + UnderbodyPart.FrameDifferentialLift, -axle.Forward), new Vector3(UnderbodyPart.FrameDifferentialRadius))];
+            }
+        }
+
         return new DynamicBodyDesc(
             Boxes: boxes,
+            WheelBoxes: wheels,
             CenterOfMass: c.CenterOfMass,
             Mass: d.Mass,
-            InertiaBoxSize: new Vector3(c.Width, c.Height * 0.75f, c.Length),
+            InertiaBoxSize: new Vector3(c.Width, c.OverallHeight * 0.75f, c.Length),
             Friction: 0.6f);
     }
 }

@@ -1,0 +1,69 @@
+// GT3 race car: rear-wheel drive, flat six ahead of the rear axle, slicks, four independent wheels on stiff coil springs.
+{
+  "id": "race_gt3",
+  "nameKey": "VehicleRaceGt3",
+  "mass": 1300,
+  "chassis": {
+    "length": 4.6,
+    "width": 2.04,
+    "height": 1.25,
+    "collisionBottom": 0.08,
+    "bodyForward": 0.05,
+    "centerOfMassHeight": 0.4,
+    "centerOfMassForward": -0.12,
+    "cabLength": 2.0,
+    "cabForward": -0.25,
+    "cabInset": 0.27,
+    "beltHeight": 0.75,
+    "ladderFrame": false,
+    "dragArea": 1.0,
+    "downforceArea": 3.0,
+    // Rear wing.
+    "boxes": [{ "length": 0.36, "width": 1.7, "bottom": 1.17, "top": 1.25, "forward": -2.05 }]
+  },
+  // Lying back, low in the cockpit.
+  "driver": { "eyeOffset": 0.38, "eyeHeight": 1.0, "eyeForward": 0.05 },
+  "lights": {
+    // Front and rear faces of the body: bodyForward 0.05 +/- length 4.6 / 2.
+    "head": { "offset": 0.78, "height": 0.6, "forward": 2.355, "width": 0.3 },
+    "tail": { "offset": 0.75, "height": 0.62, "forward": -2.255, "width": 0.36, "faceHeight": 0.07 },
+    "headRange": 60
+  },
+  "axles": [
+    {
+      "forward": 1.3,
+      "track": 1.7,
+      "maxSteer": 26,
+      "driven": false,
+      "brakeTorque": 2300,
+      "suspension": { "kind": "Independent", "spring": "Coil", "stiffness": 80000, "damping": 5800, "travel": 0.1, "rollCenterHeight": 0.1, "antiRoll": 40000, "armPivot": 0.35 },
+      "wheel": { "radius": 0.345, "width": 0.31, "inertia": 1.4, "rimRadius": 0.235 }
+    },
+    {
+      "forward": -1.3,
+      "track": 1.7,
+      "driven": true,
+      "brakeTorque": 1500,
+      "handbrakeTorque": 1800,
+      "suspension": { "kind": "Independent", "spring": "Coil", "stiffness": 95000, "damping": 7000, "travel": 0.1, "rollCenterHeight": 0.1, "antiRoll": 25000, "armPivot": 0.35 },
+      "wheel": { "radius": 0.345, "width": 0.31, "inertia": 1.4, "rimRadius": 0.235 }
+    }
+  ],
+  // Flat six revving to 9000 rpm, close-ratio box, little converter multiplication (it stands for a racing clutch).
+  "powertrain": {
+    "maxTorque": 480,
+    "peakTorqueRpm": 6000,
+    "idleRpm": 1200,
+    "maxRpm": 9000,
+    "engineInertia": 0.12,
+    "gears": [2.9, 2.2, 1.75, 1.45, 1.2, 1.0],
+    "reverseGear": 2.8,
+    "finalDrive": 4.1,
+    "shiftUpRpm": 8300,
+    "shiftDownRpm": 4500,
+    "converterStallRatio": 1.3,
+    "stallRpm": 3800
+  },
+  "handling": { "steerRate": 3.2, "steerReturnRate": 5 },
+  "tire": { "friction": 1.6, "lateralStiffness": 36, "longitudinalStiffness": 14, "ratedDeflection": 0.015, "treadDepth": 0.003 }
+}

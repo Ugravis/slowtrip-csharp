@@ -17,7 +17,7 @@ dotnet run --project src/Slowtrip.App -- --benchmark 10   # uncapped, prints fra
 
 Each launch uses a random terrain seed (shown in the dev panel); pass `--seed <n>` to reproduce one.
 
-Driving: the game starts in a vehicle (the independent-suspension pickup), parked with the others
+Driving: the game starts in a vehicle (the heavy pickup, coil axle at the front, leaf axle at the rear), parked with the others
 on the spawn, lightest on the left. WASD (ZQSD on AZERTY) or the arrows drive: forward/back are
 throttle or brake depending on the direction of travel (automatic gearbox, reverse engaged at
 standstill), left/right steer, Shift (held) drifts. I starts or stops the engine, P toggles the parking brake

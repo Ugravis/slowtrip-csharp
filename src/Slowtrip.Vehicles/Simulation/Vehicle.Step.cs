@@ -26,6 +26,7 @@ public sealed partial class Vehicle
     private const float LaunchTime = 1.5f; // ...fading out over this many seconds.
     private const float LaunchFrom = 1f; // m/s. Only from (nearly) a standstill.
     private const float RangeShiftBrake = 0.12f; // Brake fraction while easing down to engage low range (about 1 m/s²).
+    private const float RearSteerTime = 1f; // Seconds for the rear axles to go from straight to fully steering, or back.
     private const float RangeShiftEase = 1f; // Seconds for that brake to fade in or out: no jolt either way.
 
     private float _steer; // Rate-limited steering fraction, -1..1.
@@ -70,6 +71,15 @@ public sealed partial class Vehicle
             settling |= BalanceTire(i, dt);
         }
 
+        for (var a = 0; a < _bogiePartner.Length; a++)
+        {
+            if (_bogiePartner[a] is >= 0 and var partner)
+            {
+                _bogieEnds[a * 2] = _wheels[partner * 2].SpringCompression; // Taken before any axle moves: both see the same step.
+                _bogieEnds[(a * 2) + 1] = _wheels[(partner * 2) + 1].SpringCompression;
+            }
+        }
+
         var contacts = 0;
         for (var a = 0; a < Definition.Axles.Length; a++)
         {
@@ -103,7 +113,7 @@ public sealed partial class Vehicle
 
         meanOmega /= Math.Max(drivenWheels, 1);
         UpdateLaunch(dt);
-        var torque = Powertrain.Step(ref _powertrain, Definition.Powertrain, Throttle, meanOmega, ForwardSpeed / _driveRadius, TransferRatio, TopGear, HandbrakeEngaged, dt, out var reflected);
+        var torque = Powertrain.Step(ref _powertrain, Definition.Powertrain, Throttle, meanOmega, ForwardSpeed / _driveRadius, Definition.Mass * _driveRadius * _driveRadius, TransferRatio, TopGear, HandbrakeEngaged, dt, out var reflected);
         for (var i = 0; i < _wheels.Length; i++)
         {
             PrepareTire(i, forward, right, contacts);
@@ -132,10 +142,18 @@ public sealed partial class Vehicle
             Body.AddForce(-0.5f * AirDensity * Definition.Chassis.DragArea * speed * velocity);
         }
 
+        if (Definition.Chassis.DownforceArea > 0f)
+        {
+            Body.AddForce(-Downforce * up);
+        }
+
         // Wheel stand-ins go where the body is heading, over this step: they push the cones.
         _wheelProxy.MoveKinematic(position + (velocity * dt), Quaternion.Normalize(rotation), dt);
         _wheelProxyMoving = true;
     }
+
+    /// <summary>Aerodynamic push towards the ground at this speed, N.</summary>
+    private float Downforce => 0.5f * AirDensity * Definition.Chassis.DownforceArea * ForwardSpeed * ForwardSpeed;
 
     /// <summary>Brings the wheel stand-ins to rest where the body is, once: a kinematic body keeps its last velocity.</summary>
     private void StopWheelProxy(float dt)
@@ -187,7 +205,7 @@ public sealed partial class Vehicle
 
     /// <summary>
     /// The transfer case leaves low range at once. It enters it once the vehicle is slow enough for its
-    /// top gear (see <see cref="UpdateDriver"/> for the ease-down), straight in that gear: the speed
+    /// top gear (see <see cref="UpdateDriver"/> for the ease-down), straight in the gear that suits it: the speed
     /// only ever goes down, and the gearbox steps down from there if needed.
     /// </summary>
     private void UpdateRange(float dt)
@@ -201,7 +219,7 @@ public sealed partial class Vehicle
             _driveline.LowRange = true;
             if (_powertrain.Gear >= 1)
             {
-                _powertrain.Gear = LowRangeTopGear;
+                _powertrain.Gear = Powertrain.GearFor(Definition.Powertrain, ForwardSpeed / _driveRadius, TransferRatio, TopGear);
             }
         }
 
@@ -236,7 +254,7 @@ public sealed partial class Vehicle
     private TireGrip Grip(int i)
     {
         var grip = _grip[(int)_wheels[i].Surface];
-        if (_drift > 0f && Definition.Axles[_layout[i].Axle].MaxSteer == 0f)
+        if (_drift > 0f && !Definition.Axles[_layout[i].Axle].FrontSteered)
         {
             grip = grip with { Friction = grip.Friction * float.Lerp(1f, Definition.Handling.DriftGrip, _drift) };
         }
@@ -341,33 +359,50 @@ public sealed partial class Vehicle
         var rate = MathF.Abs(target) > MathF.Abs(_steer) && MathF.Sign(target) != -MathF.Sign(_steer) ? Definition.Handling.SteerRate : Definition.Handling.SteerReturnRate;
         _steer = Approach(_steer, target, rate * dt);
 
-        // Ackermann about the rearmost axle: the inner wheel turns more.
-        var share = _steer * SteerShare();
-        var pivot = Definition.Axles[^1].Forward;
+        UpdateRearSteer(dt);
+        var front = Definition.Axles[0];
+        var maxSteer = front.MaxSteer * (MathF.PI / 180f);
+        var center = _steer * SteerShare() * maxSteer;
+        if (_drift > 0f)
+        {
+            center = Math.Clamp(center + (_drift * _slide), -maxSteer, maxSteer); // Countersteers: the front wheels follow the travel.
+        }
+
+        // Ackermann: every steered wheel turns about the same point, level with the pivot. The inner ones
+        // turn more, those behind the pivot the other way.
+        var pivot = SteerPivot;
+        var straight = MathF.Abs(center) < 1e-4f;
+        var radius = straight ? 0f : (front.Forward - pivot) / MathF.Tan(MathF.Abs(center));
         for (var a = 0; a < Definition.Axles.Length; a++)
         {
             var axle = Definition.Axles[a];
-            var maxSteer = axle.MaxSteer * (MathF.PI / 180f);
-            var center = share * maxSteer;
-            if (a == 0 && _drift > 0f)
+            if (straight || axle.MaxSteer <= 0f)
             {
-                center = Math.Clamp(center + (_drift * _slide), -maxSteer, maxSteer); // Countersteers: the front wheels follow the travel.
-            }
-
-            var length = axle.Forward - pivot;
-            if (MathF.Abs(center) < 1e-4f || length <= 0f)
-            {
-                _wheels[a * 2].Steer = _wheels[(a * 2) + 1].Steer = center;
+                _wheels[a * 2].Steer = _wheels[(a * 2) + 1].Steer = a == 0 ? center : 0f;
                 continue;
             }
 
-            var radius = length / MathF.Tan(MathF.Abs(center));
+            var length = axle.Forward - pivot;
             var half = axle.Track * 0.5f;
-            var inner = MathF.Atan(length / (radius - half));
-            var outer = MathF.Atan(length / (radius + half));
+            var amount = (axle.RearSteer ? _rearSteerBlend : 1f) * MathF.Sign(center);
+            var inner = amount * MathF.Atan(length / (radius - half));
+            var outer = amount * MathF.Atan(length / (radius + half));
             var turnRight = center > 0f;
-            _wheels[a * 2].Steer = MathF.CopySign(turnRight ? outer : inner, center); // Left wheel.
-            _wheels[(a * 2) + 1].Steer = MathF.CopySign(turnRight ? inner : outer, center);
+            _wheels[a * 2].Steer = turnRight ? outer : inner; // Left wheel.
+            _wheels[(a * 2) + 1].Steer = turnRight ? inner : outer;
+        }
+    }
+
+    /// <summary>The point the vehicle turns about, distance ahead of the origin: it moves forward as the rear steering comes in.</summary>
+    private float SteerPivot => Definition.Driveline.RearSteer is { } rear ? float.Lerp(_fixedSteerPivot, rear.PivotForward, _rearSteerBlend) : _fixedSteerPivot;
+
+    /// <summary>Rear steering fades out with speed, and in or out when switched: the rear wheels never snap over.</summary>
+    private void UpdateRearSteer(float dt)
+    {
+        if (Definition.Driveline.RearSteer is { } rear)
+        {
+            var share = _driveline.RearSteer ? Math.Clamp((rear.OffSpeed - MathF.Abs(ForwardSpeed)) / (rear.OffSpeed - rear.FullSpeed), 0f, 1f) : 0f;
+            _rearSteerBlend = Approach(_rearSteerBlend, share, dt / RearSteerTime);
         }
     }
 
@@ -385,8 +420,9 @@ public sealed partial class Vehicle
         }
 
         var tire = Definition.Tire;
-        var lateral = MathF.Min(tire.Friction, Definition.Handling.SteerTipShare * _tipThreshold); // In g.
-        var turn = MathF.Atan(Definition.Wheelbase * lateral * Gravity / MathF.Max(ForwardSpeed * ForwardSpeed, 1f));
+        var downforce = Downforce / (Definition.Mass * Gravity);
+        var lateral = MathF.Min(tire.Friction * (1f + downforce), Definition.Handling.SteerTipShare * _tipThreshold); // In g.
+        var turn = MathF.Atan((front.Forward - SteerPivot) * lateral * Gravity / MathF.Max(ForwardSpeed * ForwardSpeed, 1f));
         return MathF.Min((turn + (lateral / tire.LateralStiffness)) / (front.MaxSteer * (MathF.PI / 180f)), 1f);
     }
 
@@ -400,15 +436,20 @@ public sealed partial class Vehicle
         var rawLeft = left.Compression; // May exceed travel (bump stop) or be -inf (no ground).
         var rawRight = right.Compression;
 
-        if (s.Kind == SuspensionKind.SolidAxle)
+        if (s.IsBeam)
         {
             var ratio = s.SpringTrack / axle.Track;
             var minimum = _layout[axleIndex * 2].MinCompression;
+            var bogie = _bogiePartner[axleIndex] >= 0;
+            var endLeft = _bogieEnds[axleIndex * 2]; // The packs' other ends, on the other axle.
+            var endRight = _bogieEnds[(axleIndex * 2) + 1];
+            var seatLeft = bogie ? Suspension.BogieDroop(s, endLeft) : 0f; // Where the springs leave the seats of an axle in the air.
+            var seatRight = bogie ? Suspension.BogieDroop(s, endRight) : 0f;
 
             // Ground farther than a wheel hangs, or than it can fall in a step, does not touch it.
-            var hangLeft = Suspension.Fall(s, left.PreviousCompression, AxleDroop(right, rawRight), dt);
+            var hangLeft = Suspension.Fall(s, left.PreviousCompression, AxleDroop(right, rawRight, seatLeft), dt);
             left.InContact &= rawLeft >= hangLeft;
-            var hangRight = Suspension.Fall(s, right.PreviousCompression, AxleDroop(left, rawLeft), dt);
+            var hangRight = Suspension.Fall(s, right.PreviousCompression, AxleDroop(left, rawLeft, seatRight), dt);
             right.InContact &= rawRight >= hangRight;
             var l = left.InContact ? rawLeft : hangLeft;
             var r = right.InContact ? rawRight : hangRight;
@@ -417,8 +458,14 @@ public sealed partial class Vehicle
             right.Compression = Math.Clamp(r, minimum, s.Travel);
             Suspension.SolidAxleSprings(l, r, ratio, out var springLeft, out var springRight);
             var antiRoll = s.AntiRoll * (left.Compression - right.Compression);
-            var forceLeft = MathF.Max(SpringStep(ref left, s, springLeft, dt) + antiRoll, 0f);
-            var forceRight = MathF.Max(SpringStep(ref right, s, springRight, dt) - antiRoll, 0f);
+            var flexLeft = bogie ? Suspension.BogieFlex(springLeft, endLeft) : springLeft;
+            var flexRight = bogie ? Suspension.BogieFlex(springRight, endRight) : springRight;
+            var forceLeft = MathF.Max(SpringStep(ref left, s, springLeft, flexLeft, dt) + antiRoll, 0f);
+            var forceRight = MathF.Max(SpringStep(ref right, s, springRight, flexRight, dt) - antiRoll, 0f);
+            if (bogie && !left.InContact && !right.InContact && !lifted)
+            {
+                forceLeft = forceRight = 0f; // Hanging on its stops: the pack pushes on nothing.
+            }
 
             var seatY = _layout[axleIndex * 2].Mount.Y - s.Travel;
             ApplyUp(position, rotation, up, new Vector3(-s.SpringTrack * 0.5f, seatY + springLeft, -axle.Forward), forceLeft);
@@ -435,7 +482,7 @@ public sealed partial class Vehicle
             FinishAxle(lifted, l, r, total);
             left.Camber = right.Camber = MathF.Atan2(right.Compression - left.Compression, axle.Track);
 
-            float AxleDroop(in WheelState other, float raw) => other.InContact ? Suspension.SolidAxleDroop(MathF.Min(raw, s.Travel), ratio) : 0f;
+            float AxleDroop(in WheelState other, float raw, float seat) => other.InContact ? Suspension.BeamDroop(MathF.Min(raw, s.Travel), ratio, seat) : seat;
         }
         else
         {
@@ -448,8 +495,8 @@ public sealed partial class Vehicle
             var lifted = LiftAxle(world, axleIndex, position, rotation, up, ref l, ref r, dt);
             left.Compression = MathF.Min(l, s.Travel);
             right.Compression = MathF.Min(r, s.Travel);
-            var forceLeft = SpringStep(ref left, s, l, dt);
-            var forceRight = SpringStep(ref right, s, r, dt);
+            var forceLeft = SpringStep(ref left, s, l, l, dt);
+            var forceRight = SpringStep(ref right, s, r, r, dt);
             var antiRoll = s.AntiRoll * (left.Compression - right.Compression);
             forceLeft = left.InContact || lifted ? MathF.Max(forceLeft + antiRoll, 0f) : 0f;
             forceRight = right.InContact || lifted ? MathF.Max(forceRight - antiRoll, 0f) : 0f;
@@ -486,14 +533,14 @@ public sealed partial class Vehicle
         }
     }
 
-    /// <summary>Spring force at a seat from its compression (clamped for state, raw for the bump stop).</summary>
-    private static float SpringStep(ref WheelState w, SuspensionDefinition s, float compression, float dt)
+    /// <summary>Spring force at a seat from its compression (clamped for state, raw for the bump stop) and how much the spring bends.</summary>
+    private static float SpringStep(ref WheelState w, SuspensionDefinition s, float compression, float flex, float dt)
     {
         var clamped = Math.Clamp(compression, -s.Travel, s.Travel);
         w.PreviousSpringCompression = w.SpringCompression;
         w.SpringCompression = clamped;
         var rate = (clamped - w.PreviousSpringCompression) / dt;
-        return Suspension.SpringForce(s, compression, rate);
+        return Suspension.SpringForce(s, compression, rate, flex);
     }
 
     private void ApplyUp(Vector3 position, Quaternion rotation, Vector3 up, Vector3 localPoint, float force)

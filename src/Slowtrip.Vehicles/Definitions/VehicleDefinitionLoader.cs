@@ -56,6 +56,14 @@ public static class VehicleDefinitionLoader
             throw new InvalidDataException($"{d.Id}: the body is a lower box and a cab: collisionBottom < beltHeight < height, 0 < cabLength <= length, 0 <= cabInset < width / 2.");
         }
 
+        foreach (var box in c.Boxes)
+        {
+            if (box.Length <= 0f || box.Width <= 0f || box.Bottom < 0f || box.Top <= box.Bottom)
+            {
+                throw new InvalidDataException($"{d.Id}: body boxes need a positive length and width, and 0 <= bottom < top.");
+            }
+        }
+
         var driver = d.Driver;
         if (driver.EyeOffset < 0f || driver.EyeOffset >= d.Chassis.Width * 0.5f || driver.EyeHeight <= 0f || driver.EyeHeight >= d.Chassis.Height)
         {
@@ -77,14 +85,39 @@ public static class VehicleDefinitionLoader
                 throw new InvalidDataException($"{d.Id}: axle at {axle.Forward} m has a non-positive spring, travel or radius.");
             }
 
-            if (s.Kind == SuspensionKind.SolidAxle && (s.SpringTrack <= 0f || s.SpringTrack > axle.Track))
+            if (s.IsBeam && (s.SpringTrack <= 0f || s.SpringTrack > axle.Track))
             {
-                throw new InvalidDataException($"{d.Id}: solid axle at {axle.Forward} m needs 0 < springTrack <= track.");
+                throw new InvalidDataException($"{d.Id}: beam axle at {axle.Forward} m needs 0 < springTrack <= track.");
             }
 
             if (s.Spring == SpringKind.Leaf && (s.LeafLength <= 0f || s.LeafWidth <= 0f))
             {
                 throw new InvalidDataException($"{d.Id}: leaf springs at {axle.Forward} m need a positive leafLength and leafWidth.");
+            }
+
+            if (axle.RearSteer && (axle.MaxSteer <= 0f || driveline.RearSteer is not { } rear || axle.Forward >= rear.PivotForward))
+            {
+                throw new InvalidDataException($"{d.Id}: rear-steered axle at {axle.Forward} m needs maxSteer > 0 and a driveline.rearSteer whose pivotForward is ahead of it.");
+            }
+        }
+
+        if (d.Axles[0].RearSteer || (driveline.RearSteer is { } r && (r.PivotForward >= d.Axles[0].Forward || r.FullSpeed < 0f || r.OffSpeed <= r.FullSpeed)))
+        {
+            throw new InvalidDataException($"{d.Id}: rear steering needs a front axle that is not rear-steered, ahead of pivotForward, and 0 <= fullSpeed < offSpeed.");
+        }
+
+        for (var a = 0; a < d.Axles.Length; a++)
+        {
+            var partner = d.BogiePartner(a);
+            if (partner < 0)
+            {
+                continue;
+            }
+
+            var s = d.Axles[a].Suspension;
+            if (partner >= d.Axles.Length || d.Axles.Length < 3 || s.Spring != SpringKind.Leaf || d.Axles[partner].Suspension.SpringTrack != s.SpringTrack)
+            {
+                throw new InvalidDataException($"{d.Id}: bogie axles come in consecutive pairs on the same leaf springs (same springTrack), with another axle ahead or behind.");
             }
         }
     }

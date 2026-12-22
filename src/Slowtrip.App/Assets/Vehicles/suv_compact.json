@@ -1,0 +1,61 @@
+// Compact SUV, a road car: front-wheel drive, small turbo petrol engine, four independent wheels on coil springs, no driveline options.
+{
+  "id": "suv_compact",
+  "nameKey": "VehicleSuvCompact",
+  "mass": 1450,
+  "chassis": {
+    "length": 4.4,
+    "width": 1.82,
+    "height": 1.62,
+    "collisionBottom": 0.19,
+    "bodyForward": -0.02,
+    "centerOfMassHeight": 0.6,
+    "centerOfMassForward": 0.2,
+    "cabLength": 2.75,
+    "cabForward": -0.3,
+    "cabInset": 0.12,
+    "beltHeight": 1.0,
+    "ladderFrame": false,
+    "dragArea": 0.8
+  },
+  "driver": { "eyeOffset": 0.37, "eyeHeight": 1.33, "eyeForward": 0.2 },
+  "lights": {
+    // Front and rear faces of the body: bodyForward -0.02 +/- length 4.4 / 2.
+    "head": { "offset": 0.68, "height": 0.76, "forward": 2.185, "width": 0.3 },
+    "tail": { "offset": 0.72, "height": 0.88, "forward": -2.225 }
+  },
+  "axles": [
+    {
+      "forward": 1.325,
+      "track": 1.56,
+      "maxSteer": 36,
+      "driven": true,
+      "brakeTorque": 2100,
+      "suspension": { "kind": "Independent", "spring": "Coil", "stiffness": 34000, "damping": 2700, "travel": 0.21, "rollCenterHeight": 0.25, "antiRoll": 16000, "armPivot": 0.36 },
+      "wheel": { "radius": 0.345, "width": 0.215, "inertia": 1.3, "rimRadius": 0.235 }
+    },
+    {
+      "forward": -1.325,
+      "track": 1.56,
+      "driven": false,
+      "brakeTorque": 1200,
+      "handbrakeTorque": 1700,
+      "suspension": { "kind": "Independent", "spring": "Coil", "stiffness": 27000, "damping": 2100, "travel": 0.21, "rollCenterHeight": 0.25, "antiRoll": 9000, "armPivot": 0.36 },
+      "wheel": { "radius": 0.345, "width": 0.215, "inertia": 1.3, "rimRadius": 0.235 }
+    }
+  ],
+  "powertrain": {
+    "maxTorque": 250,
+    "peakTorqueRpm": 2800,
+    "idleRpm": 750,
+    "maxRpm": 6300,
+    "engineInertia": 0.12,
+    "gears": [3.73, 2.15, 1.45, 1.1, 0.87, 0.72],
+    "reverseGear": 3.5,
+    "finalDrive": 3.9,
+    "shiftUpRpm": 5500,
+    "shiftDownRpm": 1700,
+    "stallRpm": 2400
+  },
+  "tire": { "friction": 1.05, "lateralStiffness": 28, "ratedDeflection": 0.022, "treadDepth": 0.008 }
+}

@@ -43,10 +43,10 @@ public class HandlingTests
 
     [Theory]
     [InlineData("pickup_ifs", 8.5f)]
-    [InlineData("pickup_hd_coil", 10f)]
-    [InlineData("pickup_hd_leaf", 10f)]
-    [InlineData("pickup_hd_ifs_coil", 10f)]
+    [InlineData("pickup_hd_coil_leaf", 10f)]
     [InlineData("pickup_hd_ifs_leaf", 10f)]
+    [InlineData("suv_compact", 8.5f)]
+    [InlineData("race_gt3", 8.5f)]
     public void FullLock_At30Kmh_TurnsTight(string id, float maxRadius)
     {
         using var world = new TestWorld();
@@ -126,7 +126,7 @@ public class HandlingTests
     /// <summary>A made-up 8 t truck: centre of mass at 1.3 m, on leaf-sprung beam axles.</summary>
     private static VehicleDefinition TallTruck(float rollCenter, float rollAssist)
     {
-        var d = TestWorld.Load("pickup_hd_leaf");
+        var d = TestWorld.Load("pickup_hd_coil_leaf");
         var heavier = 8000f / d.Mass;
         return d with
         {

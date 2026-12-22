@@ -26,6 +26,13 @@ public struct PowertrainState
 
     /// <summary>Clutch open, the rev limiter is cutting the fuel: the revs fall back before it lets them climb again.</summary>
     public bool FuelCut;
+
+    /// <summary>Wheel torque that slope, drag and rolling take, N·m, smoothed: what a gear must beat to hold the speed.</summary>
+    public float Resistance;
+
+    internal float WheelTorque; // Of the last step, with the inertia it had to turn.
+    internal float Inertia;
+    internal float RoadOmega;
 }
 
 /// <summary>
@@ -46,6 +53,8 @@ public static class Powertrain
     private const float RoadSlip = 1.1f; // Wheels turning up to this much faster than the road still count as gripping.
     private const float LaunchEndRpm = 50f; // Launch over once the engine is this close to its coupled speed.
     private const float ConverterCouplingRatio = 0.85f; // Speed ratio where multiplication ends.
+    private const float DownshiftMargin = 0.9f; // Down only when the lower gear lands below this share of its upshift point: no hunting.
+    private const float ResistanceResponse = 5f; // 1/s, smoothing of the estimated resistance.
 
     /// <summary>
     /// Gear ratio times transfer case ratio (<paramref name="transferRatio"/>: 1 in high range) times
@@ -58,21 +67,39 @@ public static class Powertrain
         _ => d.Gears[s.Gear - 1] * d.FinalDrive * transferRatio,
     };
 
+    /// <summary>Lowest forward gear, up to <paramref name="topGear"/>, that does not rev past the upshift point at this wheel spin.</summary>
+    public static int GearFor(PowertrainDefinition d, float roadOmega, float transferRatio, int topGear)
+    {
+        var gear = 1;
+        while (gear < topGear && roadOmega * d.Gears[gear - 1] * d.FinalDrive * transferRatio * RadPerSecToRpm > d.ShiftUpRpm)
+        {
+            gear++;
+        }
+
+        return gear;
+    }
+
     /// <summary>
     /// Advances the engine by <paramref name="dt"/>. <paramref name="wheelOmega"/>: mean spin of the
     /// driven wheels; <paramref name="roadOmega"/>: the spin they would have rolling without slip;
+    /// <paramref name="loadInertia"/>: the vehicle's mass as an inertia at the wheels, kg·m²;
     /// <paramref name="transferRatio"/>: transfer case ratio, 1 in high range;
     /// <paramref name="topGear"/>: highest forward gear allowed (drops to it at once);
     /// <paramref name="clutchOpen"/>: the engine revs freely, up to the limiter, and drives nothing.
     /// Returns the total wheel torque; <paramref name="reflectedInertia"/> is the engine inertia seen at
     /// the wheels (all driven wheels together).
     /// </summary>
-    public static float Step(ref PowertrainState s, PowertrainDefinition d, float throttle, float wheelOmega, float roadOmega, float transferRatio, int topGear, bool clutchOpen, float dt, out float reflectedInertia)
+    public static float Step(ref PowertrainState s, PowertrainDefinition d, float throttle, float wheelOmega, float roadOmega, float loadInertia, float transferRatio, int topGear, bool clutchOpen, float dt, out float reflectedInertia)
     {
         reflectedInertia = 0f;
         s.Load = 0f;
+        var resistance = s.WheelTorque - ((loadInertia + s.Inertia) * (roadOmega - s.RoadOmega) / dt);
+        s.Resistance += (resistance - s.Resistance) * MathF.Min(1f, dt * ResistanceResponse);
+        s.RoadOmega = roadOmega;
         if (!s.Running)
         {
+            s.WheelTorque = 0f;
+            s.Inertia = 0f;
             s.EngineRpm = MathF.Max(0f, s.EngineRpm - (dt * 1500f));
             s.Launching = false;
             s.FuelCut = false;
@@ -83,7 +110,9 @@ public static class Powertrain
         s.Gear = Math.Min(s.Gear, topGear);
         var ratio = TotalRatio(s, d, transferRatio);
         var drivelineRpm = wheelOmega * ratio * RadPerSecToRpm; // Positive when the wheels turn the gear's way.
-        AutoShift(ref s, d, throttle, drivelineRpm, roadOmega * ratio * RadPerSecToRpm, topGear, dt);
+        AutoShift(ref s, d, throttle, drivelineRpm, roadOmega * ratio * RadPerSecToRpm, loadInertia, ratio, topGear, dt);
+        s.WheelTorque = 0f;
+        s.Inertia = 0f;
         ratio = TotalRatio(s, d, transferRatio);
         drivelineRpm = wheelOmega * ratio * RadPerSecToRpm;
 
@@ -125,7 +154,9 @@ public static class Powertrain
         s.Load = engineTorque / d.MaxTorque;
         var flywheel = s.Launching ? d.EngineInertia * -rpmChange / (RadPerSecToRpm * dt) : 0f;
         reflectedInertia = speedRatio > 0.5f ? d.EngineInertia * ratio * ratio : 0f;
-        return ((engineTorque * multiplication) + flywheel - drag) * ratio * d.Efficiency;
+        s.Inertia = reflectedInertia;
+        s.WheelTorque = ((engineTorque * multiplication) + flywheel - drag) * ratio * d.Efficiency;
+        return s.WheelTorque;
     }
 
     /// <summary>Clutch open: the engine only spins itself up (its load) and bounces off the rev limiter at full throttle.</summary>
@@ -163,7 +194,7 @@ public static class Powertrain
     private static float EngineBraking(float rpm, PowertrainDefinition d) =>
         d.MaxTorque * (0.04f + (0.1f * MathF.Min(rpm / d.MaxRpm, 1.2f)));
 
-    private static void AutoShift(ref PowertrainState s, PowertrainDefinition d, float throttle, float drivelineRpm, float roadRpm, int topGear, float dt)
+    private static void AutoShift(ref PowertrainState s, PowertrainDefinition d, float throttle, float drivelineRpm, float roadRpm, float loadInertia, float ratio, int topGear, float dt)
     {
         if (s.ShiftTimer > 0f)
         {
@@ -180,18 +211,33 @@ public static class Powertrain
         // spinning, only once the road speed can hold the next gear: otherwise it would drop straight back.
         var upRpm = Lerp(d.IdleRpm + ((d.ShiftUpRpm - d.IdleRpm) * 0.65f), d.ShiftUpRpm, throttle);
         if (s.Gear < topGear && drivelineRpm > upRpm
-            && (roadRpm * RoadSlip > upRpm || roadRpm * d.Gears[s.Gear] / d.Gears[s.Gear - 1] > d.ShiftDownRpm))
+            && (roadRpm * RoadSlip > upRpm || roadRpm * d.Gears[s.Gear] / d.Gears[s.Gear - 1] > d.ShiftDownRpm)
+            && NextGearHolds(s, d, MathF.Min(drivelineRpm, roadRpm * RoadSlip), upRpm, loadInertia, ratio))
         {
             s.Gear++;
             s.ShiftTimer = ShiftDuration;
         }
         else if (s.Gear > 1 && drivelineRpm < d.ShiftDownRpm
-            && drivelineRpm * d.Gears[s.Gear - 2] / d.Gears[s.Gear - 1] < upRpm * 0.9f)
+            && drivelineRpm * d.Gears[s.Gear - 2] / d.Gears[s.Gear - 1] < upRpm * DownshiftMargin)
         {
-            // Only when the lower gear lands well below the upshift point: no hunting.
             s.Gear--;
             s.ShiftTimer = ShiftDuration;
         }
+    }
+
+    /// <summary>
+    /// After the speed lost while the torque is cut for the shift, the next gear would not drop straight back
+    /// (see <see cref="AutoShift"/>) and can beat the resistance: up a steep slope, the gearbox stays where it pulls.
+    /// </summary>
+    private static bool NextGearHolds(in PowertrainState s, PowertrainDefinition d, float wheelRpm, float upRpm, float loadInertia, float ratio)
+    {
+        var step = d.Gears[s.Gear] / d.Gears[s.Gear - 1];
+        ratio *= step;
+        var rpm = wheelRpm * step;
+        var pull = d.MaxTorque * ratio * d.Efficiency;
+        var missing = MathF.Max(0f, s.Resistance - (ShiftTorqueFactor * TorqueCurve(rpm, d) * pull));
+        rpm -= missing * ShiftDuration / (loadInertia + (d.EngineInertia * ratio * ratio)) * ratio * RadPerSecToRpm;
+        return (rpm > d.ShiftDownRpm || rpm / step > upRpm * DownshiftMargin) && TorqueCurve(rpm, d) * pull > s.Resistance;
     }
 
     private static float Lerp(float a, float b, float t) => a + ((b - a) * t);

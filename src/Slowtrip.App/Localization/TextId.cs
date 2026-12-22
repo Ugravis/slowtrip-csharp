@@ -107,11 +107,13 @@ public enum TextId
     AboveGround,
 
     // Vehicle names: keyed by VehicleDefinition.NameKey.
+    VehicleRaceGt3,
+    VehicleSuvCompact,
     VehiclePickupIfs,
-    VehiclePickupHdIfsCoil,
     VehiclePickupHdIfsLeaf,
-    VehiclePickupHdCoil,
-    VehiclePickupHdLeaf,
+    VehiclePickupHdCoilLeaf,
+    VehicleTruck6x6,
+    VehicleMilitary10x10,
 
     HudEngine,
     HudHandbrake,
@@ -129,6 +131,7 @@ public enum TextId
     HudFourWheelDrive,
     HudDiffLock,
     HudLowRange,
+    HudRearSteer,
     HudTires,
     HudPressureTarget,
     HudPressureRoad,

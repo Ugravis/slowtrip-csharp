@@ -14,31 +14,26 @@ public class DefinitionAndParkingTests
     public void ShippedDefinitions_Parse()
     {
         var ifs = TestWorld.Load("pickup_ifs");
-        var ifsCoil = TestWorld.Load("pickup_hd_ifs_coil");
         var ifsLeaf = TestWorld.Load("pickup_hd_ifs_leaf");
-        var coil = TestWorld.Load("pickup_hd_coil");
-        var leaf = TestWorld.Load("pickup_hd_leaf");
+        var coilLeaf = TestWorld.Load("pickup_hd_coil_leaf");
         Assert.Equal(SuspensionKind.Independent, ifs.Axles[0].Suspension.Kind);
         Assert.Equal(SuspensionKind.Independent, ifs.Axles[1].Suspension.Kind);
         Assert.Equal(3.27f, ifs.Wheelbase, precision: 3);
 
-        Assert.Equal(SuspensionKind.Independent, ifsCoil.Axles[0].Suspension.Kind);
-        Assert.Equal(SpringKind.Coil, ifsCoil.Axles[1].Suspension.Spring);
         Assert.Equal(SuspensionKind.Independent, ifsLeaf.Axles[0].Suspension.Kind);
         Assert.Equal(SpringKind.Leaf, ifsLeaf.Axles[1].Suspension.Spring);
         Assert.Equal(1.5f, ifsLeaf.Axles[1].Suspension.LeafLength);
-        Assert.Equal(SuspensionKind.SolidAxle, coil.Axles[0].Suspension.Kind);
-        Assert.Equal(SpringKind.Coil, coil.Axles[0].Suspension.Spring);
-        Assert.Equal(SpringKind.Coil, coil.Axles[1].Suspension.Spring);
-        Assert.Equal(SpringKind.Leaf, leaf.Axles[0].Suspension.Spring);
-        Assert.Equal(SpringKind.Leaf, leaf.Axles[1].Suspension.Spring);
-        Assert.Equal(4.47f, coil.Wheelbase, precision: 3);
+        Assert.Equal(SuspensionKind.SolidAxle, coilLeaf.Axles[0].Suspension.Kind);
+        Assert.Equal(SpringKind.Coil, coilLeaf.Axles[0].Suspension.Spring);
+        Assert.Equal(SuspensionKind.SolidAxle, coilLeaf.Axles[1].Suspension.Kind);
+        Assert.Equal(SpringKind.Leaf, coilLeaf.Axles[1].Suspension.Spring);
+        Assert.Equal(4.47f, coilLeaf.Wheelbase, precision: 3);
     }
 
     [Fact]
     public void Parse_SolidAxleWithoutSpringTrack_Throws()
     {
-        var json = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Vehicles", "pickup_hd_coil.json"))
+        var json = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Vehicles", "pickup_hd_coil_leaf.json"))
             .Replace(", \"springTrack\": 1.24", "", StringComparison.Ordinal);
         Assert.Throws<InvalidDataException>(() => VehicleDefinitionLoader.Parse(System.Text.Encoding.UTF8.GetBytes(json)));
     }
@@ -46,9 +41,9 @@ public class DefinitionAndParkingTests
     [Fact]
     public void ParkingOrder_IsLightestFirst()
     {
-        var order = VehicleFleet.ParkingOrder([TestWorld.Load("pickup_hd_leaf"), TestWorld.Load("pickup_ifs")]);
+        var order = VehicleFleet.ParkingOrder([TestWorld.Load("pickup_hd_coil_leaf"), TestWorld.Load("pickup_ifs")]);
         Assert.Equal("pickup_ifs", order[0].Id);
-        Assert.Equal("pickup_hd_leaf", order[1].Id);
+        Assert.Equal("pickup_hd_coil_leaf", order[1].Id);
     }
 
     [Fact]
