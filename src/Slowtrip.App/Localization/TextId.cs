@@ -207,6 +207,7 @@ public enum TextId
     ControlViewMode,
     ControlFreeMouse,
     ControlsDev,
+    ControlsOnFoot,
     GroupDriving,
     GroupMovement,
     GroupVehicle,

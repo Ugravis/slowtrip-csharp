@@ -30,6 +30,9 @@ public static unsafe class LucideIcons
     /// <summary>Cog: settings.</summary>
     public static ReadOnlySpan<byte> Settings => "\uE154"u8;
 
+    /// <summary>Keyboard: controls.</summary>
+    public static ReadOnlySpan<byte> Keyboard => "\uE284"u8;
+
     /// <summary>Bar chart (bar-chart-3): statistics.</summary>
     public static ReadOnlySpan<byte> BarChart => "\uE2A3"u8;
 

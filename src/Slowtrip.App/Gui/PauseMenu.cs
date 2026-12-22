@@ -14,8 +14,8 @@ public enum PauseMenuAction
 }
 
 /// <summary>
-/// Pause menu over the frozen game: Resume, Settings, Statistics, Restart and Quit, the last two
-/// behind a confirmation. Allocation-free.
+/// Pause menu over the frozen game: Resume, Settings, Controls, Statistics, Restart and Quit, the last
+/// two behind a confirmation. Allocation-free.
 /// </summary>
 public sealed class PauseMenu
 {
@@ -25,9 +25,11 @@ public sealed class PauseMenu
     {
         Main,
         Settings,
+        Controls,
         Stats,
     }
 
+    private readonly ControlsPage _controls = new();
     private Page _page;
     private PauseMenuAction _confirming; // Restart or QuitToStartMenu while its confirmation is shown.
 
@@ -66,12 +68,15 @@ public sealed class PauseMenu
             ImGui.BeginDisabled();
         }
 
-        if (MenuWidgets.Begin("###pause-menu"u8))
+        if (MenuWidgets.Begin("###pause-menu"u8, _page == Page.Controls ? ControlsPage.PanelWidth : MenuWidgets.PanelWidth))
         {
             switch (_page)
             {
                 case Page.Settings:
                     _page = SettingsPage.Draw() ? Page.Main : Page.Settings;
+                    break;
+                case Page.Controls:
+                    _page = _controls.Draw() ? Page.Main : Page.Controls;
                     break;
                 case Page.Stats:
                     DrawStats(stats);
@@ -104,6 +109,11 @@ public sealed class PauseMenu
         if (MenuWidgets.Button(LucideIcons.Settings, UiText.Label(TextId.MenuSettings)))
         {
             _page = Page.Settings;
+        }
+
+        if (MenuWidgets.Button(LucideIcons.Keyboard, UiText.Label(TextId.ControlsTitle)))
+        {
+            _page = Page.Controls;
         }
 
         if (MenuWidgets.Button(LucideIcons.BarChart, UiText.Label(TextId.MenuStats)))
