@@ -20,7 +20,8 @@ Each launch uses a random terrain seed (shown in the dev panel); pass `--seed <n
 Driving: the game starts in a vehicle (the independent-suspension pickup), parked with the others
 on the spawn, lightest on the left. WASD (ZQSD on AZERTY) or the arrows drive: forward/back are
 throttle or brake depending on the direction of travel (automatic gearbox, reverse engaged at
-standstill), left/right steer. I starts or stops the engine, P toggles the parking brake, Tab /
+standstill), left/right steer. I starts or stops the engine, P toggles the parking brake
+(throttle under it revs the engine, clutch open: release it to launch), Tab /
 Shift+Tab switch to the next / previous vehicle. The camera follows behind; drag to orbit, wheel to
 zoom. V switches between this chase view and the driver's eyes (first person: look around the cab
 with the mouse, the view rolls with the vehicle and swings back to the road while driving). C gets out, at any speed: the vehicle freezes

@@ -29,6 +29,7 @@ public sealed partial class Vehicle
     private readonly float _driveRadius; // Wheel radius of the first always-driven axle.
     private PowertrainState _powertrain;
     private DrivelineState _driveline;
+    private float _launch; // 0..1: revs held when the handbrake is released at rest, fading out over the launch.
     private float _rangeShiftBlend; // 0..1: how far the ease-down for low range has faded in.
     private Vector3 _position;
     private Vector3 _previousPosition;
@@ -279,6 +280,7 @@ public sealed partial class Vehicle
         _powertrain.EngineRpm = 0f;
         HeadlightsOn = false;
         _driveline = default;
+        _launch = 0f;
         _rangeShiftBlend = 0f;
         _emergencyBlend = 0f;
         ResetCoast();
