@@ -38,5 +38,17 @@ Source: "{#PublishPath}\*"; DestDir: "{app}"; Excludes: "*.pdb"; Flags: ignoreve
 Name: "{autoprograms}\slowtrip"; Filename: "{app}\slowtrip.exe"
 Name: "{autodesktop}\slowtrip"; Filename: "{app}\slowtrip.exe"; Tasks: desktopicon
 
+[UninstallDelete]
+Type: files; Name: "{app}\language.txt"
+
+[Code]
+{ The game starts in the language chosen here (see UiText.InstalledLanguage). }
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssPostInstall then
+    if not SaveStringToFile(ExpandConstant('{app}\language.txt'), ActiveLanguage(), False) then
+      Log('Could not save the language.');
+end;
+
 [Run]
 Filename: "{app}\slowtrip.exe"; Description: "{cm:LaunchProgram,slowtrip}"; Flags: nowait postinstall skipifsilent

@@ -4,11 +4,15 @@ namespace Slowtrip.App.Localization;
 
 /// <summary>
 /// UI strings of the current language, loaded from the embedded Assets/Locales JSON files. Lookups are
-/// allocation-free; the language lasts for the session only (English at startup).
+/// allocation-free. Starts in the language chosen in the installer (English without one); a change in game
+/// lasts for the session only.
 /// </summary>
 public static class UiText
 {
     private static readonly (Language Language, string Code)[] Files = [(Language.English, "en"), (Language.French, "fr")];
+
+    /// <summary>Language code written next to the executable by the Windows installer (Packaging/slowtrip.iss).</summary>
+    private const string InstalledLanguageFile = "language.txt";
 
     private static Localizer<TextId>? _localizer;
 
@@ -16,7 +20,7 @@ public static class UiText
 
     public static Language Language => (Language)Localizer.CurrentIndex;
 
-    /// <summary>Loads every language. Call once, at startup.</summary>
+    /// <summary>Loads every language and selects the installed one. Call once, at startup.</summary>
     public static void Load()
     {
         var tables = new StringTable<TextId>[Files.Length];
@@ -26,6 +30,7 @@ public static class UiText
         }
 
         _localizer = new Localizer<TextId>(tables);
+        SetLanguage(InstalledLanguage());
     }
 
     public static void SetLanguage(Language language) => Localizer.SetLanguage((int)language);
@@ -38,6 +43,28 @@ public static class UiText
 
     /// <inheritdoc cref="StringTable{TKey}.Label"/>
     public static ReadOnlySpan<byte> Label(TextId id) => Localizer.Label(id);
+
+    private static Language InstalledLanguage()
+    {
+        var path = Path.Combine(AppContext.BaseDirectory, InstalledLanguageFile);
+        try
+        {
+            var installed = File.Exists(path) ? File.ReadAllText(path).Trim() : "";
+            foreach (var (language, code) in Files)
+            {
+                if (installed.Equals(code, StringComparison.OrdinalIgnoreCase))
+                {
+                    return language;
+                }
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // Unreadable preference: the default language is fine.
+        }
+
+        return Files[0].Language;
+    }
 
     private static byte[] ReadEmbedded(string code)
     {

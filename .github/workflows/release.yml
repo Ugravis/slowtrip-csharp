@@ -51,13 +51,21 @@ jobs:
         run: |
           $dir = "$env:RUNNER_TEMP\slowtrip"
           $setup = (Get-Item slowtrip-*-setup.exe).FullName
-          $p = Start-Process $setup "/VERYSILENT /SUPPRESSMSGBOXES /DIR=`"$dir`"" -Wait -PassThru
-          if ($p.ExitCode -ne 0) { throw "Setup failed: $($p.ExitCode)" }
+          # The installed game must start in the language chosen in the installer. French last, over an existing install.
+          foreach ($language in @{ Code = 'en'; Name = 'English' }, @{ Code = 'fr'; Name = 'French' }) {
+            $p = Start-Process $setup "/VERYSILENT /SUPPRESSMSGBOXES /LANG=$($language.Code) /DIR=`"$dir`"" -Wait -PassThru
+            if ($p.ExitCode -ne 0) { throw "Setup failed: $($p.ExitCode)" }
+            $p = Start-Process "$dir\slowtrip.exe" '--info' -Wait -PassThru -RedirectStandardOutput info.txt
+            $info = Get-Content info.txt -Raw
+            Write-Host "$($language.Code): $info"
+            if ($p.ExitCode -ne 0 -or $info -notmatch "language: $($language.Name)") { throw "Wrong language for $($language.Code)" }
+          }
           foreach ($file in 'slowtrip.exe', 'SDL3.dll', 'joltc.dll', 'cimgui.dll', 'vcruntime140.dll', 'vcruntime140_1.dll', 'licenses/slowtrip.txt') {
             if (-not (Test-Path "$dir/$file")) { throw "$file is not installed" }
           }
           $p = Start-Process "$dir\unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES' -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "Uninstall failed: $($p.ExitCode)" }
+          if (Test-Path "$dir\language.txt") { throw 'language.txt is left after uninstall' }
       - name: Package (macOS)
         if: runner.os == 'macOS'
         run: |
