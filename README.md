@@ -37,6 +37,23 @@ zoom. V switches between this chase view and the driver's eyes (first person: lo
 with the mouse, the view rolls with the vehicle and swings back to the road while driving). C gets out, at any speed: the vehicle freezes
 (engine off, parking brake on).
 
+Winches: every vehicle but the compact SUV and the GT3 has one at the front; the 6x6 truck has a second one at
+the rear. T frees the cursor and opens the winch panel; the anchors within reach light up (bollards, rocks,
+stumps, trees, other vehicles' tow points). Click one to hook the cable, which starts loose and bends over the
+ground and obstacles in its way; a click anywhere else captures the mouse again (Esc frees it). Y (held) reels
+in, slower as the load grows, H (held) lets out, T unhooks. The bar shows how hard the winch and the vehicle
+labour, the figure the pull on the cable: on two driven wheels the tires slip long before the winch reaches
+its limit. With several winches, T unhooks and leaves the panel open, a second T closes it, and Shift+T
+selects one, the other, then all the hooked ones together. The panel comes back with a vehicle whose cables
+are out. A vehicle towed with nobody at the wheel, whichever of the two has the winch, steers after the cable
+and brakes when it catches up, no harder than a calm driver: slam on the brakes and it hits you; release its
+parking brake with the P light in the panel. It is put back on when the cable is unhooked. At the wheel of a
+vehicle others are hooked to, an orange panel works their winches the same way: Y and H while the vehicle's
+own panel is closed, T on a vehicle without a winch, and the buttons at any time. The Lab's "Winching"
+station, left of the spawn, has a pit and slopes up to platforms with a different anchor each (or start with
+`--winch`). F8 (or `--anchors`) colours every anchor near: green offered, amber left out next to a better one,
+red out of reach, grey on the vehicle itself.
+
 On foot (first person, 1.80 m like the mannequin): WASD walk, Shift runs, C (held) crouches, Space
 jumps (held, it keeps jumping). Vehicles block you with their collision shape (lower body and cab, the
 same boxes as their physics), tilt included; you can stand on the roof, the hood or the bed.
