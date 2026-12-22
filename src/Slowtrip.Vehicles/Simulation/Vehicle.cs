@@ -43,6 +43,10 @@ public sealed partial class Vehicle
     private readonly PhysicsBody _wheelProxy; // Wheel boxes that push loose props: the wheels themselves are swept cylinders.
     private bool _wheelProxyMoving;
     private readonly WheelShape[] _wheelShapes; // Per axle: the tire swept along the suspension axis.
+    private readonly UnderbodyPart[] _underbody; // Axles, springs and arms, axle by axle.
+    private readonly WheelShape[] _underbodyShapes;
+    private readonly UnderbodyContact[] _underbodyContacts;
+    private readonly ColliderBox[] _underbodyColliders;
     private float _tirePressureTarget = Simulation.TirePressure.Reference;
     private readonly TireContact[] _tires; // Per wheel, this step: what its tire meets.
     private readonly TireGrip[] _grip = new TireGrip[Enum.GetValues<SurfaceKind>().Length]; // At the current pressure, per SurfaceKind.
@@ -96,7 +100,11 @@ public sealed partial class Vehicle
         _colliders = desc.Boxes;
         Body = world.CreateDynamicBody(desc, position, rotation);
         _wheelColliders = WheelBoxes();
-        _wheelProxy = world.CreateWheelProxy(_wheelColliders, position, rotation);
+        _underbody = UnderbodyPart.Build(definition, _layout);
+        _underbodyContacts = new UnderbodyContact[_underbody.Length];
+        _underbodyShapes = Array.ConvertAll(_underbody, p => world.CreateWheelShape(p.Radius, p.HalfWidth));
+        _underbodyColliders = UnderbodyBoxes();
+        _wheelProxy = world.CreateWheelProxy([.. _wheelColliders, .. _underbodyColliders], position, rotation);
         Teleport(position, rotation);
     }
 
@@ -110,6 +118,9 @@ public sealed partial class Vehicle
 
     /// <summary>One box per wheel at ride height, in vehicle space: what pushes loose props.</summary>
     public ReadOnlySpan<ColliderBox> WheelColliders => _wheelColliders;
+
+    /// <summary>One box per axle, differential, spring or arm at ride height, in vehicle space: they too push loose props.</summary>
+    public ReadOnlySpan<ColliderBox> UnderbodyColliders => _underbodyColliders;
 
     public PhysicsBody Body { get; }
 
@@ -358,6 +369,7 @@ public sealed partial class Vehicle
             _wheels[i] = new WheelState
             {
                 Compression = _layout[i].StaticCompression,
+                PreviousCompression = _layout[i].StaticCompression,
                 SpringCompression = _layout[i].StaticCompression,
                 PreviousSpringCompression = _layout[i].StaticCompression,
                 HubCompression = _layout[i].StaticCompression,

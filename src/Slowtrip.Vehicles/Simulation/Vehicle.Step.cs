@@ -73,8 +73,13 @@ public sealed partial class Vehicle
         var contacts = 0;
         for (var a = 0; a < Definition.Axles.Length; a++)
         {
-            contacts += SolveAxle(a, position, rotation, up, dt);
+            contacts += SolveAxle(world, a, position, rotation, up, dt);
             _axleSideForce[a] = 0f; // Re-accumulated by the tires below, used by the next step.
+        }
+
+        foreach (ref readonly var w in _wheels.AsSpan())
+        {
+            settling |= MathF.Abs(w.Compression - w.PreviousCompression) > SettleSpeed * dt;
         }
 
         if (settling || TirePressure != _tirePressureTarget)
@@ -118,6 +123,7 @@ public sealed partial class Vehicle
             ApplyEdgeStop(i, position, rotation, up, contacts, walls, dt);
         }
 
+        ApplyUnderbody(dt);
         AssistRoll(world.Gravity, forward, right, contacts);
         AssistDrift(velocity, up, contacts);
         var speed = velocity.Length();
@@ -385,7 +391,7 @@ public sealed partial class Vehicle
     }
 
     /// <summary>Resolves an axle's kinematics, applies its spring forces, sets wheel loads. Returns wheels in contact.</summary>
-    private int SolveAxle(int axleIndex, Vector3 position, Quaternion rotation, Vector3 up, float dt)
+    private int SolveAxle(PhysicsWorld world, int axleIndex, Vector3 position, Quaternion rotation, Vector3 up, float dt)
     {
         var axle = Definition.Axles[axleIndex];
         var s = axle.Suspension;
@@ -398,15 +404,15 @@ public sealed partial class Vehicle
         {
             var ratio = s.SpringTrack / axle.Track;
             var minimum = _layout[axleIndex * 2].MinCompression;
-            if (left.InContact && right.InContact)
-            {
-                // A wheel below the droop its partner allows hangs off the ground.
-                left.InContact = rawLeft >= Suspension.SolidAxleDroop(rawRight, ratio);
-                right.InContact = rawRight >= Suspension.SolidAxleDroop(rawLeft, ratio) || !left.InContact;
-            }
 
-            var l = left.InContact ? rawLeft : (right.InContact ? Suspension.SolidAxleDroop(MathF.Min(rawRight, s.Travel), ratio) : 0f);
-            var r = right.InContact ? rawRight : (left.InContact ? Suspension.SolidAxleDroop(MathF.Min(rawLeft, s.Travel), ratio) : 0f);
+            // Ground farther than a wheel hangs, or than it can fall in a step, does not touch it.
+            var hangLeft = Suspension.Fall(s, left.PreviousCompression, AxleDroop(right, rawRight), dt);
+            left.InContact &= rawLeft >= hangLeft;
+            var hangRight = Suspension.Fall(s, right.PreviousCompression, AxleDroop(left, rawLeft), dt);
+            right.InContact &= rawRight >= hangRight;
+            var l = left.InContact ? rawLeft : hangLeft;
+            var r = right.InContact ? rawRight : hangRight;
+            var lifted = LiftAxle(world, axleIndex, position, rotation, up, ref l, ref r, dt);
             left.Compression = Math.Clamp(l, minimum, s.Travel);
             right.Compression = Math.Clamp(r, minimum, s.Travel);
             Suspension.SolidAxleSprings(l, r, ratio, out var springLeft, out var springRight);
@@ -426,26 +432,58 @@ public sealed partial class Vehicle
             var loadLeft = left.InContact ? (right.InContact ? (total + difference) * 0.5f : total) : 0f;
             left.Load = Math.Clamp(loadLeft, 0f, total);
             right.Load = right.InContact ? total - left.Load : 0f;
+            FinishAxle(lifted, l, r, total);
             left.Camber = right.Camber = MathF.Atan2(right.Compression - left.Compression, axle.Track);
+
+            float AxleDroop(in WheelState other, float raw) => other.InContact ? Suspension.SolidAxleDroop(MathF.Min(raw, s.Travel), ratio) : 0f;
         }
         else
         {
-            left.Compression = left.InContact ? MathF.Min(rawLeft, s.Travel) : 0f;
-            right.Compression = right.InContact ? MathF.Min(rawRight, s.Travel) : 0f;
-            var forceLeft = SpringStep(ref left, s, left.InContact ? rawLeft : 0f, dt);
-            var forceRight = SpringStep(ref right, s, right.InContact ? rawRight : 0f, dt);
+            var hangLeft = Suspension.Fall(s, left.PreviousCompression, 0f, dt);
+            var hangRight = Suspension.Fall(s, right.PreviousCompression, 0f, dt);
+            left.InContact &= rawLeft >= hangLeft;
+            right.InContact &= rawRight >= hangRight;
+            var l = left.InContact ? rawLeft : hangLeft;
+            var r = right.InContact ? rawRight : hangRight;
+            var lifted = LiftAxle(world, axleIndex, position, rotation, up, ref l, ref r, dt);
+            left.Compression = MathF.Min(l, s.Travel);
+            right.Compression = MathF.Min(r, s.Travel);
+            var forceLeft = SpringStep(ref left, s, l, dt);
+            var forceRight = SpringStep(ref right, s, r, dt);
             var antiRoll = s.AntiRoll * (left.Compression - right.Compression);
-            forceLeft = left.InContact ? MathF.Max(forceLeft + antiRoll, 0f) : 0f;
-            forceRight = right.InContact ? MathF.Max(forceRight - antiRoll, 0f) : 0f;
+            forceLeft = left.InContact || lifted ? MathF.Max(forceLeft + antiRoll, 0f) : 0f;
+            forceRight = right.InContact || lifted ? MathF.Max(forceRight - antiRoll, 0f) : 0f;
 
             ApplyUp(position, rotation, up, WheelCenter(axleIndex * 2, left.Compression), forceLeft);
             ApplyUp(position, rotation, up, WheelCenter((axleIndex * 2) + 1, right.Compression), forceRight);
-            left.Load = forceLeft;
-            right.Load = forceRight;
+            left.Load = left.InContact ? forceLeft : 0f;
+            right.Load = right.InContact ? forceRight : 0f;
+            FinishAxle(lifted, l, r, forceLeft + forceRight);
             left.Camber = right.Camber = 0f;
         }
 
+        SettleHub(ref left, s, dt);
+        SettleHub(ref right, s, dt);
         return (left.InContact ? 1 : 0) + (right.InContact ? 1 : 0);
+
+        void FinishAxle(bool lifted, float l, float r, float total)
+        {
+            _wheels[axleIndex * 2].Relief = _wheels[(axleIndex * 2) + 1].Relief = 0f;
+            if (lifted)
+            {
+                ShareUnderbodyLoad(axleIndex, l, r, total, dt);
+            }
+        }
+    }
+
+    /// <summary>A hanging wheel's hub is where the suspension left it: the tire starts from there when it lands.</summary>
+    private static void SettleHub(ref WheelState w, SuspensionDefinition s, float dt)
+    {
+        if (!w.InContact)
+        {
+            w.HubCompression = w.Compression;
+            w.HubRate = (w.Compression - MathF.Min(w.PreviousCompression, s.Travel)) / dt;
+        }
     }
 
     /// <summary>Spring force at a seat from its compression (clamped for state, raw for the bump stop).</summary>

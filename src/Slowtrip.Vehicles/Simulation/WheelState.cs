@@ -39,6 +39,9 @@ public struct WheelState
     /// <summary>Wheel travel from full droop: 0 at droop, travel at full bump; negative on an articulating solid axle.</summary>
     public float Compression;
 
+    /// <summary><see cref="Compression"/> at the last step.</summary>
+    public float PreviousCompression;
+
     /// <summary>Compression of this wheel's spring (at the spring seat for a solid axle).</summary>
     public float SpringCompression;
 
@@ -52,6 +55,9 @@ public struct WheelState
 
     /// <summary>Normal load on the tire, N.</summary>
     public float Load;
+
+    /// <summary>What the tire would carry more if nothing under the axle held it up, N.</summary>
+    public float Relief;
 
     /// <summary>Spin rate, rad/s; positive rolls forwards.</summary>
     public float AngularVelocity;

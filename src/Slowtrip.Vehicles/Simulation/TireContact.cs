@@ -51,8 +51,15 @@ public struct TireContact
 
     public readonly bool Touches => Height > float.NegativeInfinity;
 
+    /// <summary>
+    /// Highest the rim, rigid, can have been pushed since the last step: as far as the wheel closed on the
+    /// ground. The sweep may find ground much higher all at once (the top of a rock the wheel is
+    /// beside): putting the hub there would throw the vehicle in the air.
+    /// </summary>
+    public float RimReach;
+
     /// <summary>Hub position at which the rim meets the ground.</summary>
-    public readonly float Lowest => MathF.Max(Height - (EdgeRimDeflection / Up), Height - Gap - RimDeflection);
+    public readonly float Lowest => MathF.Min(MathF.Max(Height - (EdgeRimDeflection / Up), Height - Gap - RimDeflection), RimReach);
 
     public readonly float Squash(float hub) => MathF.Max(EdgeSquash(hub), PatchSquash(hub));
 

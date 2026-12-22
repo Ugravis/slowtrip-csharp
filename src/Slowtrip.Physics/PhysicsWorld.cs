@@ -18,9 +18,9 @@ public readonly record struct RayHit(float Fraction, Vector3 Point, Vector3 Norm
 /// <summary>
 /// Closest hit of a swept shape against static geometry. <see cref="Normal"/> points from the
 /// geometry towards the shape; <see cref="Penetration"/> is how deep the shape already overlapped it
-/// at the start of the sweep (<see cref="Fraction"/> 0), else 0.
+/// at the start of the sweep (<see cref="Fraction"/> 0), else 0. <see cref="FaceNormal"/> is that of the face touched, even by its edge.
 /// </summary>
-public readonly record struct ShapeHit(float Fraction, Vector3 Point, Vector3 Normal, float Penetration, SurfaceKind Surface);
+public readonly record struct ShapeHit(float Fraction, Vector3 Point, Vector3 Normal, Vector3 FaceNormal, float Penetration, SurfaceKind Surface);
 
 /// <summary>What a swept wheel met: ground it can ride on, and a face too steep for that.</summary>
 public readonly record struct WheelHits(ShapeHit? Support, ShapeHit? Wall);
@@ -304,7 +304,16 @@ public sealed class PhysicsWorld : IDisposable
     /// (cosine), and wall, within as much of square to it. Among faces overlapped at the start, the
     /// deepest. Allocation-free.
     /// </summary>
-    public unsafe void CastWheelStatic(WheelShape wheel, Vector3 origin, Quaternion rotation, Vector3 direction, float minSupport, out WheelHits hits)
+    public void CastWheelStatic(WheelShape wheel, Vector3 origin, Quaternion rotation, Vector3 direction, float minSupport, out WheelHits hits) =>
+        CastWheelStatic(wheel, origin, rotation, direction, -Vector3.Normalize(direction), minSupport, float.MaxValue, out hits);
+
+    /// <summary>
+    /// The same in any <paramref name="direction"/>, support and wall being told apart by <paramref name="up"/>.
+    /// Among walls overlapped at the start, the one met most squarely: not the flank of a narrow obstacle.
+    /// Faces overlapped by <paramref name="maxPenetration"/> or more are ignored. Triangles are seen from
+    /// their front only: sweep towards the faces that matter.
+    /// </summary>
+    public unsafe void CastWheelStatic(WheelShape wheel, Vector3 origin, Quaternion rotation, Vector3 direction, Vector3 up, float minSupport, float maxPenetration, out WheelHits hits)
     {
         // Jolt cylinders stand along Y: a quarter turn about Z lays the axis along X.
         var transform = Matrix4x4.CreateFromQuaternion(rotation * WheelAxis);
@@ -312,13 +321,15 @@ public sealed class PhysicsWorld : IDisposable
         var offset = Vector3.Zero;
         var search = new WheelSearch
         {
-            Up = -Vector3.Normalize(direction),
+            Up = up,
             MinSupport = minSupport,
             Origin = origin,
             Axle = Vector3.Transform(Vector3.UnitX, rotation),
             Direction = direction,
             Radius = wheel.Radius,
             HalfWidth = wheel.HalfWidth,
+            MaxPenetration = maxPenetration,
+            SquarestWall = maxPenetration < float.MaxValue,
             Support = new Candidate { Fraction = float.MaxValue },
             Wall = new Candidate { Fraction = float.MaxValue },
         };
@@ -326,10 +337,16 @@ public sealed class PhysicsWorld : IDisposable
         hits = new WheelHits(Resolve(search.Support), Resolve(search.Wall));
     }
 
-    private ShapeHit? Resolve(in Candidate c) =>
-        c.Fraction <= 1f && _staticBodies.TryGetValue(c.Body, out var ground)
-            ? new ShapeHit(c.Fraction, c.Point, c.Normal, c.Penetration, ground.Surface.At(c.Point, c.Normal))
-            : null;
+    private ShapeHit? Resolve(in Candidate c)
+    {
+        if (c.Fraction > 1f || !_staticBodies.TryGetValue(c.Body, out var ground))
+        {
+            return null;
+        }
+
+        ground.Body.GetWorldSpaceSurfaceNormal(c.Face, c.Point, out var face);
+        return new ShapeHit(c.Fraction, c.Point, c.Normal, face, c.Penetration, ground.Surface.At(c.Point, c.Normal));
+    }
 
     private const float SweepSlack = 0.01f; // m. How far off the ground a sweep may stop.
     private static readonly Quaternion WheelAxis = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI * 0.5f);
@@ -342,7 +359,7 @@ public sealed class PhysicsWorld : IDisposable
         var fraction = result->Fraction;
         var penetration = fraction == 0f ? result->PenetrationDepth : 0f;
         var up = Vector3.Dot(normal, search->Up);
-        if (up > -search->MinSupport) // Else a ceiling: neither.
+        if (up > -search->MinSupport && penetration < search->MaxPenetration) // Else a ceiling: neither.
         {
             // The contact lies on the wheel's surface where the sweep stopped, or as deep as it says. Once
             // in a few thousand sweeps Jolt stops far too early, on the right face: then place it exactly.
@@ -357,15 +374,18 @@ public sealed class PhysicsWorld : IDisposable
             }
 
             var best = up >= search->MinSupport ? &search->Support : &search->Wall;
-            if (fraction < best->Fraction || (fraction == best->Fraction && penetration > best->Penetration))
+            var depth = up >= search->MinSupport || !search->SquarestWall ? penetration : -Vector3.Dot(search->Direction, normal);
+            if (fraction < best->Fraction || (fraction == best->Fraction && depth > best->Depth))
             {
                 *best = new Candidate
                 {
                     Fraction = fraction,
                     Penetration = penetration,
+                    Depth = depth,
                     Point = result->ContactPointOn2,
                     Normal = normal,
                     Body = result->BodyID2,
+                    Face = result->SubShapeID2,
                 };
             }
         }
@@ -380,9 +400,11 @@ public sealed class PhysicsWorld : IDisposable
     {
         public float Fraction;
         public float Penetration;
+        public float Depth; // Ranks faces overlapped at the start.
         public Vector3 Point;
         public Vector3 Normal;
         public BodyID Body;
+        public SubShapeID Face;
     }
 
     private struct WheelSearch
@@ -394,6 +416,8 @@ public sealed class PhysicsWorld : IDisposable
         public Vector3 Axle;
         public float Radius;
         public float HalfWidth;
+        public float MaxPenetration;
+        public bool SquarestWall;
         public Candidate Support;
         public Candidate Wall;
     }
