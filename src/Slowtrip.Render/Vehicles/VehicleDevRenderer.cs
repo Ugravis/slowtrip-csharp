@@ -30,7 +30,7 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
     private const int SphereSegments = 14;
     private const int LeafSegments = 8;
 
-    /// <summary>Upper bound of solid vertices for one vehicle: beams, coil springs and mounts. Wheels have their own renderer.</summary>
+    /// <summary>Upper bound of solid vertices for one vehicle: beams, coil springs, mounts, winches and tow points. Wheels have their own renderer.</summary>
     private const int SolidVerticesPerVehicle = 32000;
 
     private const float DetailedTireDistance = 30f; // m from the camera: closer, tires wrap rocks and edges.
@@ -308,6 +308,16 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
         }
 
         AddLamps(ref solid, vehicle, world);
+        foreach (var winch in d.Winches)
+        {
+            TowingMesh.AddWinch(ref solid, winch, world);
+        }
+
+        foreach (var point in d.TowPoints)
+        {
+            TowingMesh.AddTowPoint(ref solid, point, world);
+        }
+
         if (_showCenterOfMass)
         {
             solid.AddSphere(Vector3.Transform(d.Chassis.CenterOfMass, world), CenterOfMassRadius, SphereRings, SphereSegments, MannequinMesh.DefaultColor);
@@ -355,7 +365,7 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
         var c = d.Chassis;
         var center = -c.BodyForward; // Vehicle space: forward is -Z.
         var half = c.Width * 0.5f;
-        AddEdges(world, new Vector3(-half, c.LadderFrame ? RailTop(d) : c.CollisionBottom, center - (c.Length * 0.5f)), new Vector3(half, c.BeltHeight, center + (c.Length * 0.5f)), EdgeColor);
+        AddEdges(world, new Vector3(-half, d.BodyBottom, center - (c.Length * 0.5f)), new Vector3(half, c.BeltHeight, center + (c.Length * 0.5f)), EdgeColor);
 
         var cabCenter = center - c.CabForward;
         var cabHalf = half - c.CabInset;
@@ -370,7 +380,7 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
     private void AddFrame(ref PropMeshBuilder shell, VehicleDefinition d, in Matrix4x4 world)
     {
         var c = d.Chassis;
-        var top = RailTop(d);
+        var top = d.FrameTop;
         var bottom = top - RailHeight;
         var front = -c.BodyForward - (c.Length * 0.5f) + FrameInset;
         var rear = -c.BodyForward + (c.Length * 0.5f) - FrameInset;
@@ -387,11 +397,8 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
     private void AddCrossmember(ref PropMeshBuilder shell, in Matrix4x4 world, float z, float bottom, float top) =>
         AddFrameBox(ref shell, world, new Vector3(-RailInner, bottom, z - (CrossmemberLength * 0.5f)), new Vector3(RailInner, top, z + (CrossmemberLength * 0.5f)));
 
-    /// <summary>Top of the frame rails, where the body sits: 0.25 m over the front wheel centres at ride height.</summary>
-    private static float RailTop(VehicleDefinition d) => d.Axles[0].Wheel.Radius + 0.25f;
-
     /// <summary>Top of the coil springs: towers rising a little above the rails.</summary>
-    private static float SpringTop(VehicleDefinition d) => RailTop(d) + 0.12f;
+    private static float SpringTop(VehicleDefinition d) => d.FrameTop + 0.12f;
 
     private void AddFrameBox(ref PropMeshBuilder shell, in Matrix4x4 world, Vector3 min, Vector3 max)
     {
@@ -499,7 +506,7 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
             return; // Its springs belong to the pair (AddBogie).
         }
 
-        var frameY = RailTop(d) - RailHeight; // Underside of the rails: leaf hangers, radius arm pivots.
+        var frameY = d.FrameTop - RailHeight; // Underside of the rails: leaf hangers, radius arm pivots.
         var rearward = axle.Forward > 0f ? 1f : -1f; // Towards the vehicle's middle, the origin.
         for (var side = -1f; side <= 1f; side += 2f)
         {
@@ -540,7 +547,7 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
         var hubY = packY - HubRadius;
         var halfSpan = (d.Axles[first].Forward - d.Axles[second].Forward) * 0.5f;
         var halfWidth = s.LeafWidth * 0.5f;
-        var frameY = RailTop(d) - RailHeight;
+        var frameY = d.FrameTop - RailHeight;
         var railX = (RailInner + RailOuter) * 0.5f;
         var rodY = hubY - 0.14f; // Lower torque rods, at the foot of the brackets.
 
