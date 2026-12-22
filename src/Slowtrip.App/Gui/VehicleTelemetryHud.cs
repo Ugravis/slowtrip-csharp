@@ -51,6 +51,13 @@ public static unsafe class VehicleTelemetryHud
     private static readonly uint CrossBarU32 = (Rgb(0x8A909C) & 0x00FFFFFFu) | 0x8C000000u; // 55 % opaque.
     private static readonly uint GaugeFillU32 = Rgb(0xC8CCD4);
 
+    private const float LoadDamping = 0.35f; // Seconds the load gauge takes to follow: gear changes and the rev limiter cut the load many times a second.
+    private const float RpmStep = 10f; // The figure moves by this much: readable while the revs waver.
+    private const float IdleWaver = 0.015f; // An engine never idles perfectly steady: share of the idle speed, each way.
+
+    private static Vehicle? _loadVehicle; // Whose load the gauge follows.
+    private static float _shownLoad;
+
     private enum Panel
     {
         Tilt,
@@ -282,7 +289,8 @@ public static unsafe class VehicleTelemetryHud
 
         // Rpm, gear out of all gears.
         var y = origin.Y;
-        Utf8.TryWrite(buf, $"{MathF.Round(vehicle.EngineRpm):F0}", out var n);
+        var engineRpm = ShownRpm(vehicle);
+        Utf8.TryWrite(buf, $"{MathF.Round(engineRpm / RpmStep) * RpmStep:F0}", out var n);
         ImGui.PushFont(UiFonts.Bold, 0f);
         var rpmEnd = Text(draw, buf[..n], new Vector2(origin.X, y), 0f, UiTheme.TextU32);
         ImGui.PopFont();
@@ -308,7 +316,7 @@ public static unsafe class VehicleTelemetryHud
 
         // Rpm bar, to the limiter, ticks at the shift points.
         y += MathF.Round(line + space);
-        var rpm = Math.Clamp(vehicle.EngineRpm / p.MaxRpm, 0f, 1f);
+        var rpm = Math.Clamp(engineRpm / p.MaxRpm, 0f, 1f);
         Bar(draw, new Vector2(origin.X, y), width, bar, rpm, Pack(Level(rpm, 0.75f)));
         Tick(draw, MathF.Round(origin.X + (width * p.ShiftDownRpm / p.MaxRpm)), y, bar);
         Tick(draw, MathF.Round(origin.X + (width * p.ShiftUpRpm / p.MaxRpm)), y, bar);
@@ -316,12 +324,43 @@ public static unsafe class VehicleTelemetryHud
         // Engine load.
         y += bar + space;
         Text(draw, UiText.Text(TextId.HudEngineLoad), new Vector2(origin.X, y), 0f, UiTheme.TextDimU32);
-        var load = Math.Clamp(vehicle.EngineLoad, 0f, 1f);
+        var load = ShownLoad(vehicle);
         Utf8.TryWrite(buf, $"{MathF.Round(load * 100f):F0} %", out n);
         Text(draw, buf[..n], new Vector2(origin.X + width, y), 1f, UiTheme.TextU32);
         y += MathF.Round(line + space);
         Bar(draw, new Vector2(origin.X, y), width, bar, load, Pack(Level(load, 0.6f)));
         return y + bar - origin.Y;
+    }
+
+    /// <summary>
+    /// Engine speed, wavering slightly around idle and steady above. Display only: a parked vehicle
+    /// stays asleep in the simulation.
+    /// </summary>
+    private static float ShownRpm(Vehicle vehicle)
+    {
+        var rpm = vehicle.EngineRpm;
+        if (!vehicle.EngineRunning)
+        {
+            return rpm;
+        }
+
+        // Two slow waves that never line up; gone 30 % above idle.
+        var idle = vehicle.Definition.Powertrain.IdleRpm;
+        var fade = Math.Clamp(1f - ((rpm - idle) / (0.3f * idle)), 0f, 1f);
+        var t = ImGui.GetTime();
+        var wave = (0.6 * Math.Sin(t * 3.1)) + (0.4 * Math.Sin(t * 7.3));
+        return rpm + (IdleWaver * idle * fade * (float)wave);
+    }
+
+    /// <summary>Engine load as a damped gauge shows it; starts afresh on another vehicle.</summary>
+    private static float ShownLoad(Vehicle vehicle)
+    {
+        var load = Math.Clamp(vehicle.EngineLoad, 0f, 1f);
+        _shownLoad = _loadVehicle == vehicle
+            ? _shownLoad + ((load - _shownLoad) * (1f - MathF.Exp(-ImGui.GetIO().DeltaTime / LoadDamping)))
+            : load;
+        _loadVehicle = vehicle;
+        return _shownLoad;
     }
 
     private static void Bar(ImDrawListPtr draw, Vector2 min, float width, float height, float level, uint color)

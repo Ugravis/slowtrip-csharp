@@ -108,6 +108,101 @@ public class VehicleDynamicsTests
 
     [Theory]
     [MemberData(nameof(Vehicles))]
+    public void Handbrake_Engaged_EngineBouncesOffTheLimiterThenSettlesAtIdle(string id)
+    {
+        using var world = new TestWorld();
+        var definition = TestWorld.Load(id);
+        var vehicle = world.Spawn(definition);
+        vehicle.ToggleEngine(); // Handbrake still on.
+        vehicle.Controls = new VehicleControls { Drive = 1f };
+        world.Run(vehicle, 3f);
+        float low = float.MaxValue, high = 0f, load = 0f;
+        for (var i = 0; i < 120; i++)
+        {
+            world.Run(vehicle, TestWorld.Step);
+            low = MathF.Min(low, vehicle.EngineRpm / definition.Powertrain.MaxRpm);
+            high = MathF.Max(high, vehicle.EngineRpm / definition.Powertrain.MaxRpm);
+            load = MathF.Max(load, vehicle.EngineLoad);
+        }
+
+        Assert.InRange(low, 0.84f, 0.9f);
+        Assert.InRange(high, 0.94f, 0.99f);
+        Assert.InRange(load, 0.1f, 0.6f); // Only its own inertia and friction to overcome.
+
+        vehicle.Controls = VehicleControls.None;
+        world.Run(vehicle, 5f);
+        Assert.Equal(definition.Powertrain.IdleRpm, vehicle.EngineRpm, tolerance: 2f);
+        Assert.False(vehicle.Body.IsActive); // Back to costing nothing.
+    }
+
+    [Theory]
+    [MemberData(nameof(Vehicles))]
+    public void Handbrake_ReleasedWhileRevving_LaunchesHarderThanFromIdle(string id)
+    {
+        foreach (var drive in (ReadOnlySpan<float>)[1f, -1f])
+        {
+            var idle = Launch(id, drive, revSeconds: 0f);
+            var revved = Launch(id, drive, revSeconds: 2f);
+            Assert.True(revved > idle * 1.35f, $"Drive {drive}: {revved:F2} m/s revved, {idle:F2} m/s from idle.");
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(Vehicles))]
+    public void Launch_FullThrottle_ShiftsUpWithoutHunting(string id)
+    {
+        using var world = new TestWorld();
+        var vehicle = world.Spawn(TestWorld.Load(id));
+        vehicle.ToggleEngine();
+        vehicle.Controls = new VehicleControls { Drive = 1f };
+        world.Run(vehicle, 2f);
+        vehicle.ToggleHandbrake();
+        var gear = vehicle.Gear;
+        for (var t = 0f; t < 8f; t += 0.05f)
+        {
+            world.Run(vehicle, 0.05f);
+            Assert.True(vehicle.Gear >= gear, $"Dropped from {gear} to {vehicle.Gear} at {t:F2} s.");
+            gear = vehicle.Gear;
+            Assert.True(t < 3f || gear >= 2, $"Still in gear {gear} at {t:F2} s.");
+        }
+
+        Assert.True(gear >= 3, $"Gear {gear}.");
+    }
+
+    [Theory]
+    [MemberData(nameof(Vehicles))]
+    public void Reverse_FlatOutAtTheLimiter_KeepsASteadyLoad(string id)
+    {
+        using var world = new TestWorld();
+        var vehicle = StartDriving(world, id, 1f);
+        vehicle.Controls = new VehicleControls { Drive = -1f };
+        world.Run(vehicle, 6f); // One gear only: wheels spinning, then rolling, at the limiter.
+        var last = vehicle.EngineLoad;
+        for (var i = 0; i < 1200; i++)
+        {
+            world.Run(vehicle, TestWorld.Step);
+            Assert.True(MathF.Abs(vehicle.EngineLoad - last) < 0.1f, $"Load jumped from {last:F2} to {vehicle.EngineLoad:F2}.");
+            last = vehicle.EngineLoad;
+        }
+    }
+
+    /// <summary>Speed one second after releasing the handbrake, the pedal held for <paramref name="revSeconds"/> before.</summary>
+    private static float Launch(string id, float drive, float revSeconds)
+    {
+        using var world = new TestWorld();
+        var vehicle = world.Spawn(TestWorld.Load(id));
+        world.Run(vehicle, 1f);
+        vehicle.ToggleEngine();
+        vehicle.Controls = new VehicleControls { Drive = drive };
+        world.Run(vehicle, revSeconds);
+        vehicle.ToggleHandbrake();
+        world.Run(vehicle, 1f);
+        Assert.Equal(MathF.Sign(drive), MathF.Sign(vehicle.ForwardSpeed));
+        return MathF.Abs(vehicle.ForwardSpeed);
+    }
+
+    [Theory]
+    [MemberData(nameof(Vehicles))]
     public void ThrottleReleased_OnFlatGround_ComesToRestAndStays(string id)
     {
         using var world = new TestWorld();

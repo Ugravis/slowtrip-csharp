@@ -24,6 +24,9 @@ public sealed partial class Vehicle
     private const float EmergencyFrom = 1f; // m/s. Below it only the parking brake's own axle holds...
     private const float EmergencyRise = 0.25f; // ...and the other brakes fade in or out over this many seconds.
     private const float AntiPitch = 0.6f; // Share of the roll centre height at which drive and brake forces act.
+    private const float LaunchGrip = 0.5f; // Extra friction of the driven tires when launching from full revs...
+    private const float LaunchTime = 1.5f; // ...fading out over this many seconds.
+    private const float LaunchFrom = 1f; // m/s. Only from (nearly) a standstill.
     private const float RangeShiftBrake = 0.12f; // Brake fraction while easing down to engage low range (about 1 m/s²).
     private const float RangeShiftEase = 1f; // Seconds for that brake to fade in or out: no jolt either way.
 
@@ -95,7 +98,8 @@ public sealed partial class Vehicle
         }
 
         meanOmega /= Math.Max(drivenWheels, 1);
-        var torque = Powertrain.Step(ref _powertrain, Definition.Powertrain, Throttle, meanOmega, TransferRatio, TopGear, dt, out var reflected);
+        UpdateLaunch(dt);
+        var torque = Powertrain.Step(ref _powertrain, Definition.Powertrain, Throttle, meanOmega, ForwardSpeed / _driveRadius, TransferRatio, TopGear, HandbrakeEngaged, dt, out var reflected);
         for (var i = 0; i < _wheels.Length; i++)
         {
             PrepareTire(i, forward, right, contacts);
@@ -138,7 +142,10 @@ public sealed partial class Vehicle
 
     private bool WantsToMove() =>
         Controls.Drive != 0f || Controls.Steer != 0f || _steer != 0f || (EngineRunning && !HandbrakeEngaged)
-        || TirePressure != _tirePressureTarget;
+        || TirePressure != _tirePressureTarget || EngineSettling;
+
+    /// <summary>The engine is still coming down to idle, or to a stop: a sleeping vehicle would freeze its speed there.</summary>
+    private bool EngineSettling => _powertrain.EngineRpm > (EngineRunning ? Definition.Powertrain.IdleRpm + 1f : 0f);
 
     /// <summary>Central inflation: the pressure follows the driver's target, and the grip follows the pressure.</summary>
     private void UpdatePressure(float dt)
@@ -173,6 +180,39 @@ public sealed partial class Vehicle
         _rangeShiftBlend = Approach(_rangeShiftBlend, LowRangePending ? 1f : 0f, dt / RangeShiftEase);
     }
 
+    /// <summary>
+    /// Launch: handbrake released at rest with the engine revving. The driven tires bite harder, in
+    /// proportion to the revs held, for a moment: full throttle from idle already takes all their
+    /// normal grip, so the extra torque alone would only spin them.
+    /// </summary>
+    private void UpdateLaunch(float dt)
+    {
+        var p = Definition.Powertrain;
+        if (Throttle <= 0f)
+        {
+            _launch = 0f;
+        }
+        else if (!HandbrakeEngaged)
+        {
+            _launch = MathF.Max(_launch - (dt / LaunchTime), 0f);
+        }
+        else
+        {
+            _launch = MathF.Abs(ForwardSpeed) < LaunchFrom
+                ? Math.Clamp((_powertrain.EngineRpm - p.IdleRpm) / (p.MaxRpm - p.IdleRpm), 0f, 1f)
+                : 0f;
+        }
+    }
+
+    /// <summary>Grip of wheel <paramref name="i"/> on its ground, launch included.</summary>
+    private TireGrip Grip(int i)
+    {
+        var grip = _grip[(int)_wheels[i].Surface];
+        return _launch > 0f && !HandbrakeEngaged && _axleDriven[_layout[i].Axle]
+            ? grip with { Friction = grip.Friction * (1f + (LaunchGrip * _launch)) }
+            : grip;
+    }
+
     /// <summary>Automatic gearbox driving: one axis is throttle or brake depending on gear and motion.</summary>
     private void UpdateDriver(float dt)
     {
@@ -185,15 +225,17 @@ public sealed partial class Vehicle
             ResetCoast();
         }
 
-        if (!EngineRunning || HandbrakeEngaged)
+        // Under the handbrake the pedals work as usual but the clutch is open (see Powertrain.Step): the
+        // engine revs in the gear chosen, and releasing the handbrake launches the vehicle.
+        if (!EngineRunning)
         {
-            // Parked: the gearbox holds (no drive torque), either pedal axis only brakes.
+            // Nothing to drive with: either pedal axis only brakes.
             brake = MathF.Abs(drive);
         }
         else if (drive == 0f)
         {
             // Off the pedals: coast, then come to rest and stay there (no creep, no rolling away).
-            brake = CoastBrake(dt);
+            brake = HandbrakeEngaged ? 0f : CoastBrake(dt);
         }
         else if (_powertrain.Gear >= PowertrainState.Neutral)
         {
@@ -404,7 +446,7 @@ public sealed partial class Vehicle
             Radius = axle.Wheel.Radius - w.TireDeflection, // Rolls on its squashed radius.
             SideMass = Body.EffectiveMass(w.ContactPoint, fy) / Math.Max(contacts, 1),
         };
-        _spins[i] = TireModel.GroundSpin(w, _tireInputs[i], _grip[(int)w.Surface]);
+        _spins[i] = TireModel.GroundSpin(w, _tireInputs[i], Grip(i));
     }
 
     /// <summary>Wheel <paramref name="i"/> takes the spin the driveline solved; on the ground, its tire pushes the body.</summary>
@@ -421,7 +463,7 @@ public sealed partial class Vehicle
         {
             ref var input = ref _tireInputs[i];
             input.DriveTorque = _spinTorque[i];
-            TireModel.Solve(ref w, input, _grip[(int)w.Surface], omega, _spins[i].Force(omega), dt, out var forceX, out var forceY);
+            TireModel.Solve(ref w, input, Grip(i), omega, _spins[i].Force(omega), dt, out var forceX, out var forceY);
             var n = w.ContactNormal;
             var force = (_contactX[i] * forceX) + (_contactY[i] * forceY);
             // Side forces reach the body at the roll centre; drive and brake forces much lower, so the body
