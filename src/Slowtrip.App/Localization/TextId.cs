@@ -137,6 +137,18 @@ public enum TextId
     HudPressureRock,
     HudPressureSand,
 
+    QuickTitle,
+    QuickMechanics,
+    QuickGeneral,
+    QuickEngineStart,
+    QuickEngineStop,
+    QuickRecover,
+    QuickExit,
+    QuickFly,
+    QuickNextVehicle,
+    QuickTires,
+    ControlQuickMenu,
+
     StationsPlaceholder,
     StationRestart,
     StationMountainRoad,

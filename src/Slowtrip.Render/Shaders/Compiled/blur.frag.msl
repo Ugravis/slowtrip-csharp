@@ -1,0 +1,79 @@
+#pragma clang diagnostic ignored "-Wmissing-prototypes"
+#pragma clang diagnostic ignored "-Wmissing-braces"
+
+#include <metal_stdlib>
+#include <simd/simd.h>
+
+using namespace metal;
+
+template<typename T, uint Num>
+struct spvUnsafeArray
+{
+    T elements[Num ? Num : 1];
+    
+    thread T& operator [] (size_t pos) thread
+    {
+        return elements[pos];
+    }
+    constexpr const thread T& operator [] (size_t pos) const thread
+    {
+        return elements[pos];
+    }
+    
+    device T& operator [] (size_t pos) device
+    {
+        return elements[pos];
+    }
+    constexpr const device T& operator [] (size_t pos) const device
+    {
+        return elements[pos];
+    }
+    
+    constexpr const constant T& operator [] (size_t pos) const constant
+    {
+        return elements[pos];
+    }
+    
+    threadgroup T& operator [] (size_t pos) threadgroup
+    {
+        return elements[pos];
+    }
+    constexpr const threadgroup T& operator [] (size_t pos) const threadgroup
+    {
+        return elements[pos];
+    }
+};
+
+struct Direction
+{
+    float2 Step;
+    float2 Unused;
+};
+
+constant spvUnsafeArray<float, 5> _57 = spvUnsafeArray<float, 5>({ 0.0, 1.4584300518035888671875, 3.40398502349853515625, 5.351806163787841796875, 7.302940845489501953125 });
+constant spvUnsafeArray<float, 5> _72 = spvUnsafeArray<float, 5>({ 0.1335709989070892333984375, 0.23330800235271453857421875, 0.1359280049800872802734375, 0.0513829998672008514404296875, 0.01259499974548816680908203125 });
+
+struct main0_out
+{
+    float4 _entryPointOutput [[color(0)]];
+};
+
+struct main0_in
+{
+    float2 uv [[user(locn0)]];
+};
+
+fragment main0_out main0(main0_in in [[stage_in]], constant Direction& _44 [[buffer(0)]], texture2d<float> Source [[texture(0)]], sampler SourceSmplr [[sampler(0)]])
+{
+    main0_out out = {};
+    float3 _181;
+    _181 = Source.sample(SourceSmplr, in.uv).xyz * 0.1335709989070892333984375;
+    float3 _170;
+    for (int _180 = 1; _180 < 5; _181 = _170, _180++)
+    {
+        _170 = (_181 + (Source.sample(SourceSmplr, (in.uv + (_44.Step * _57[_180]))).xyz * _72[_180])) + (Source.sample(SourceSmplr, (in.uv - (_44.Step * _57[_180]))).xyz * _72[_180]);
+    }
+    out._entryPointOutput = float4(_181, 1.0);
+    return out;
+}
+

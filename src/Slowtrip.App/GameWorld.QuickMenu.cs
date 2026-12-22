@@ -1,0 +1,188 @@
+using System.Numerics;
+using Hexa.NET.ImGui;
+using SDL;
+using Slowtrip.App.Gui;
+using Slowtrip.App.Input;
+using Slowtrip.Vehicles.Simulation;
+using static SDL.SDL3;
+
+namespace Slowtrip.App;
+
+/// <summary>Quick menu (X held): what it offers in each situation, and what its options do.</summary>
+public sealed unsafe partial class GameWorld
+{
+    private readonly QuickMenu _quickMenu = new();
+
+    /// <summary>True while the quick menu takes the mouse and Escape.</summary>
+    public bool QuickMenuOpen => _quickMenu.IsOpen;
+
+    /// <summary>X opens the menu (not over the map view); while open, it goes first. False: the event is for the game.</summary>
+    private bool HandleQuickMenuEvent(in SDL_Event e)
+    {
+        if (!_quickMenu.IsOpen)
+        {
+            var pressed = (SDL_EventType)e.type == SDL_EventType.SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.scancode == SDL_Scancode.SDL_SCANCODE_X
+                && (e.key.mod & (SDL_Keymod.SDL_KMOD_GUI | SDL_Keymod.SDL_KMOD_CTRL)) == 0;
+            if (!pressed || _cameraMode == CameraMode.Map || ImGui.GetIO().WantCaptureKeyboard)
+            {
+                return false;
+            }
+
+            OpenQuickMenu();
+            return true;
+        }
+
+        var handled = _quickMenu.ProcessEvent(e, CursorCaptured, out var command);
+        if (command.Run is { } action)
+        {
+            RunQuickAction(action);
+        }
+
+        if (command.Pressure is { } pressure && _active.Fleet.Driving)
+        {
+            ActiveVehicle.TirePressureTarget = pressure;
+        }
+
+        if (!_quickMenu.IsOpen && !CursorCaptured)
+        {
+            float x, y;
+            SDL_GetMouseState(&x, &y);
+            ImGui.GetIO().AddMousePosEvent(x, y); // The UI did not see the mouse move meanwhile.
+        }
+
+        return handled;
+    }
+
+    private void OpenQuickMenu()
+    {
+        Vector2 cursor;
+        if (CursorCaptured)
+        {
+            cursor = ImGui.GetIO().DisplaySize * 0.5f;
+        }
+        else
+        {
+            if (CameraOwnsMouse)
+            {
+                _player.ReleaseCursor(); // Ends a drag under way.
+                _cameraController.ReleaseCursor();
+            }
+
+            // The OS cursor, where it is: never moved, whatever SDL last heard of it.
+            int left, top;
+            SDL_GetGlobalMouseState(&cursor.X, &cursor.Y);
+            SDL_GetWindowPosition(_gpu.Window, &left, &top);
+            cursor -= new Vector2(left, top);
+        }
+
+        _quickMenu.Open(cursor);
+    }
+
+    private void DrawQuickMenu()
+    {
+        if (_keepQuickMenuOpen && !_quickMenu.IsOpen)
+        {
+            OpenQuickMenu();
+        }
+
+        if (!_quickMenu.IsOpen)
+        {
+            return;
+        }
+
+        var io = ImGui.GetIO();
+        var pixels = io.DisplaySize * io.DisplayFramebufferScale;
+        var backdrop = _frameRenderer.RequestBlurredBackdrop((uint)MathF.Round(pixels.X), (uint)MathF.Round(pixels.Y), QuickMenu.GlassBlur);
+        _quickMenu.Draw(QuickMenuOptions(), backdrop, CursorCaptured);
+    }
+
+    /// <summary>At the wheel: the vehicle's own options. On foot or flying: getting in, flying, changing vehicle.</summary>
+    private QuickMenuContent QuickMenuOptions()
+    {
+        var content = default(QuickMenuContent);
+        if (_cameraMode == CameraMode.Player && !_active.OnFoot)
+        {
+            AddVehicleOptions(ref content);
+            return content;
+        }
+
+        if (_player.InteractionTarget >= 0)
+        {
+            content.Add(QuickAction.GetIn);
+        }
+
+        if (_cameraMode == CameraMode.Fly)
+        {
+            content.Add(QuickAction.DropHere);
+            content.Add(QuickAction.BackToPlayer);
+            if (!_active.OnFoot)
+            {
+                content.Add(QuickAction.NextVehicle);
+            }
+        }
+        else
+        {
+            content.Add(QuickAction.Fly);
+            content.Add(QuickAction.NextVehicle);
+        }
+
+        return content;
+    }
+
+    private void AddVehicleOptions(ref QuickMenuContent content)
+    {
+        var vehicle = ActiveVehicle;
+        var fitted = vehicle.Definition.Driveline;
+        if (fitted.FourWheelDrive)
+        {
+            content.Add(QuickAction.FourWheelDrive, vehicle.FourWheelDrive);
+        }
+
+        if (fitted.DiffLocks)
+        {
+            content.Add(QuickAction.DiffLock, vehicle.DiffLocked);
+        }
+
+        if (fitted.LowRangeRatio > 0f)
+        {
+            content.Add(QuickAction.LowRange, vehicle.LowRangeRequested, vehicle.LowRangePending);
+        }
+
+        content.Add(QuickAction.Engine, vehicle.EngineRunning);
+        content.Add(QuickAction.Handbrake, vehicle.HandbrakeEngaged);
+        content.Add(QuickAction.Headlights, vehicle.HeadlightsOn);
+        content.Add(QuickAction.View);
+        content.Add(QuickAction.Recover);
+        content.Add(QuickAction.Exit);
+        content.Add(QuickAction.Fly);
+        content.Add(QuickAction.NextVehicle);
+
+        content.SetTires(vehicle.TirePressure, vehicle.TirePressureTarget);
+        for (var i = 0; i < QuickActions.PresetCount; i++)
+        {
+            var active = MathF.Abs(vehicle.TirePressureTarget - TirePressure.PresetValue((TirePressurePreset)i)) < 0.01f;
+            content.Add(QuickActions.FirstPreset + i, active);
+        }
+    }
+
+    /// <summary>Options act like their keys, so both follow the same rules.</summary>
+    private void RunQuickAction(QuickAction action)
+    {
+        if (action >= QuickActions.FirstPreset)
+        {
+            if (_active.Fleet.Driving)
+            {
+                ActiveVehicle.TirePressureTarget = TirePressure.PresetValue((TirePressurePreset)(action - QuickActions.FirstPreset));
+            }
+        }
+        else if (action == QuickAction.NextVehicle && _cameraMode == CameraMode.Player && _active.OnFoot)
+        {
+            _active.EnterVehicle(_active.Fleet.ActiveIndex + 1); // Tab is for the wheel only: here, straight into the next one.
+            _player.OnVehicleChanged();
+        }
+        else
+        {
+            HandleGameKey(QuickActions.Key(action, out _), action == QuickAction.BackToPlayer ? SDL_Keymod.SDL_KMOD_LSHIFT : SDL_Keymod.SDL_KMOD_NONE);
+        }
+    }
+}

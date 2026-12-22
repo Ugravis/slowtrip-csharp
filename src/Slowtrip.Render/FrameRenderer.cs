@@ -16,8 +16,11 @@ namespace Slowtrip.Render;
 /// <summary>CPU-side timings of one rendered frame, in milliseconds.</summary>
 public readonly record struct RenderTimings(double RecordMs, double SwapchainWaitMs, double SubmitMs);
 
-/// <summary>Builds and submits one frame: uploads, then a single render pass (scene, then UI).</summary>
-public sealed unsafe class FrameRenderer
+/// <summary>
+/// Builds and submits one frame: uploads, then a single render pass (scene, then UI). Only frames that
+/// ask for a blurred backdrop (<see cref="RequestBlurredBackdrop"/>) pay for extra passes.
+/// </summary>
+public sealed unsafe class FrameRenderer : IDisposable
 {
     private static readonly Vector3 FogColor = new(0.62f, 0.72f, 0.82f);
     private static readonly Vector3 BackgroundColor = new(0.06f, 0.07f, 0.09f); // Behind the UI when no scene is drawn.
@@ -33,12 +36,15 @@ public sealed unsafe class FrameRenderer
     private PropRenderer? _course;
     private LabelRenderer? _groundText;
     private SceneLights _lights;
+    private readonly BackdropBlur _backdrop;
+    private bool _backdropRequested; // This frame only.
 
     /// <summary>Draws the UI only until a scene is bound (<see cref="Bind"/>, <see cref="BindOverlays"/>).</summary>
     public FrameRenderer(GpuContext gpu, ImGuiRenderer gui)
     {
         _gpu = gpu;
         _gui = gui;
+        _backdrop = new BackdropBlur(gpu);
     }
 
     /// <summary>Debug lines and world labels drawn over the scene.</summary>
@@ -75,9 +81,28 @@ public sealed unsafe class FrameRenderer
 
     private bool SceneShown => DrawScene && _terrain != null;
 
+    /// <summary>
+    /// The next frame's scene, blurred, as a texture its UI can draw (id for ImGui), covering the whole
+    /// window. Ask again every frame it is shown.
+    /// </summary>
+    /// <param name="width">Window width, in pixels.</param>
+    /// <param name="height">Window height, in pixels.</param>
+    /// <param name="strength"><inheritdoc cref="BackdropBlur.Strength" path="/summary"/></param>
+    public ulong RequestBlurredBackdrop(uint width, uint height, float strength)
+    {
+        _backdrop.Strength = strength;
+        _backdrop.Resize(width, height);
+        _backdropRequested = true;
+        return (ulong)_backdrop.Result;
+    }
+
+    public void Dispose() => _backdrop.Dispose();
+
     public RenderTimings Render(in Camera camera, ImDrawDataPtr drawData)
     {
         var start = Stopwatch.GetTimestamp();
+        var blurred = _backdropRequested;
+        _backdropRequested = false;
         var cmd = SDL_AcquireGPUCommandBuffer(_gpu.Device);
         if (cmd == null)
         {
@@ -112,7 +137,14 @@ public sealed unsafe class FrameRenderer
 
         if (acquired && swapchain != null)
         {
-            RecordPass(cmd, swapchain, width, height, camera, drawData);
+            if (blurred)
+            {
+                RecordBlurred(cmd, swapchain, width, height, camera, drawData);
+            }
+            else
+            {
+                RecordPass(cmd, swapchain, width, height, camera, drawData);
+            }
         }
 
         var submitStart = Stopwatch.GetTimestamp();
@@ -126,13 +158,43 @@ public sealed unsafe class FrameRenderer
 
     private void RecordPass(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain, uint width, uint height, in Camera camera, ImDrawDataPtr drawData)
     {
-        var scene = SceneShown;
-        var clear = scene ? FogColor : BackgroundColor;
+        var pass = BeginPass(cmd, swapchain, width, height, SDL_GPULoadOp.SDL_GPU_LOADOP_CLEAR);
+        if (SceneShown)
+        {
+            RecordScene(cmd, pass, width, height, camera);
+        }
+
+        _gui.Draw(cmd, pass, drawData);
+        SDL_EndGPURenderPass(pass);
+    }
+
+    /// <summary>The scene goes to a texture first: blurred for the UI, copied sharp to the window, then the UI over it.</summary>
+    private void RecordBlurred(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain, uint width, uint height, in Camera camera, ImDrawDataPtr drawData)
+    {
+        var scene = BeginPass(cmd, _backdrop.Scene, _backdrop.Width, _backdrop.Height, SDL_GPULoadOp.SDL_GPU_LOADOP_CLEAR);
+        if (SceneShown)
+        {
+            RecordScene(cmd, scene, _backdrop.Width, _backdrop.Height, camera);
+        }
+
+        SDL_EndGPURenderPass(scene);
+        _backdrop.Record(cmd);
+        _backdrop.CopyScene(cmd, swapchain, width, height);
+
+        var gui = BeginPass(cmd, swapchain, width, height, SDL_GPULoadOp.SDL_GPU_LOADOP_LOAD);
+        _gui.Draw(cmd, gui, drawData);
+        SDL_EndGPURenderPass(gui);
+    }
+
+    /// <summary>Pass on <paramref name="target"/> with a cleared depth buffer.</summary>
+    private SDL_GPURenderPass* BeginPass(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* target, uint width, uint height, SDL_GPULoadOp load)
+    {
+        var clear = SceneShown ? FogColor : BackgroundColor;
         var color = new SDL_GPUColorTargetInfo
         {
-            texture = swapchain,
+            texture = target,
             clear_color = new SDL_FColor { r = clear.X, g = clear.Y, b = clear.Z, a = 1f },
-            load_op = SDL_GPULoadOp.SDL_GPU_LOADOP_CLEAR,
+            load_op = load,
             store_op = SDL_GPUStoreOp.SDL_GPU_STOREOP_STORE,
         };
         var depth = new SDL_GPUDepthStencilTargetInfo
@@ -144,15 +206,7 @@ public sealed unsafe class FrameRenderer
             stencil_load_op = SDL_GPULoadOp.SDL_GPU_LOADOP_DONT_CARE,
             stencil_store_op = SDL_GPUStoreOp.SDL_GPU_STOREOP_DONT_CARE,
         };
-
-        var pass = SDL_BeginGPURenderPass(cmd, &color, 1, &depth);
-        if (scene)
-        {
-            RecordScene(cmd, pass, width, height, camera);
-        }
-
-        _gui.Draw(cmd, pass, drawData);
-        SDL_EndGPURenderPass(pass);
+        return SDL_BeginGPURenderPass(cmd, &color, 1, &depth);
     }
 
     private void RecordScene(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, uint width, uint height, in Camera camera)

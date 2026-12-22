@@ -129,6 +129,18 @@
   "HudPressureRock": "Rocher",
   "HudPressureSand": "Sable",
 
+  "QuickTitle": "ACTIONS RAPIDES",
+  "QuickMechanics": "MÉCANIQUE",
+  "QuickGeneral": "GÉNÉRAL",
+  "QuickEngineStart": "Démarrer le moteur",
+  "QuickEngineStop": "Éteindre le moteur",
+  "QuickRecover": "Redresser",
+  "QuickExit": "Sortir",
+  "QuickFly": "Voler",
+  "QuickNextVehicle": "Véhicule suivant",
+  "QuickTires": "Pression des pneus",
+  "ControlQuickMenu": "Actions rapides (maintenir)",
+
   "StationsPlaceholder": "Stations…",
   "StationRestart": "Recommencer",
   "StationMountainRoad": "Route de montagne",
