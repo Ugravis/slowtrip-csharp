@@ -1,0 +1,107 @@
+// Armoured military truck, 10x6 or 10x10: five solid axles on long-travel coil springs. Two steered axles at the front, three at the rear that steer against them at low speed.
+{
+  "id": "military_10x10",
+  "nameKey": "VehicleMilitary10x10",
+  "mass": 21500,
+  "chassis": {
+    "length": 10.6,
+    "width": 2.55,
+    "height": 3.3,
+    "collisionBottom": 0.82,
+    "bodyForward": 0.05,
+    "centerOfMassHeight": 1.4,
+    "centerOfMassForward": -0.2,
+    "cabLength": 2.2,
+    "cabForward": 4.1,
+    "cabInset": 0.05,
+    "beltHeight": 2.0,
+    "dragArea": 6.5,
+    // Mission module.
+    "boxes": [{ "length": 6.6, "width": 2.5, "bottom": 2.0, "top": 3.6, "forward": -1.55 }]
+  },
+  "driver": { "eyeOffset": 0.76, "eyeHeight": 3.0, "eyeForward": 4.4 },
+  "lights": {
+    // Front and rear faces of the body: bodyForward 0.05 +/- length 10.6 / 2.
+    "head": { "offset": 1.0, "height": 1.4, "forward": 5.355 },
+    "tail": { "offset": 1.05, "height": 1.4, "forward": -5.255, "width": 0.3 },
+    "headRange": 50
+  },
+  "axles": [
+    {
+      "forward": 4.05,
+      "track": 2.05,
+      "maxSteer": 29,
+      "driven": false,
+      "brakeTorque": 11000,
+      "suspension": { "kind": "SolidAxle", "spring": "Coil", "stiffness": 140000, "damping": 13000, "travel": 0.4, "rollCenterHeight": 0.9, "antiRoll": 20000, "springTrack": 1.2 },
+      "wheel": { "radius": 0.68, "width": 0.5, "inertia": 45, "rimRadius": 0.28 }
+    },
+    {
+      "forward": 2.45,
+      "track": 2.05,
+      "maxSteer": 23,
+      "driven": false,
+      "brakeTorque": 11000,
+      "suspension": { "kind": "SolidAxle", "spring": "Coil", "stiffness": 140000, "damping": 13000, "travel": 0.4, "rollCenterHeight": 0.9, "antiRoll": 20000, "springTrack": 1.2 },
+      "wheel": { "radius": 0.68, "width": 0.5, "inertia": 45, "rimRadius": 0.28 }
+    },
+    {
+      "forward": -0.85,
+      "track": 2.05,
+      "maxSteer": 3,
+      "rearSteer": true,
+      "driven": true,
+      "brakeTorque": 11000,
+      "handbrakeTorque": 11000,
+      "suspension": { "kind": "SolidAxle", "spring": "Coil", "stiffness": 140000, "damping": 13000, "travel": 0.4, "rollCenterHeight": 0.9, "antiRoll": 20000, "springTrack": 1.2 },
+      "wheel": { "radius": 0.68, "width": 0.5, "inertia": 45, "rimRadius": 0.28 }
+    },
+    {
+      "forward": -2.45,
+      "track": 2.05,
+      "maxSteer": 14,
+      "rearSteer": true,
+      "driven": true,
+      "brakeTorque": 11000,
+      "handbrakeTorque": 11000,
+      "suspension": { "kind": "SolidAxle", "spring": "Coil", "stiffness": 140000, "damping": 13000, "travel": 0.4, "rollCenterHeight": 0.9, "antiRoll": 20000, "springTrack": 1.2 },
+      "wheel": { "radius": 0.68, "width": 0.5, "inertia": 45, "rimRadius": 0.28 }
+    },
+    {
+      "forward": -4.05,
+      "track": 2.05,
+      "maxSteer": 24,
+      "rearSteer": true,
+      "driven": true,
+      "brakeTorque": 11000,
+      "handbrakeTorque": 11000,
+      "suspension": { "kind": "SolidAxle", "spring": "Coil", "stiffness": 140000, "damping": 13000, "travel": 0.4, "rollCenterHeight": 0.9, "antiRoll": 20000, "springTrack": 1.2 },
+      "wheel": { "radius": 0.68, "width": 0.5, "inertia": 45, "rimRadius": 0.28 }
+    }
+  ],
+  // 15 L diesel, ten close gears.
+  "powertrain": {
+    "maxTorque": 2600,
+    "peakTorqueRpm": 1300,
+    "idleRpm": 600,
+    "maxRpm": 2400,
+    "engineInertia": 3.0,
+    "gears": [5.16, 4.3, 3.6, 3.0, 2.5, 2.08, 1.73, 1.44, 1.2, 1.0],
+    "reverseGear": 4.9,
+    "finalDrive": 6.5,
+    "shiftUpRpm": 2050,
+    "shiftDownRpm": 1100,
+    "converterStallRatio": 1.7,
+    "stallRpm": 1450
+  },
+  "driveline": {
+    "fourWheelDrive": true,
+    "diffLocks": true,
+    "lowRangeRatio": 2.0,
+    "lowRangeMaxGear": 7,
+    // Turns about a point just ahead of the rear axles, about 30 % tighter. Full up to 20 km/h, off from 30 km/h.
+    "rearSteer": { "pivotForward": -0.45, "fullSpeed": 5.5, "offSpeed": 8.3 }
+  },
+  "handling": { "rollAssist": 0.2, "steerTipShare": 0.6, "driftAngle": 0, "steerRate": 1.4, "steerReturnRate": 2.2 },
+  "tire": { "friction": 1.0, "lateralStiffness": 26, "ratedDeflection": 0.04, "treadDepth": 0.03 }
+}

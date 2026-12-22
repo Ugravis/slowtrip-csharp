@@ -3,6 +3,7 @@ using System.Text.Unicode;
 using Hexa.NET.ImGui;
 using Slowtrip.App.Localization;
 using Slowtrip.Render.Vehicles;
+using Slowtrip.Vehicles.Definitions;
 using Slowtrip.Vehicles.Simulation;
 
 namespace Slowtrip.App.Gui;
@@ -28,6 +29,9 @@ public static unsafe class VehicleTelemetryHud
     private const float GaugeToChassis = 10f;
     private const float ChassisWidth = 34f;
     private const float AxlePitch = 124f; // Between axle centres.
+    private const float TightAxlePitch = 62f; // The same past two axles, within the front or the rear group.
+    private const float AxleGroupGap = 32f; // Added between these two groups, a dashed line in its middle.
+    private const float Dash = 4f; // Dashes of that line, and gaps between them.
     private const float ChassisOverhang = 10f; // Chassis past the first and last wheels.
     private const float CrossBar = 3f; // Thickness of each axle's cross bar.
     private const float StaticMark = 3f; // Height of the ride-height mark on a gauge.
@@ -193,7 +197,10 @@ public static unsafe class VehicleTelemetryHud
         var wheelW = MathF.Round(WheelWidth * k);
         var wheelH = MathF.Round(WheelHeight * k);
         var gaugeW = MathF.Round(GaugeWidth * k);
-        var pitch = MathF.Round(AxlePitch * k);
+        var grouped = d.Axles.Length > 2;
+        var fronts = FrontAxles(d);
+        var groupGap = grouped ? MathF.Round(AxleGroupGap * k) : 0f;
+        var pitch = MathF.Round(grouped ? MathF.Max(TightAxlePitch * k, 2.4f * line) : AxlePitch * k); // Never less than an axle's two texts.
         var overhang = MathF.Round(ChassisOverhang * k);
         var crossBar = MathF.Max(MathF.Round(CrossBar * k), 2f);
         var mark = MathF.Max(MathF.Round(StaticMark * k), 1f);
@@ -208,10 +215,20 @@ public static unsafe class VehicleTelemetryHud
         Text(draw, UiText.Text(TextId.HudFront), new Vector2(centerX, origin.Y), 0.5f, UiTheme.TextDimU32);
         var chassisTop = origin.Y + line + MathF.Round(UiTheme.Scaled(3f));
         var firstRow = chassisTop + overhang + (wheelH * 0.5f);
-        var chassisBottom = firstRow + ((axles - 1) * pitch) + (wheelH * 0.5f) + overhang;
+        var chassisBottom = firstRow + ((axles - 1) * pitch) + groupGap + (wheelH * 0.5f) + overhang;
         var chassisMin = new Vector2(centerX - chassisHalf, chassisTop);
         var chassisMax = new Vector2(centerX + chassisHalf, chassisBottom);
         var chassisRounding = MathF.Round(UiTheme.Scaled(5f));
+        if (grouped)
+        {
+            var dash = MathF.Max(MathF.Round(UiTheme.Scaled(Dash)), 1f);
+            var y = MathF.Round(firstRow + ((fronts - 0.5f) * pitch) + (groupGap * 0.5f));
+            for (var x = origin.X; x < origin.X + width; x += 2f * dash)
+            {
+                draw.AddRectFilled(new Vector2(x, y), new Vector2(MathF.Min(x + dash, origin.X + width), y + 1f), UiTheme.TextDimU32);
+            }
+        }
+
         draw.AddRectFilled(chassisMin, chassisMax, ChassisFillU32, chassisRounding);
         draw.AddRect(chassisMin, chassisMax, ChassisU32, chassisRounding, ImDrawFlags.None, 1f);
 
@@ -219,7 +236,7 @@ public static unsafe class VehicleTelemetryHud
         for (var a = 0; a < axles; a++)
         {
             var axle = d.Axles[a];
-            var rowY = firstRow + (a * pitch);
+            var rowY = firstRow + (a * pitch) + (a < fronts ? 0f : groupGap);
 
             // Cross bar, wheel to wheel through the chassis, under the gauges.
             var barTop = MathF.Round(rowY - (crossBar * 0.5f));
@@ -227,7 +244,7 @@ public static unsafe class VehicleTelemetryHud
 
             // Axle name above the bar, its tilt against the body below (positive when the right wheel rides higher).
             ImGui.PushFont(UiFonts.Bold, 0f);
-            Text(draw, UiText.Text(a == 0 ? TextId.HudAxleFront : TextId.HudAxleRear), new Vector2(centerX, barTop - line), 0.5f, UiTheme.TextDimU32);
+            Text(draw, AxleName(d, a, buf), new Vector2(centerX, barTop - line), 0.5f, UiTheme.TextDimU32);
             ImGui.PopFont();
             var tilt = MathF.Atan((wheels[(a * 2) + 1].Compression - wheels[a * 2].Compression) / axle.Track);
             Utf8.TryWrite(buf, $"{MathF.Round(tilt * RadToDeg):+0;-0;0}°", out var n);
@@ -276,6 +293,34 @@ public static unsafe class VehicleTelemetryHud
         }
 
         return chassisBottom + 1f - origin.Y;
+    }
+
+    /// <summary>Axles of the front group: the first one, and those steering with it.</summary>
+    private static int FrontAxles(VehicleDefinition d)
+    {
+        var fronts = 1;
+        while (fronts < d.Axles.Length - 1 && d.Axles[fronts].FrontSteered)
+        {
+            fronts++;
+        }
+
+        return fronts;
+    }
+
+    /// <summary>Front or rear, numbered from the front when there are several.</summary>
+    private static ReadOnlySpan<byte> AxleName(VehicleDefinition d, int axle, Span<byte> buffer)
+    {
+        var fronts = FrontAxles(d);
+        var front = axle < fronts;
+        var name = UiText.Text(front ? TextId.HudAxleFront : TextId.HudAxleRear);
+        if ((front ? fronts : d.Axles.Length - fronts) == 1)
+        {
+            return name;
+        }
+
+        name.CopyTo(buffer);
+        buffer[name.Length] = (byte)('1' + (front ? axle : axle - fronts));
+        return buffer[..(name.Length + 1)];
     }
 
     /// <summary>Rpm and gear of all gears, rpm bar (shift points ticked), then engine load and its bar; bars coloured by level.</summary>

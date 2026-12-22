@@ -7,8 +7,9 @@ namespace Slowtrip.App.Gui;
 
 /// <summary>
 /// Driveline options, left column under the telemetry: four-wheel drive, differential locks, low
-/// range, one checkbox each. Options the vehicle lacks are greyed out. While the transfer case waits
-/// to engage (the vehicle brakes down to the shift speed), the low-range row blinks in the warning colour. Allocation-free.
+/// range, rear steering, one checkbox each. Options the vehicle lacks are greyed out. While the transfer case waits
+/// to engage (the vehicle brakes down to the shift speed), the low-range row blinks in the warning colour; the
+/// rear steering row stays in it while the speed holds the rear axles straight. Allocation-free.
 /// </summary>
 public static class DrivelineHud
 {
@@ -41,6 +42,10 @@ public static class DrivelineHud
             var blinkOn = (ImGui.GetTime() * BlinkHz * 2.0 % 2.0) < 1.0;
             actions |= UiWidgets.Checkbox(UiText.Label(TextId.HudLowRange), ref value, fitted.LowRangeRatio > 0f, vehicle.LowRangePending && blinkOn ? PendingU32 : 0u)
                 ? DrivelineHudActions.LowRange : 0;
+
+            value = vehicle.RearSteer;
+            actions |= UiWidgets.Checkbox(UiText.Label(TextId.HudRearSteer), ref value, fitted.RearSteer != null, vehicle.RearSteerSuspended ? PendingU32 : 0u)
+                ? DrivelineHudActions.RearSteer : 0;
             ImGui.PopStyleVar(2);
         }
 
@@ -57,4 +62,5 @@ public enum DrivelineHudActions
     FourWheelDrive = 1,
     DiffLock = 2,
     LowRange = 4,
+    RearSteer = 8,
 }

@@ -60,6 +60,7 @@ public static unsafe class ControlsList
                 Row("1"u8, TextId.HudFourWheelDrive);
                 Row("2"u8, TextId.HudDiffLock);
                 Row("3"u8, TextId.HudLowRange);
+                Row("4"u8, TextId.HudRearSteer);
                 Group(TextId.GroupVehicle);
                 Row(Key(keys, SDL_Scancode.SDL_SCANCODE_R), TextId.ControlRecover);
                 Row("Tab"u8, TextId.ControlVehicle);

@@ -44,6 +44,7 @@ public sealed class MapSession : IDisposable
     // Traffic cone: one box for its shape, 3 kg, centre of mass low.
     private static readonly DynamicBodyDesc ConeBody = new(
         [new ColliderBox(new Vector3(0f, ConeHeight * 0.5f, 0f), new Vector3(0.15f, ConeHeight * 0.5f, 0.15f))],
+        [],
         new Vector3(0f, 0.2f, 0f), 3f, new Vector3(0.3f, ConeHeight, 0.3f), 0.8f);
 
     private readonly Vector2[] _footprints;
@@ -71,7 +72,7 @@ public sealed class MapSession : IDisposable
         _labelAnchors = new Vector3[definitions.Length];
         foreach (var d in definitions)
         {
-            _labelLift = MathF.Max(_labelLift, d.Chassis.Height + LabelLift);
+            _labelLift = MathF.Max(_labelLift, d.Chassis.OverallHeight + LabelLift);
         }
 
         _parkingSize = ParkingLayout.Measure(_footprints, SlotMargin);

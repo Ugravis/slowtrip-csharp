@@ -148,6 +148,11 @@ public sealed unsafe partial class GameWorld
             content.Add(QuickAction.LowRange, vehicle.LowRangeRequested, vehicle.LowRangePending);
         }
 
+        if (fitted.RearSteer != null)
+        {
+            content.Add(QuickAction.RearSteer, vehicle.RearSteer);
+        }
+
         content.Add(QuickAction.Engine, vehicle.EngineRunning);
         content.Add(QuickAction.Handbrake, vehicle.HandbrakeEngaged);
         content.Add(QuickAction.Headlights, vehicle.HeadlightsOn);

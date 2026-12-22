@@ -10,6 +10,7 @@ public enum QuickAction
     FourWheelDrive,
     DiffLock,
     LowRange,
+    RearSteer,
 
     // General.
     GetIn,
@@ -77,7 +78,7 @@ internal static class QuickActions
     public const int PresetCount = 5;
 
     /// <summary>A state the player flips back and forth: may be run by dragging across it. Others change the view or the vehicle.</summary>
-    public static bool IsToggle(QuickAction action) => action <= QuickAction.LowRange
+    public static bool IsToggle(QuickAction action) => action < FirstGeneral
         || action is QuickAction.Engine or QuickAction.Handbrake or QuickAction.Headlights;
 
     public static TextId Label(QuickAction action, bool on) => action switch
@@ -85,6 +86,7 @@ internal static class QuickActions
         QuickAction.FourWheelDrive => TextId.HudFourWheelDrive,
         QuickAction.DiffLock => TextId.HudDiffLock,
         QuickAction.LowRange => TextId.HudLowRange,
+        QuickAction.RearSteer => TextId.HudRearSteer,
         QuickAction.GetIn => TextId.InteractDrive,
         QuickAction.Engine => on ? TextId.QuickEngineStop : TextId.QuickEngineStart,
         QuickAction.Handbrake => TextId.ControlHandbrake,
@@ -108,6 +110,7 @@ internal static class QuickActions
         QuickAction.FourWheelDrive => LucideIcons.Cog,
         QuickAction.DiffLock => LucideIcons.Lock,
         QuickAction.LowRange => LucideIcons.Turtle,
+        QuickAction.RearSteer => LucideIcons.ShipWheel,
         QuickAction.GetIn => LucideIcons.LogIn,
         QuickAction.Engine => LucideIcons.Power,
         QuickAction.Handbrake => LucideIcons.ParkingSquare,
@@ -129,6 +132,7 @@ internal static class QuickActions
             QuickAction.FourWheelDrive => "1"u8,
             QuickAction.DiffLock => "2"u8,
             QuickAction.LowRange => "3"u8,
+            QuickAction.RearSteer => "4"u8,
             QuickAction.NextVehicle => "Tab"u8,
             _ => default,
         };
@@ -137,6 +141,7 @@ internal static class QuickActions
             QuickAction.FourWheelDrive => SDL_Scancode.SDL_SCANCODE_1,
             QuickAction.DiffLock => SDL_Scancode.SDL_SCANCODE_2,
             QuickAction.LowRange => SDL_Scancode.SDL_SCANCODE_3,
+            QuickAction.RearSteer => SDL_Scancode.SDL_SCANCODE_4,
             QuickAction.GetIn => SDL_Scancode.SDL_SCANCODE_E,
             QuickAction.Engine => SDL_Scancode.SDL_SCANCODE_I,
             QuickAction.Handbrake => SDL_Scancode.SDL_SCANCODE_P,

@@ -11,15 +11,26 @@ public sealed class PhysicsBody
 {
     private readonly Body _body;
     private readonly BodyInterface _bodies;
+    private readonly Shape[] _shapes; // Held for the shape filter: the binding would create a wrapper at each contact otherwise.
 
-    internal PhysicsBody(Body body, BodyInterface bodies, float mass)
+    internal PhysicsBody(Body body, BodyInterface bodies, float mass, Shape[] shapes)
     {
+        _shapes = shapes;
         _body = body;
         _bodies = bodies;
         Mass = mass;
     }
 
     internal BodyID Id => _body.ID;
+
+    /// <summary>To call once the body is destroyed.</summary>
+    internal void ReleaseShapes()
+    {
+        foreach (var shape in _shapes)
+        {
+            shape.Dispose();
+        }
+    }
 
     public float Mass { get; }
 

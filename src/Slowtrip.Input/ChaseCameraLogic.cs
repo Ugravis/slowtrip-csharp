@@ -31,6 +31,9 @@ public sealed class ChaseCameraLogic
 
     public float Distance { get; set; } = DefaultDistance;
 
+    /// <summary>Added to <see cref="Distance"/> for vehicles longer than a pickup, m: the zoom is kept from one to the next.</summary>
+    public float Setback { get; set; }
+
     public float Pitch { get; set; } = DefaultPitch;
 
     /// <summary>Terrain height at a world XZ position; null for no ground clamp.</summary>
@@ -77,7 +80,7 @@ public sealed class ChaseCameraLogic
 
         var focus = target + new Vector3(0f, TargetHeight, 0f);
         var look = Camera.Create(focus, _heading + _orbitYaw, Pitch);
-        var position = focus - (look.Forward * Distance);
+        var position = focus - (look.Forward * (Distance + Setback));
         if (GroundHeight is { } ground)
         {
             position.Y = MathF.Max(position.Y, ground(position.X, position.Z) + GroundClearance);

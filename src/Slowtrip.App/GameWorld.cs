@@ -620,6 +620,9 @@ public sealed unsafe partial class GameWorld : IDisposable
             case SDL_Scancode.SDL_SCANCODE_3 when driving:
                 ActiveVehicle.ToggleLowRange();
                 break;
+            case SDL_Scancode.SDL_SCANCODE_4 when driving:
+                ActiveVehicle.ToggleRearSteer();
+                break;
             case SDL_Scancode.SDL_SCANCODE_R:
                 _active.Fleet.Recover(ActiveVehicle);
                 break;
@@ -692,7 +695,7 @@ public sealed unsafe partial class GameWorld : IDisposable
         }
     }
 
-    /// <summary>Driveline boxes act like their keys: 1, 2, 3.</summary>
+    /// <summary>Driveline boxes act like their keys: 1, 2, 3, 4.</summary>
     private void HandleDrivelineClicks(DrivelineHudActions clicked)
     {
         if ((clicked & DrivelineHudActions.FourWheelDrive) != 0)
@@ -708,6 +711,11 @@ public sealed unsafe partial class GameWorld : IDisposable
         if ((clicked & DrivelineHudActions.LowRange) != 0)
         {
             ActiveVehicle.ToggleLowRange();
+        }
+
+        if ((clicked & DrivelineHudActions.RearSteer) != 0)
+        {
+            ActiveVehicle.ToggleRearSteer();
         }
     }
 }

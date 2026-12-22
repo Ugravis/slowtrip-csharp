@@ -44,6 +44,52 @@ public sealed record VehicleDefinition
     public float Wheelbase => Axles[0].Forward - Axles[^1].Forward;
 
     /// <summary>
+    /// The point the vehicle turns about, distance ahead of the origin: the middle of the axles that do not
+    /// steer (rear-steered ones held straight).
+    /// </summary>
+    public float FixedSteerPivot
+    {
+        get
+        {
+            var sum = 0f;
+            var count = 0;
+            foreach (var axle in Axles)
+            {
+                if (!axle.FrontSteered)
+                {
+                    sum += axle.Forward;
+                    count++;
+                }
+            }
+
+            return count > 0 ? sum / count : Axles[^1].Forward;
+        }
+    }
+
+    /// <summary>The engine drives this axle, always or once four-wheel drive is engaged: it has a differential.</summary>
+    public bool HasDifferential(int axle) => Axles[axle].Driven || Driveline.FourWheelDrive;
+
+    /// <summary>
+    /// The other axle of the bogie <paramref name="axle"/> belongs to, -1 when it is not on one. Consecutive
+    /// <see cref="SuspensionKind.Bogie"/> axles pair up from the front.
+    /// </summary>
+    public int BogiePartner(int axle)
+    {
+        if (Axles[axle].Suspension.Kind != SuspensionKind.Bogie)
+        {
+            return -1;
+        }
+
+        var before = 0;
+        while (axle - before > 0 && Axles[axle - before - 1].Suspension.Kind == SuspensionKind.Bogie)
+        {
+            before++;
+        }
+
+        return before % 2 == 0 ? axle + 1 : axle - 1;
+    }
+
+    /// <summary>
     /// Where the driver stands after getting out, in vehicle space: on the ground beside the driver's
     /// door, <paramref name="clearance"/> meters from the body's side.
     /// </summary>
@@ -115,8 +161,49 @@ public sealed record ChassisDefinition
     /// <summary>Visual and collision: top of the lower body (full length), where the cab starts.</summary>
     public float BeltHeight { get; set; } = 1.3f;
 
+    /// <summary>Visual and collision: volumes on top of the two above (cargo box, rear wing...).</summary>
+    public BodyBoxDefinition[] Boxes { get; set; } = [];
+
+    /// <summary>Dev visual: a ladder frame under the body. Without it (unibody, armoured hull) the body goes down to <see cref="CollisionBottom"/>.</summary>
+    public bool LadderFrame { get; set; } = true;
+
     /// <summary>Aerodynamic drag area Cd·A, m².</summary>
     public float DragArea { get; set; } = 1.3f;
+
+    /// <summary>Aerodynamic downforce area Cl·A, m², pushing at the centre of mass.</summary>
+    public float DownforceArea { get; set; }
+
+    /// <summary>Highest point of the body, <see cref="Boxes"/> included.</summary>
+    public float OverallHeight
+    {
+        get
+        {
+            var top = Height;
+            foreach (var box in Boxes)
+            {
+                top = MathF.Max(top, box.Top);
+            }
+
+            return top;
+        }
+    }
+}
+
+/// <summary>A box of the body, centred on the vehicle's centreline.</summary>
+public sealed record BodyBoxDefinition
+{
+    public required float Length { get; init; }
+
+    public required float Width { get; init; }
+
+    /// <summary>Height of its underside above the ground.</summary>
+    public required float Bottom { get; init; }
+
+    /// <summary>Height of its top above the ground.</summary>
+    public required float Top { get; init; }
+
+    /// <summary>Distance of its centre ahead of the origin (negative behind).</summary>
+    public required float Forward { get; init; }
 }
 
 public enum SuspensionKind
@@ -126,6 +213,13 @@ public enum SuspensionKind
 
     /// <summary>Both wheels on one beam: one wheel rising tilts the other down (articulation).</summary>
     SolidAxle,
+
+    /// <summary>
+    /// Tandem: two beam axles, one behind the other, on one leaf pack per side. The pack pivots on the frame
+    /// midway between them and its ends rest on the axles: one axle rising pushes the other down, and both
+    /// carry the same load. Goes by pairs of consecutive axles.
+    /// </summary>
+    Bogie,
 }
 
 public enum SpringKind
@@ -148,8 +242,17 @@ public sealed record AxleDefinition
 
     public required WheelDefinition Wheel { get; init; }
 
-    /// <summary>Lock angle of the virtual centre wheel; 0 for a fixed axle.</summary>
+    /// <summary>
+    /// Lock angle of the virtual centre wheel; 0 for a fixed axle. The frontmost axle's sets how tight the
+    /// vehicle turns; the other steered axles follow the same circle.
+    /// </summary>
     public float MaxSteer { get; init; }
+
+    /// <summary>Steers against the front axles, while <see cref="DrivelineDefinition.RearSteer"/> is on.</summary>
+    public bool RearSteer { get; init; }
+
+    /// <summary>Steers with the driver at any speed.</summary>
+    public bool FrontSteered => MaxSteer > 0f && !RearSteer;
 
     public bool Driven { get; init; }
 
@@ -166,7 +269,10 @@ public sealed record SuspensionDefinition
 
     public required SpringKind Spring { get; init; }
 
-    /// <summary>Spring rate at the spring, N/m.</summary>
+    /// <summary>Both wheels on one beam.</summary>
+    public bool IsBeam => Kind != SuspensionKind.Independent;
+
+    /// <summary>Spring rate at the spring, N/m. Bogie: at each end of a pack.</summary>
     public required float Stiffness { get; init; }
 
     /// <summary>Damper rate at the spring, N·s/m.</summary>
@@ -175,8 +281,11 @@ public sealed record SuspensionDefinition
     /// <summary>Wheel travel from full droop to full bump.</summary>
     public required float Travel { get; init; }
 
-    /// <summary>Solid axle only: lateral distance between the two springs (narrower than the track).</summary>
+    /// <summary>Beam axles only: lateral distance between the two springs (narrower than the track).</summary>
     public float SpringTrack { get; init; }
+
+    /// <summary>Independent only: distance from the centreline to the wishbones' pivots.</summary>
+    public float ArmPivot { get; set; } = 0.49f;
 
     /// <summary>Anti-roll bar rate, N/m of left-right travel difference.</summary>
     public float AntiRoll { get; init; }
@@ -228,6 +337,9 @@ public sealed record TireDefinition
     public float RollingResistance { get; set; } = 0.015f;
 
     // Everything above is at the reference (road) pressure, TirePressure.Reference.
+
+    /// <summary>Dev visual: depth of the tread blocks, m; a few mm for a slick.</summary>
+    public float TreadDepth { get; set; } = 0.025f;
 
     /// <summary>Vertical deflection at the nominal wheel load and the reference pressure, m: sets the tire's spring rate.
     /// Defaults fitted to bench measurements of an LT235/85R16 all-terrain tire: 32 mm at 2 bar and 48 mm at 1 bar under 5.2 kN.</summary>
@@ -329,6 +441,22 @@ public sealed record DrivelineDefinition
     /// vehicle eases down to that speed first.
     /// </summary>
     public float RangeShiftRpm { get; set; } = 0.9f;
+
+    /// <summary>Steering of the axles marked <see cref="AxleDefinition.RearSteer"/>, on by default; null when not fitted.</summary>
+    public RearSteerDefinition? RearSteer { get; init; }
+}
+
+/// <summary>Rear axles steering against the front ones, for tighter turns at low speed. Held straight at speed: it would make the vehicle nervous.</summary>
+public sealed record RearSteerDefinition
+{
+    /// <summary>The point the vehicle turns about with the rear steering full on, distance ahead of the origin: ahead of every rear-steered axle.</summary>
+    public required float PivotForward { get; init; }
+
+    /// <summary>Full rear steering up to this speed, m/s...</summary>
+    public float FullSpeed { get; set; } = 5.5f;
+
+    /// <summary>...none from this one on.</summary>
+    public float OffSpeed { get; set; } = 8.5f;
 }
 
 /// <summary>

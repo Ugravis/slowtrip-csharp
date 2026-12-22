@@ -6,7 +6,11 @@ namespace Slowtrip.Vehicles.Tests;
 
 public class VehicleDynamicsTests
 {
-    public static TheoryData<string> Vehicles => ["pickup_ifs", "pickup_hd_ifs_coil", "pickup_hd_ifs_leaf", "pickup_hd_coil", "pickup_hd_leaf"];
+    /// <summary>Every vehicle shipped.</summary>
+    public static TheoryData<string> Vehicles => ["race_gt3", "suv_compact", "pickup_ifs", "pickup_hd_ifs_leaf", "pickup_hd_coil_leaf", "truck_6x6", "military_10x10"];
+
+    /// <summary>Those with driveline options.</summary>
+    public static TheoryData<string> OffRoaders => ["pickup_ifs", "pickup_hd_ifs_leaf", "pickup_hd_coil_leaf", "truck_6x6", "military_10x10"];
 
     [Theory]
     [MemberData(nameof(Vehicles))]
@@ -43,8 +47,14 @@ public class VehicleDynamicsTests
     }
 
     [Theory]
-    [MemberData(nameof(Vehicles))]
-    public void FullThrottle_OnFlatGround_AcceleratesThroughTheGearsAndStaysUpright(string id)
+    [InlineData("race_gt3", 170f, 220f)]
+    [InlineData("suv_compact", 80f, 130f)]
+    [InlineData("pickup_ifs", 60f, 140f)] // A loaded diesel pickup: roughly 0-100 km/h in 10-13 s.
+    [InlineData("pickup_hd_ifs_leaf", 60f, 140f)]
+    [InlineData("pickup_hd_coil_leaf", 60f, 140f)]
+    [InlineData("truck_6x6", 40f, 65f)]
+    [InlineData("military_10x10", 40f, 65f)]
+    public void FullThrottle_OnFlatGround_AcceleratesThroughTheGearsAndStaysUpright(string id, float slowest, float fastest)
     {
         using var world = new TestWorld();
         var vehicle = world.Spawn(TestWorld.Load(id));
@@ -55,7 +65,7 @@ public class VehicleDynamicsTests
         world.Run(vehicle, 10f);
 
         var kmh = vehicle.ForwardSpeed * 3.6f;
-        Assert.InRange(kmh, 60f, 140f); // A loaded diesel pickup: roughly 0-100 km/h in 10-13 s.
+        Assert.InRange(kmh, slowest, fastest);
         Assert.True(vehicle.Gear >= 3, $"Gear {vehicle.Gear}.");
         Assert.True(Vector3.Transform(Vector3.UnitY, vehicle.Body.Rotation).Y > 0.98f);
     }
@@ -86,7 +96,7 @@ public class VehicleDynamicsTests
         vehicle.ToggleEngine();
         vehicle.ToggleHandbrake();
         vehicle.Controls = new VehicleControls { Drive = 0.6f, Steer = 1f };
-        world.Run(vehicle, 2f); // Any longer and it has made a U-turn.
+        world.Run(vehicle, vehicle.Definition.Axles.Length > 2 ? 3f : 2f); // Any longer and it has made a U-turn.
 
         // Started facing -Z: a right turn swings the heading towards +X.
         var heading = Vector3.Transform(-Vector3.UnitZ, vehicle.Body.Rotation);
@@ -143,7 +153,8 @@ public class VehicleDynamicsTests
         {
             var idle = Launch(id, drive, revSeconds: 0f);
             var revved = Launch(id, drive, revSeconds: 2f);
-            Assert.True(revved > idle * 1.35f, $"Drive {drive}: {revved:F2} m/s revved, {idle:F2} m/s from idle.");
+            var gain = id == "military_10x10" ? 1.25f : 1.35f; // 21 t: the flywheel weighs less in the launch.
+            Assert.True(revved > idle * gain, $"Drive {drive}: {revved:F2} m/s revved, {idle:F2} m/s from idle.");
         }
     }
 
@@ -258,7 +269,7 @@ public class VehicleDynamicsTests
 
         var last = vehicle.ForwardSpeed;
         var peak = 0f;
-        for (var t = 0f; t < 12f; t += 0.1f)
+        for (var t = 0f; t < 18f; t += 0.1f)
         {
             world.Run(vehicle, 0.1f);
             peak = MathF.Max(peak, last - vehicle.ForwardSpeed);
@@ -325,7 +336,7 @@ public class VehicleDynamicsTests
     public void Stepping_AfterWarmUp_AllocatesNothing()
     {
         using var world = new TestWorld();
-        var vehicle = world.Spawn(TestWorld.Load("pickup_hd_leaf"));
+        var vehicle = world.Spawn(TestWorld.Load("pickup_hd_coil_leaf"));
         vehicle.ToggleEngine();
         vehicle.ToggleHandbrake();
         vehicle.Controls = new VehicleControls { Drive = 1f, Steer = 0.5f };

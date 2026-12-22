@@ -32,6 +32,8 @@ public sealed unsafe class PlayerController
     private const float InteractionReach = 2.5f;
 
     private readonly MouseLook _mouse;
+    private const float PickupLength = 7f; // m. Longer vehicles are seen from farther.
+
     private readonly ChaseCameraLogic _chase = new();
     private readonly CockpitCameraLogic _cockpit = new();
     private readonly InteractionPicker _picker = new() { Reach = InteractionReach };
@@ -230,6 +232,7 @@ public sealed unsafe class PlayerController
             _chase.Orbit(look);
         }
 
+        _chase.Setback = MathF.Max(Vehicle.Definition.Chassis.Length - PickupLength, 0f);
         _chase.Update(ref _chaseCamera, position, Vector3.Transform(-Vector3.UnitZ, rotation), Vehicle.ForwardSpeed, dt);
         if (!OnFoot && View == VehicleView.Cockpit)
         {

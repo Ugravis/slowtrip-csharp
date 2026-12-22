@@ -1,8 +1,8 @@
-// Heavy-duty pickup, crew cab, long bed (F-250-like proportions), rear-wheel drive: coil-sprung solid axles front and rear.
+// Heavy-duty pickup, crew cab, long bed (F-250-like proportions), rear-wheel drive: coil-sprung solid axle at the front, leaf-sprung solid axle at the rear.
 {
-  "id": "pickup_hd_coil",
-  "nameKey": "VehiclePickupHdCoil",
-  "mass": 2800,
+  "id": "pickup_hd_coil_leaf",
+  "nameKey": "VehiclePickupHdCoilLeaf",
+  "mass": 2820,
   "chassis": {
     "length": 6.97,
     "width": 2.14,
@@ -40,7 +40,7 @@
       "driven": true,
       "brakeTorque": 2600,
       "handbrakeTorque": 2800,
-      "suspension": { "kind": "SolidAxle", "spring": "Coil", "stiffness": 54000, "damping": 4400, "travel": 0.28, "rollCenterHeight": 0.75, "springTrack": 1.24 },
+      "suspension": { "kind": "SolidAxle", "spring": "Leaf", "stiffness": 56000, "damping": 3800, "travel": 0.28, "rollCenterHeight": 0.75, "springTrack": 1.2, "leafFriction": 0.08, "leafLength": 1.5, "leafWidth": 0.076 },
       "wheel": { "radius": 0.46, "width": 0.34, "inertia": 3.6 }
     }
   ],

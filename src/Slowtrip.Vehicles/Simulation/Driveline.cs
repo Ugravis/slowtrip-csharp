@@ -14,6 +14,9 @@ public struct DrivelineState
 
     /// <summary>Range the driver asked for; the transfer case follows once the vehicle is slow enough.</summary>
     public bool LowRangeRequested;
+
+    /// <summary>Rear steering switched on: fitted vehicles start with it (see <see cref="Definitions.RearSteerDefinition"/>).</summary>
+    public bool RearSteer;
 }
 
 /// <summary>
