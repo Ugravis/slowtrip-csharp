@@ -59,6 +59,7 @@ public sealed unsafe class Game : IDisposable
             throw new InvalidOperationException($"SDL_CreateWindow failed: {SDL_GetError()}");
         }
 
+        WindowIcon.Apply(_window);
         _gpu = new GpuContext(_window, gpuDebug);
         _guiPlatform = new ImGuiPlatform(_window);
         _uiScale = new UiScale();
