@@ -1,0 +1,21 @@
+#include <metal_stdlib>
+#include <simd/simd.h>
+
+using namespace metal;
+
+struct main0_out
+{
+    float2 _entryPointOutput_Uv [[user(locn0)]];
+    float4 gl_Position [[position]];
+};
+
+vertex main0_out main0(uint gl_VertexIndex [[vertex_id]])
+{
+    main0_out out = {};
+    float2 _78 = float2(float((gl_VertexIndex << uint(1)) & 2u), float(gl_VertexIndex & 2u));
+    float2 _92 = _78;
+    out.gl_Position = float4((_92.x * 2.0) - 1.0, 1.0 - (_92.y * 2.0), 0.0, 1.0);
+    out._entryPointOutput_Uv = _78;
+    return out;
+}
+
