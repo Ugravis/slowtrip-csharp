@@ -121,6 +121,8 @@ public sealed class PauseMenu
             _confirming = PauseMenuAction.QuitToStartMenu;
         }
 
+        Credits.Draw();
+
         return PauseMenuAction.None;
     }
 
