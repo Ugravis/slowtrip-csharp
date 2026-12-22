@@ -173,6 +173,7 @@
   "KeyLeftDrag": "Left drag",
   "KeyRightDrag": "Right drag",
   "ControlDrive": "Drive",
+  "ControlDrift": "Drift (hold)",
   "ControlEngine": "Engine",
   "ControlHandbrake": "Handbrake",
   "ControlHeadlights": "Headlights",

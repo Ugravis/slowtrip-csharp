@@ -181,6 +181,7 @@ public enum TextId
     KeyLeftDrag,
     KeyRightDrag,
     ControlDrive,
+    ControlDrift,
     ControlEngine,
     ControlHandbrake,
     ControlHeadlights,

@@ -16,7 +16,8 @@ public sealed partial class Vehicle
     private readonly WheelState[] _wheels;
     private readonly WheelPose[] _pose;
     private readonly WheelPose[] _previousPose;
-    private readonly float[] _rollCenterHeight; // Per axle.
+    private readonly float[] _rollCenterHeight; // Per axle: where side forces reach the body.
+    private readonly float[] _pitchCenterHeight; // Per axle: where drive and brake forces do.
     private readonly float[] _axleSideForce; // Per axle: last step's tire side forces, body right axis.
     private readonly bool[] _axleDriven; // Per axle, this step: always-driven axles, plus all in four-wheel drive.
     private readonly TireInput[] _tireInputs; // Per wheel, this step's scratch from here on.
@@ -26,6 +27,7 @@ public sealed partial class Vehicle
     private readonly WheelSpin[] _spins;
     private readonly float[] _spinOmega;
     private readonly float[] _spinTorque;
+    private readonly float _tipThreshold; // Side acceleration that lifts the inner wheels of a rigid vehicle, g.
     private readonly float _driveRadius; // Wheel radius of the first always-driven axle.
     private PowertrainState _powertrain;
     private DrivelineState _driveline;
@@ -53,6 +55,7 @@ public sealed partial class Vehicle
         _pose = new WheelPose[definition.WheelCount];
         _previousPose = new WheelPose[definition.WheelCount];
         _rollCenterHeight = new float[definition.Axles.Length];
+        _pitchCenterHeight = new float[definition.Axles.Length];
         _axleSideForce = new float[definition.Axles.Length];
         _axleDriven = new bool[definition.Axles.Length];
         _tireInputs = new TireInput[definition.WheelCount];
@@ -81,11 +84,13 @@ public sealed partial class Vehicle
             }
 
             _wheelShapes[a] = world.CreateWheelShape(axle.Wheel.Radius, axle.Wheel.Width * 0.5f);
-            _rollCenterHeight[a] = axle.Suspension.RollCenterHeight
-                ?? (axle.Suspension.Kind == SuspensionKind.SolidAxle ? axle.Wheel.Radius : 0.1f);
+            var linkHeight = axle.Suspension.Kind == SuspensionKind.SolidAxle ? axle.Wheel.Radius : 0.1f;
+            _rollCenterHeight[a] = axle.Suspension.RollCenterHeight ?? linkHeight;
+            _pitchCenterHeight[a] = AntiPitch * linkHeight; // Tuning the roll leaves squat, dive and climbing alone.
         }
 
-        RollTipAngle = MathF.Atan(halfTrack / comHeight);
+        _tipThreshold = halfTrack / comHeight;
+        RollTipAngle = MathF.Atan(_tipThreshold);
         PitchTipAngle = MathF.Atan(toAxle / comHeight);
         var desc = BodyDesc(definition);
         _colliders = desc.Boxes;
@@ -288,6 +293,8 @@ public sealed partial class Vehicle
         UpdateGrip();
         Frozen = true;
         _steer = 0f;
+        _drift = 0f;
+        Array.Clear(_tireForce);
         Throttle = 0f;
         Brake = 0f;
         ForwardSpeed = 0f;

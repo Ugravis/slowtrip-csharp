@@ -62,6 +62,13 @@ public static class VehicleDefinitionLoader
             throw new InvalidDataException($"{d.Id}: the driver's eyes must be inside the body (0 <= eyeOffset < width / 2, 0 < eyeHeight < height).");
         }
 
+        var h = d.Handling;
+        if (h.RollAssist is not (>= 0f and <= 1f) || h.SteerTipShare is not (> 0f and <= 1f) || h.SteerRate <= 0f || h.SteerReturnRate <= 0f
+            || h.DriftAngle is not (>= 0f and <= 60f) || h.DriftGrip is not (> 0f and <= 1f))
+        {
+            throw new InvalidDataException($"{d.Id}: handling needs 0 <= rollAssist <= 1, 0 < steerTipShare <= 1, positive steering rates, 0 <= driftAngle <= 60 and 0 < driftGrip <= 1.");
+        }
+
         foreach (var axle in d.Axles)
         {
             var s = axle.Suspension;

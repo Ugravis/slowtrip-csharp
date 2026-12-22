@@ -12,5 +12,8 @@ public struct VehicleControls
     /// <summary>-1 (full left) to 1 (full right).</summary>
     public float Steer;
 
+    /// <summary>Held: the tail slides out on the side the driver steers from (see <see cref="Definitions.HandlingDefinition.DriftAngle"/>).</summary>
+    public bool Drift;
+
     public static VehicleControls None => default;
 }

@@ -6,9 +6,7 @@ namespace Slowtrip.Vehicles.Simulation;
 
 public sealed partial class Vehicle
 {
-    private const float SteerRate = 1.2f; // Steering fraction per second towards lock.
-    private const float SteerReturnRate = 2f; // Towards centre.
-    private const float SteerSpeedFade = 8f; // m/s at which the lock halves.
+    private const float Gravity = 9.81f;
     private const float ThrottleRise = 2f;
     private const float ThrottleFall = 5f;
     private const float BrakeRate = 5f;
@@ -23,7 +21,7 @@ public sealed partial class Vehicle
     private const float EmergencyBrake = 0.65f; // Parking brake pulled while moving: share of the service brakes, on every axle.
     private const float EmergencyFrom = 1f; // m/s. Below it only the parking brake's own axle holds...
     private const float EmergencyRise = 0.25f; // ...and the other brakes fade in or out over this many seconds.
-    private const float AntiPitch = 0.6f; // Share of the roll centre height at which drive and brake forces act.
+    private const float AntiPitch = 0.6f; // Share of the axle's link height (wheel centre, or arms) at which drive and brake forces act.
     private const float LaunchGrip = 0.5f; // Extra friction of the driven tires when launching from full revs...
     private const float LaunchTime = 1.5f; // ...fading out over this many seconds.
     private const float LaunchFrom = 1f; // m/s. Only from (nearly) a standstill.
@@ -63,6 +61,7 @@ public sealed partial class Vehicle
 
         UpdateRange(dt);
         UpdateDriver(dt);
+        UpdateDrift(velocity, forward, right, dt);
         UpdateSteering(dt);
         var settling = false;
         for (var i = 0; i < _wheels.Length; i++)
@@ -119,6 +118,8 @@ public sealed partial class Vehicle
             ApplyEdgeStop(i, position, rotation, up, contacts, walls, dt);
         }
 
+        AssistRoll(world.Gravity, forward, right, contacts);
+        AssistDrift(velocity, up, contacts);
         var speed = velocity.Length();
         if (speed > 0.1f)
         {
@@ -138,6 +139,27 @@ public sealed partial class Vehicle
             _wheelProxy.MoveKinematic(Body.Position, Body.Rotation, dt);
             _wheelProxyMoving = false;
         }
+    }
+
+    /// <summary>
+    /// Takes <see cref="HandlingDefinition.RollAssist"/> of the overturning moment off the body. Only of what
+    /// turns the vehicle: the side force that merely holds it on a bank does not count.
+    /// </summary>
+    private void AssistRoll(Vector3 gravity, Vector3 forward, Vector3 right, int contacts)
+    {
+        var share = Definition.Handling.RollAssist * contacts / _wheels.Length;
+        if (share <= 0f)
+        {
+            return;
+        }
+
+        var turning = Definition.Mass * Vector3.Dot(gravity, right);
+        foreach (var force in _axleSideForce)
+        {
+            turning += force;
+        }
+
+        Body.AddTorque(forward * (share * turning * Definition.Chassis.CenterOfMassHeight));
     }
 
     private bool WantsToMove() =>
@@ -208,6 +230,11 @@ public sealed partial class Vehicle
     private TireGrip Grip(int i)
     {
         var grip = _grip[(int)_wheels[i].Surface];
+        if (_drift > 0f && Definition.Axles[_layout[i].Axle].MaxSteer == 0f)
+        {
+            grip = grip with { Friction = grip.Friction * float.Lerp(1f, Definition.Handling.DriftGrip, _drift) };
+        }
+
         return _launch > 0f && !HandbrakeEngaged && _axleDriven[_layout[i].Axle]
             ? grip with { Friction = grip.Friction * (1f + (LaunchGrip * _launch)) }
             : grip;
@@ -305,16 +332,22 @@ public sealed partial class Vehicle
     private void UpdateSteering(float dt)
     {
         var target = Math.Clamp(Controls.Steer, -1f, 1f);
-        var rate = MathF.Abs(target) > MathF.Abs(_steer) && MathF.Sign(target) != -MathF.Sign(_steer) ? SteerRate : SteerReturnRate;
+        var rate = MathF.Abs(target) > MathF.Abs(_steer) && MathF.Sign(target) != -MathF.Sign(_steer) ? Definition.Handling.SteerRate : Definition.Handling.SteerReturnRate;
         _steer = Approach(_steer, target, rate * dt);
 
         // Ackermann about the rearmost axle: the inner wheel turns more.
-        var fade = 1f / (1f + (MathF.Abs(ForwardSpeed) / SteerSpeedFade));
+        var share = _steer * SteerShare();
         var pivot = Definition.Axles[^1].Forward;
         for (var a = 0; a < Definition.Axles.Length; a++)
         {
             var axle = Definition.Axles[a];
-            var center = _steer * fade * axle.MaxSteer * (MathF.PI / 180f);
+            var maxSteer = axle.MaxSteer * (MathF.PI / 180f);
+            var center = share * maxSteer;
+            if (a == 0 && _drift > 0f)
+            {
+                center = Math.Clamp(center + (_drift * _slide), -maxSteer, maxSteer); // Countersteers: the front wheels follow the travel.
+            }
+
             var length = axle.Forward - pivot;
             if (MathF.Abs(center) < 1e-4f || length <= 0f)
             {
@@ -330,6 +363,25 @@ public sealed partial class Vehicle
             _wheels[a * 2].Steer = MathF.CopySign(turnRight ? outer : inner, center); // Left wheel.
             _wheels[(a * 2) + 1].Steer = MathF.CopySign(turnRight ? inner : outer, center);
         }
+    }
+
+    /// <summary>
+    /// Share of the steering lock worth using at this speed: the angle that turns as tight as the tires
+    /// hold, or as the vehicle stays upright, plus the slip angle the front tires need for it. More would
+    /// only make them slide.
+    /// </summary>
+    private float SteerShare()
+    {
+        var front = Definition.Axles[0];
+        if (front.MaxSteer <= 0f)
+        {
+            return 1f;
+        }
+
+        var tire = Definition.Tire;
+        var lateral = MathF.Min(tire.Friction, Definition.Handling.SteerTipShare * _tipThreshold); // In g.
+        var turn = MathF.Atan(Definition.Wheelbase * lateral * Gravity / MathF.Max(ForwardSpeed * ForwardSpeed, 1f));
+        return MathF.Min((turn + (lateral / tire.LateralStiffness)) / (front.MaxSteer * (MathF.PI / 180f)), 1f);
     }
 
     /// <summary>Resolves an axle's kinematics, applies its spring forces, sets wheel loads. Returns wheels in contact.</summary>
@@ -468,9 +520,8 @@ public sealed partial class Vehicle
             var force = (_contactX[i] * forceX) + (_contactY[i] * forceY);
             // Side forces reach the body at the roll centre; drive and brake forces much lower, so the body
             // squats and dives.
-            var height = n * _rollCenterHeight[_layout[i].Axle];
-            Body.AddForce(_contactX[i] * forceX, w.ContactPoint + (height * AntiPitch));
-            Body.AddForce(_contactY[i] * forceY, w.ContactPoint + height);
+            Body.AddForce(_contactX[i] * forceX, w.ContactPoint + (n * _pitchCenterHeight[_layout[i].Axle]));
+            Body.AddForce(_contactY[i] * forceY, w.ContactPoint + (n * _rollCenterHeight[_layout[i].Axle]));
             _tireForce[i] = force;
             _axleSideForce[_layout[i].Axle] += Vector3.Dot(force, right);
         }

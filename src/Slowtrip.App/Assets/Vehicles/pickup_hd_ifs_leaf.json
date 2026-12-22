@@ -9,7 +9,7 @@
     "height": 2.2,
     "collisionBottom": 0.6,
     "bodyForward": -0.065,
-    "centerOfMassHeight": 0.95,
+    "centerOfMassHeight": 0.88,
     "centerOfMassForward": 0.35,
     "cabLength": 2.33,
     "cabForward": 0.52,
@@ -31,7 +31,7 @@
       "maxSteer": 33,
       "driven": false,
       "brakeTorque": 4400,
-      "suspension": { "kind": "Independent", "spring": "Coil", "stiffness": 64000, "damping": 5400, "travel": 0.24, "antiRoll": 20000 },
+      "suspension": { "kind": "Independent", "spring": "Coil", "stiffness": 64000, "damping": 5400, "travel": 0.24, "rollCenterHeight": 0.68, "antiRoll": 20000 },
       "wheel": { "radius": 0.46, "width": 0.34, "inertia": 3.6 }
     },
     {
@@ -40,7 +40,7 @@
       "driven": true,
       "brakeTorque": 2600,
       "handbrakeTorque": 2800,
-      "suspension": { "kind": "SolidAxle", "spring": "Leaf", "stiffness": 56000, "damping": 3800, "travel": 0.28, "springTrack": 1.2, "leafFriction": 0.08, "leafLength": 1.5, "leafWidth": 0.076 },
+      "suspension": { "kind": "SolidAxle", "spring": "Leaf", "stiffness": 56000, "damping": 3800, "travel": 0.28, "rollCenterHeight": 0.68, "springTrack": 1.2, "leafFriction": 0.08, "leafLength": 1.5, "leafWidth": 0.076 },
       "wheel": { "radius": 0.46, "width": 0.34, "inertia": 3.6 }
     }
   ],
@@ -59,5 +59,5 @@
     "stallRpm": 2400
   },
   "driveline": { "fourWheelDrive": true, "diffLocks": true, "lowRangeRatio": 2.72, "lowRangeMaxGear": 3 },
-  "tire": { "friction": 0.9 }
+  "tire": { "friction": 1.1, "lateralStiffness": 30 }
 }

@@ -36,6 +36,8 @@ public sealed record VehicleDefinition
 
     public DriverDefinition Driver { get; set; } = new();
 
+    public HandlingDefinition Handling { get; set; } = new();
+
     public int WheelCount => Axles.Length * 2;
 
     /// <summary>Distance between the frontmost and the rearmost axle.</summary>
@@ -47,6 +49,34 @@ public sealed record VehicleDefinition
     /// </summary>
     public System.Numerics.Vector3 DriverExitPoint(float clearance) =>
         new(-((Chassis.Width * 0.5f) + clearance), 0f, -Driver.EyeForward);
+}
+
+/// <summary>Driving aids, on top of the physics: how forgiving the vehicle is.</summary>
+public sealed record HandlingDefinition
+{
+    /// <summary>
+    /// Share of the overturning moment of a turn taken off the body, 0 (none) to 1. For tall vehicles
+    /// their suspension alone does not keep upright. Banks and obstacles get no help.
+    /// </summary>
+    public float RollAssist { get; set; }
+
+    /// <summary>
+    /// Steering stops short of overturning the vehicle: most side acceleration full lock may ask for, as a
+    /// share of what tips it (half track over centre of mass height). Lower for tall vehicles.
+    /// </summary>
+    public float SteerTipShare { get; set; } = 0.9f;
+
+    /// <summary>Angle between heading and travel held at full steering while drifting; 0: this vehicle does not drift.</summary>
+    public float DriftAngle { get; set; } = 30f;
+
+    /// <summary>Friction left to the fixed axles' tires while drifting, as a share.</summary>
+    public float DriftGrip { get; set; } = 0.6f;
+
+    /// <summary>Steering speed towards lock, in locks per second.</summary>
+    public float SteerRate { get; set; } = 2.5f;
+
+    /// <summary>Steering speed back to centre, in locks per second.</summary>
+    public float SteerReturnRate { get; set; } = 4f;
 }
 
 /// <summary>Body and frame: collision box, mass distribution, dev visual proportions.</summary>
@@ -152,8 +182,8 @@ public sealed record SuspensionDefinition
     public float AntiRoll { get; init; }
 
     /// <summary>
-    /// Height above the ground where tire forces reach the body (roll centre: Panhard rod or leaves on
-    /// a solid axle, arm geometry on independent ones). Unset: the wheel centre for a solid axle, 0.1 m
+    /// Height above the ground where tire side forces reach the body (roll centre: Panhard rod or leaves on
+    /// a solid axle, arm geometry on independent ones): the closer to the centre of mass, the less it leans. Unset: the wheel centre for a solid axle, 0.1 m
     /// otherwise.
     /// </summary>
     public float? RollCenterHeight { get; init; }
