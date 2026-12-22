@@ -41,7 +41,7 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
     private const float FrameAlpha = 0.14f;
     private const float RailHeight = 0.11f;
     private const float RailInner = 0.40f;
-    private const float RailOuter = 0.49f;
+    private const float RailOuter = UnderbodyPart.FrameHalfWidth;
     private const float CrossmemberLength = 0.09f;
     private const float FrameInset = 0.10f; // Rails end this far inside the body, front and rear.
     private const float SpringX = 0.55f; // Independent corners: coil spring axis, just outside the rails.
@@ -429,11 +429,11 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
     private static void AddIndependentCorner(ref PropMeshBuilder solid, ref PropMeshBuilder shell, VehicleDefinition d, AxleDefinition axle, in WheelPose pose, float side, in Matrix4x4 world)
     {
         var z = pose.Center.Z;
-        var ballX = side * ((axle.Track * 0.5f) - (axle.Wheel.Width * 0.5f) - 0.05f); // Ball joints, just inboard of the wheel.
+        var ballX = side * ((axle.Track * 0.5f) - (axle.Wheel.Width * 0.5f) - UnderbodyPart.BallJointInset); // Ball joints, just inboard of the wheel.
         var pivotX = side * RailOuter;
         var restY = axle.Wheel.Radius; // Wheel centre height at nominal ride.
-        var lowerBall = new Vector3(ballX, pose.Center.Y + 0.05f, z);
-        var lowerPivot = new Vector3(pivotX, restY + 0.05f, z);
+        var lowerBall = new Vector3(ballX, pose.Center.Y + UnderbodyPart.WishboneHeight, z);
+        var lowerPivot = new Vector3(pivotX, restY + UnderbodyPart.WishboneHeight, z);
         Arm(ref shell, lowerBall, lowerPivot with { Z = z - 0.18f }, lowerPivot with { Z = z + 0.18f }, world);
         Arm(ref shell, new Vector3(ballX, pose.Center.Y + 0.2f, z), new Vector3(pivotX, restY + 0.2f, z - 0.14f), new Vector3(pivotX, restY + 0.2f, z + 0.14f), world);
 
@@ -458,10 +458,10 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
         var beamLocal = Matrix4x4.CreateRotationZ(tilt) * Matrix4x4.CreateTranslation(mid);
         var beam = beamLocal * world;
         var halfLength = (axle.Track * 0.5f) - (axle.Wheel.Width * 0.5f);
-        solid.AddRod(Vector3.Transform(new Vector3(-halfLength, 0f, 0f), beam), Vector3.Transform(new Vector3(halfLength, 0f, 0f), beam), 0.05f, 10, AxleColor);
+        solid.AddRod(Vector3.Transform(new Vector3(-halfLength, 0f, 0f), beam), Vector3.Transform(new Vector3(halfLength, 0f, 0f), beam), UnderbodyPart.AxleRadius, 10, AxleColor);
         if (axle.Driven)
         {
-            solid.AddSphere(Vector3.Transform(Vector3.Zero, beam), 0.15f, SphereRings, SphereSegments, AxleColor);
+            solid.AddSphere(Vector3.Transform(Vector3.Zero, beam), UnderbodyPart.DifferentialRadius, SphereRings, SphereSegments, AxleColor);
         }
 
         var frameY = RailTop(d) - RailHeight; // Underside of the rails: leaf hangers, radius arm pivots.
@@ -496,7 +496,7 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
         var halfLength = s.LeafLength * 0.5f;
         const float Thickness = 0.009f;
         var halfWidth = s.LeafWidth * 0.5f;
-        const float AxleRadius = 0.05f;
+        const float AxleRadius = UnderbodyPart.AxleRadius;
         var packTop = axle.Y - AxleRadius - 0.012f; // Spring pad between axle and pack.
         var eyeY = frameY - 0.08f;
         for (var leaf = 0; leaf < 4; leaf++)

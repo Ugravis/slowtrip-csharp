@@ -5,7 +5,7 @@ namespace Slowtrip.Vehicles.Simulation;
 /// <summary>Spring, damper and bump-stop forces, plus solid-axle kinematics. Allocation-free.</summary>
 public static class Suspension
 {
-    private const float BumpStopStart = 0.9f; // Fraction of travel where the bump stop engages.
+    public const float BumpStopStart = 0.9f; // Fraction of travel where the bump stop engages.
     private const float BumpStopFactor = 15f; // Bump-stop rate, in spring rates.
     private const float LeafFrictionVelocity = 0.03f; // m/s over which leaf friction builds up.
 
@@ -30,6 +30,13 @@ public static class Suspension
 
         return MathF.Max(force, 0f);
     }
+
+    /// <summary>
+    /// Where a wheel nothing holds is after <paramref name="dt"/>: its spring pushes it from
+    /// <paramref name="compression"/> towards <paramref name="droop"/> as fast as its damper lets it.
+    /// </summary>
+    public static float Fall(SuspensionDefinition s, float compression, float droop, float dt) =>
+        droop + ((compression - droop) * s.Damping / (s.Damping + (s.Stiffness * dt)));
 
     /// <summary>
     /// Solid axle: compression a hanging wheel reaches when the other is at <paramref name="other"/>,

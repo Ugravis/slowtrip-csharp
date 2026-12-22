@@ -209,6 +209,7 @@ public sealed class ColliderDebugView
         vehicle.InterpolateBody(alpha, out var position, out var rotation);
         AddBoxes(vehicle.Colliders, position, rotation, BoxColor);
         AddBoxes(vehicle.WheelColliders, position, rotation, WheelColor);
+        AddBoxes(vehicle.UnderbodyColliders, position, rotation, WheelColor);
 
         var down = Vector3.Transform(-Vector3.UnitY, rotation);
         var layout = vehicle.Layout;

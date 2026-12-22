@@ -20,6 +20,8 @@ public sealed partial class Vehicle
     private const float LipTo = 0.5f; // ...and from here on it carries it like any edge.
     private const float SettleSpeed = 0.003f; // m/s. Hubs moving faster: no sleep yet.
     private const float ReboundTime = 0.05f; // s for a tire nothing presses to get round again.
+    private const float SquashRecoverySpeed = 1f; // m/s at which a tire found too deep squashes, on top of its closing speed.
+    private const float RimRecoverySpeed = 0.3f; // m/s at which a rim found too deep climbs back out, on top of its closing speed.
     private const float WallRecovery = 0.2f; // Share of a tire's overlap with a wall taken back per step...
     private const float WallRecoverySpeed = 0.05f; // ...at most this fast, m/s: no rebound.
 
@@ -74,7 +76,8 @@ public sealed partial class Vehicle
             var lone = 1f;
             contact.Height = travel - (edge.Fraction * sweep) + (edge.Penetration / edgeUp);
             uneven = 1f;
-            contact.Gap = l.RimDeflection;
+            var rim = l.RimDeflection / edgeUp; // Down to there the edge alone carries: its rim stop comes first.
+            contact.Gap = rim;
             patch = under;
             if (under > float.NegativeInfinity)
             {
@@ -91,7 +94,7 @@ public sealed partial class Vehicle
                 var ridge = Math.Clamp((RidgeFrom - Vector3.Dot(edge.Normal, ray.Normal)) / (RidgeFrom - RidgeTo), 0f, 1f);
                 uneven = MathF.Max(apart, ridge);
                 lone = apart;
-                contact.Gap = MathF.Max(apart * MathF.Min(contact.Height - under, l.RimDeflection), ridge * (1f - apart) * l.RimDeflection);
+                contact.Gap = MathF.Max(apart * MathF.Min(contact.Height - under, rim), ridge * (1f - apart) * rim);
             }
 
             if (lone > 0f)
@@ -120,6 +123,7 @@ public sealed partial class Vehicle
             }
         }
 
+        var met = contact.Normal;
         var easing = false;
         if (w.InContact && contact.Touches)
         {
@@ -129,7 +133,7 @@ public sealed partial class Vehicle
             easing = MathF.Abs(gap) > 1e-3f || turn.LengthSquared() > 1e-4f;
             if (easing)
             {
-                contact.Gap = w.TireGap + (gap * ease);
+                contact.Gap = lip.Carries < 1f ? contact.Gap : w.TireGap + (gap * ease); // Beside a lip, its top is no ground yet.
                 contact.Normal = Vector3.Normalize(w.ContactNormal + (turn * ease));
             }
         }
@@ -141,13 +145,36 @@ public sealed partial class Vehicle
             // The sweep, coming from above, has the wheel already on top of the lip. It is beside it: only
             // what the lip squashes, from where the hub is, pushes, and little of that upwards.
             var hub = w.HubCompression;
-            var firm = float.Lerp(patch, contact.Height - contact.Gap, lip.Carries);
-            var squash = float.Lerp(lip.Squash, (contact.Height - hub) * contact.Up, lip.Carries);
+            var firm = patch; // Never the top of the lip: the wheel is not on it.
+            var approach = MathF.Max(-Vector3.Dot(Body.PointVelocity(contact.Point), met), 0f) + SquashRecoverySpeed;
+            var onTop = MathF.Min((contact.Height - hub) * contact.Up, w.TireDeflection + (approach * dt)); // As below: no faster than it closes.
+            var squash = float.Lerp(lip.Squash, MathF.Max(onTop, lip.Squash), lip.Carries);
             contact.Up = float.Lerp(lip.Up, contact.Up, lip.Carries);
             contact.Height = MathF.Max(hub + (squash / contact.Up), firm);
             contact.Gap = contact.Height - firm;
             contact.EdgeRimDeflection /= lip.Carries;
             contact.PreviousDeflection = contact.Squash(hub); // Squashed sideways so far: no blow from below.
+        }
+
+        // Signed: a body moving away takes the rim off the ground. On the bump stop nothing climbs back
+        // out: it would wind the stop up like a spring, and be shot out by it.
+        var velocity = Body.PointVelocity(contact.Point);
+        var closing = -Vector3.Dot(velocity, contact.Normal) / contact.Up;
+        if (uneven > 0f)
+        {
+            closing = MathF.Max(closing, -Vector3.Dot(velocity, met) / MathF.Max(Vector3.Dot(met, up), MinContactUp)); // The edge itself: the eased normal lags behind.
+        }
+
+        var recovery = w.HubCompression < Suspension.BumpStopStart * travel ? RimRecoverySpeed : 0f;
+        contact.RimReach = w.HubCompression + ((closing + recovery) * dt);
+
+        // Nor does the tire squash faster than the wheel closes on the ground, however high the sweep finds it.
+        // Beside a lip, done above.
+        if (contact.Touches && (lip.Carries is 0f or 1f))
+        {
+            var firm = contact.Height - contact.Gap;
+            contact.Height = MathF.Min(contact.Height, w.HubCompression + (w.TireDeflection / contact.Up) + ((MathF.Max(closing, 0f) + SquashRecoverySpeed) * dt));
+            contact.Gap = MathF.Max(contact.Height - firm, 0f);
         }
 
         w.ContactPoint = contact.Point;
@@ -208,31 +235,30 @@ public sealed partial class Vehicle
     /// (<see cref="TireContact.Balance"/>). What the last step's load holds beyond the wheel's own
     /// spring comes from the rest of the axle: taken as it was.
     /// </summary>
-    /// <returns>Whether the hub is still moving: the vehicle has not settled.</returns>
+    /// <returns>Whether the tire is still squashing: the vehicle has not settled.</returns>
     private bool BalanceTire(int i, float dt)
     {
         ref readonly var contact = ref _tires[i];
         ref var w = ref _wheels[i];
         var s = Definition.Axles[_layout[i].Axle].Suspension;
         var touched = w.InContact;
+        w.PreviousCompression = w.Compression;
         w.InContact = contact.Touches;
         if (!w.InContact)
         {
             w.Compression = float.NegativeInfinity;
-            w.HubCompression = 0f;
-            w.HubRate = 0f;
             w.TireDeflection *= 1f - MathF.Min(dt / ReboundTime, 1f);
             return w.TireDeflection > 1e-4f;
         }
 
-        var offset = touched ? w.Load - Suspension.SpringForce(s, w.HubCompression, w.HubRate) : 0f;
+        var offset = touched ? w.Load + w.Relief - Suspension.SpringForce(s, w.HubCompression, w.HubRate) : 0f;
         var hub = contact.Balance(s, w.HubCompression, offset, dt);
         var deflection = MathF.Min(contact.Squash(hub), _layout[i].RimDeflection);
-        var moving = MathF.Abs(hub - w.HubCompression) > SettleSpeed * dt || MathF.Abs(deflection - w.TireDeflection) > SettleSpeed * dt;
+        var moving = MathF.Abs(deflection - w.TireDeflection) > SettleSpeed * dt;
         w.HubRate = (MathF.Min(hub, s.Travel) - MathF.Min(w.HubCompression, s.Travel)) / dt;
         w.HubCompression = w.Compression = hub;
         w.TireDeflection = deflection;
-        return moving;
+        return moving && w.Relief == 0f; // Held up under the axle, the tire pushes the hub down again every step.
     }
 
     /// <summary>
