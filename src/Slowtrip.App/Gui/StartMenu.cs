@@ -10,16 +10,24 @@ public enum StartMenuAction
     Quit,
 }
 
-/// <summary>Start menu: game name, Play, Settings, Quit (no confirmation) and the credits. Allocation-free.</summary>
+/// <summary>Start menu: game name, Play, Settings, Controls, Quit (no confirmation) and the credits. Allocation-free.</summary>
 public sealed class StartMenu
 {
-    private bool _settings;
+    private enum Page
+    {
+        Main,
+        Settings,
+        Controls,
+    }
 
-    /// <summary>Escape: back from the settings page. False when already on the main page.</summary>
+    private readonly ControlsPage _controls = new();
+    private Page _page;
+
+    /// <summary>Escape: back from a sub-page. False when already on the main page.</summary>
     public bool Back()
     {
-        var wasOpen = _settings;
-        _settings = false;
+        var wasOpen = _page != Page.Main;
+        _page = Page.Main;
         return wasOpen;
     }
 
@@ -27,15 +35,19 @@ public sealed class StartMenu
     {
         StartBackdrop.Draw();
         var action = StartMenuAction.None;
-        if (MenuWidgets.Begin("###start-menu"u8))
+        if (MenuWidgets.Begin("###start-menu"u8, _page == Page.Controls ? ControlsPage.PanelWidth : MenuWidgets.PanelWidth))
         {
-            if (_settings)
+            switch (_page)
             {
-                _settings = !SettingsPage.Draw();
-            }
-            else
-            {
-                action = DrawMain();
+                case Page.Settings:
+                    _page = SettingsPage.Draw() ? Page.Main : Page.Settings;
+                    break;
+                case Page.Controls:
+                    _page = _controls.Draw() ? Page.Main : Page.Controls;
+                    break;
+                default:
+                    action = DrawMain();
+                    break;
             }
         }
 
@@ -56,7 +68,12 @@ public sealed class StartMenu
 
         if (MenuWidgets.Button(LucideIcons.Settings, UiText.Label(TextId.MenuSettings)))
         {
-            _settings = true;
+            _page = Page.Settings;
+        }
+
+        if (MenuWidgets.Button(LucideIcons.Keyboard, UiText.Label(TextId.ControlsTitle)))
+        {
+            _page = Page.Controls;
         }
 
         if (MenuWidgets.Button(LucideIcons.Power, UiText.Label(TextId.MenuQuit)))
