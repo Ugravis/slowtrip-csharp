@@ -342,8 +342,6 @@ public class VehicleDynamicsTests
         vehicle.Controls = new VehicleControls { Drive = 1f, Steer = 0.5f };
         world.Run(vehicle, 1f);
 
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        world.Run(vehicle, 2f);
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Allocations.AssertNone(() => world.Run(vehicle, 2f));
     }
 }
