@@ -62,8 +62,8 @@ public sealed unsafe class PlayerController
     /// <inheritdoc cref="FreeCameraLogic.OwnsMouse"/>
     public bool OwnsMouse => _mouse.OwnsMouse;
 
-    /// <summary>Vehicle (fleet index) the player would get into with E, or -1. On foot only.</summary>
-    public int InteractionTarget => OnFoot ? _picker.Target : -1;
+    /// <summary>Vehicle (fleet index) the player would get into with E, on foot or from the fly camera; -1 when none.</summary>
+    public int InteractionTarget => _picker.Target;
 
     private Vehicle Vehicle => _session.Fleet.Active;
 
@@ -116,17 +116,35 @@ public sealed unsafe class PlayerController
             case SDL_Scancode.SDL_SCANCODE_C when !OnFoot:
                 ExitVehicle();
                 return true;
-            case SDL_Scancode.SDL_SCANCODE_E when OnFoot && _picker.Target >= 0:
-                _session.EnterVehicle(_picker.Target);
-                _picker.Clear();
-                OnVehicleChanged();
-                return true;
+            case SDL_Scancode.SDL_SCANCODE_E when OnFoot:
+                return TryEnterTarget();
             case SDL_Scancode.SDL_SCANCODE_SPACE when OnFoot:
                 _jumpPressed = true;
                 return true;
             default:
                 return false;
         }
+    }
+
+    /// <summary>Picks what <paramref name="view"/> faces, for a camera that is not the walker's (fly).</summary>
+    public void PickTarget(in Camera view)
+    {
+        _session.UpdateVehicleBoxes(); // Only kept up to date by the simulation while on foot.
+        _picker.Update(view.Position, view.Forward, _session.VehicleBoxes, _session.VehicleBoxOwners);
+    }
+
+    /// <summary>Takes the wheel of <see cref="InteractionTarget"/>. False when there is none.</summary>
+    public bool TryEnterTarget()
+    {
+        if (_picker.Target < 0)
+        {
+            return false;
+        }
+
+        _session.EnterVehicle(_picker.Target);
+        _picker.Clear();
+        OnVehicleChanged();
+        return true;
     }
 
     /// <summary>Gets out of the vehicle, facing the way it faces.</summary>
@@ -224,6 +242,10 @@ public sealed unsafe class PlayerController
         {
             _footCamera.Position = _session.Pedestrian.InterpolatedEye(alpha);
             _picker.Update(_footCamera.Position, _footCamera.Forward, _session.VehicleBoxes, _session.VehicleBoxOwners);
+        }
+        else if (shown)
+        {
+            _picker.Clear();
         }
     }
 

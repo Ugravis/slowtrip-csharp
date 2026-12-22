@@ -1,28 +1,36 @@
 using System.Numerics;
 using Slowtrip.Gameplay.Characters;
+using Slowtrip.Physics;
+using Slowtrip.Render;
 using Slowtrip.Render.Debug;
+using Slowtrip.Sim.Courses;
 using Slowtrip.Sim.Terrain;
 using Slowtrip.Vehicles.Simulation;
 
 namespace Slowtrip.App.Diagnostics;
 
 /// <summary>
-/// Collision shapes overlay, in two independent parts. Bodies (dev panel, or F7): the body boxes and
-/// suspension rays of every vehicle and the pedestrian's cylinder while on foot, rebuilt every frame
-/// at the interpolated pose, in an overlay batch drawn over the whole scene. Terrain (dev panel): the
-/// collision mesh of the camera's chunk, depth-tested, rebuilt only when the camera changes chunk or
-/// that chunk changes. No allocation after construction.
+/// Collision shapes overlay, in two independent parts (dev panel, or F7). Colliders: everything but
+/// the heightmap. Moving ones (vehicles' boxes, wheel stand-ins and suspension rays, cones, the
+/// pedestrian on foot) are rebuilt every frame in an overlay batch drawn over the whole scene; course
+/// obstacles are depth-tested and built once, on first display. Terrain: the heightmap collision mesh
+/// of the camera's chunk, rebuilt only when the camera changes chunk or that chunk changes. No
+/// allocation per frame.
 /// </summary>
 public sealed class ColliderDebugView
 {
     private const float TerrainLift = 0.03f; // Above the ground it outlines, against z-fighting.
     private const float ContactSize = 0.08f;
+    private const float CourseLift = 0.01f; // Along the face normal, against z-fighting.
     private const int CylinderSegments = 16;
 
     private static readonly uint TerrainColor = DebugLineRenderer.Rgba(70, 230, 120, 170);
     private static readonly uint BoxColor = DebugLineRenderer.Rgba(40, 220, 255);
     private static readonly uint RayColor = DebugLineRenderer.Rgba(255, 150, 40);
     private static readonly uint ContactColor = DebugLineRenderer.Rgba(255, 60, 60);
+    private static readonly uint WheelColor = DebugLineRenderer.Rgba(190, 120, 255);
+    private static readonly uint PropColor = DebugLineRenderer.Rgba(255, 230, 60);
+    private static readonly uint CourseColor = DebugLineRenderer.Rgba(255, 80, 200);
     private static readonly uint PedestrianColor = DebugLineRenderer.Rgba(40, 220, 255);
 
     private readonly DebugLineRenderer _terrainLines;
@@ -32,6 +40,7 @@ public sealed class ColliderDebugView
     private int _builtChunkZ = int.MinValue;
     private int _builtVersion = -1;
     private bool _bodiesCleared = true;
+    private LabCourse? _builtCourse;
 
     /// <param name="terrainLines">Depth-tested batch for the terrain mesh.</param>
     /// <param name="bodyLines">Overlay batch (<see cref="DebugLineRenderer.Overlay"/>) for vehicles and pedestrian.</param>
@@ -41,7 +50,10 @@ public sealed class ColliderDebugView
         _lines = bodyLines;
     }
 
-    /// <summary>Vehicles' boxes and rays, pedestrian's cylinder.</summary>
+    /// <summary>Batch for the course obstacles, depth-tested; null until <see cref="CreateCourseBatch"/>.</summary>
+    public DebugLineRenderer? CourseLines { get; private set; }
+
+    /// <summary>Every collider but the heightmap.</summary>
     public bool ShowBodies { get; set; }
 
     /// <summary>Terrain collision mesh of the camera's chunk.</summary>
@@ -50,6 +62,7 @@ public sealed class ColliderDebugView
     public void Update(MapSession session, float alpha, Vector3 cameraPosition)
     {
         UpdateTerrain(ShowTerrain ? session.Terrain : null, cameraPosition);
+        UpdateCourse(ShowBodies ? session.Course : null);
         if (!ShowBodies)
         {
             if (!_bodiesCleared)
@@ -68,9 +81,66 @@ public sealed class ColliderDebugView
             AddVehicle(vehicle, alpha);
         }
 
+        if (session.Cones != null)
+        {
+            foreach (var cone in session.Cones.Bodies)
+            {
+                AddBoxes(MapSession.ConeColliders, cone.Position, cone.Rotation, PropColor);
+            }
+        }
+
         if (session.OnFoot)
         {
             AddPedestrian(session.Pedestrian, alpha);
+        }
+    }
+
+    /// <summary>
+    /// Sizes and creates the batch of <paramref name="course"/>'s obstacles, once: the caller adds it to
+    /// the frame's overlays. Allocates.
+    /// </summary>
+    public DebugLineRenderer CreateCourseBatch(GpuContext gpu, LabCourse course)
+    {
+        var edges = 0;
+        ForEachEdge(course, (_, _) => edges++);
+        return CourseLines = new DebugLineRenderer(gpu, edges);
+    }
+
+    /// <param name="course">Null when hidden.</param>
+    private void UpdateCourse(LabCourse? course)
+    {
+        if (CourseLines == null || course == _builtCourse)
+        {
+            return;
+        }
+
+        _builtCourse = course;
+        CourseLines.Clear();
+        if (course != null)
+        {
+            ForEachEdge(course, (a, b) => CourseLines.AddLine(a, b, CourseColor)); // Once per display.
+        }
+    }
+
+    /// <summary>Each triangle edge of the obstacles once, even when two triangles share it.</summary>
+    private static void ForEachEdge(LabCourse course, Action<Vector3, Vector3> edge)
+    {
+        var seen = new HashSet<(Vector3, Vector3)>();
+        foreach (var mesh in course.Solids)
+        {
+            var vertices = mesh.Vertices;
+            var indices = mesh.Indices;
+            for (var i = 0; i < indices.Length; i++)
+            {
+                var from = vertices[indices[i]];
+                var to = vertices[indices[i % 3 == 2 ? i - 2 : i + 1]];
+                var a = from.Position + (from.Normal * CourseLift);
+                var b = to.Position + (to.Normal * CourseLift);
+                if (!seen.Contains((b, a)) && seen.Add((a, b)))
+                {
+                    edge(a, b);
+                }
+            }
         }
     }
 
@@ -137,10 +207,8 @@ public sealed class ColliderDebugView
     private void AddVehicle(Vehicle vehicle, float alpha)
     {
         vehicle.InterpolateBody(alpha, out var position, out var rotation);
-        foreach (var box in vehicle.Colliders)
-        {
-            AddBox(position + Vector3.Transform(box.Center, rotation), box.HalfExtents, rotation);
-        }
+        AddBoxes(vehicle.Colliders, position, rotation, BoxColor);
+        AddBoxes(vehicle.WheelColliders, position, rotation, WheelColor);
 
         var down = Vector3.Transform(-Vector3.UnitY, rotation);
         var layout = vehicle.Layout;
@@ -156,7 +224,15 @@ public sealed class ColliderDebugView
         }
     }
 
-    private void AddBox(Vector3 center, Vector3 half, Quaternion rotation)
+    private void AddBoxes(ReadOnlySpan<ColliderBox> boxes, Vector3 position, Quaternion rotation, uint color)
+    {
+        foreach (var box in boxes)
+        {
+            AddBox(position + Vector3.Transform(box.Center, rotation), box.HalfExtents, rotation, color);
+        }
+    }
+
+    private void AddBox(Vector3 center, Vector3 half, Quaternion rotation, uint color)
     {
         var x = Vector3.Transform(new Vector3(half.X, 0f, 0f), rotation);
         var y = Vector3.Transform(new Vector3(0f, half.Y, 0f), rotation);
@@ -166,13 +242,13 @@ public sealed class ColliderDebugView
             for (var sz = -1f; sz <= 1f; sz += 2f)
             {
                 var edge = center + (y * sy) + (z * sz);
-                _lines.AddLine(edge - x, edge + x, BoxColor); // Along X.
+                _lines.AddLine(edge - x, edge + x, color); // Along X.
             }
 
             for (var sx = -1f; sx <= 1f; sx += 2f)
             {
                 var edge = center + (x * sx) + (y * sy);
-                _lines.AddLine(edge - z, edge + z, BoxColor); // Along Z.
+                _lines.AddLine(edge - z, edge + z, color); // Along Z.
             }
         }
 
@@ -181,7 +257,7 @@ public sealed class ColliderDebugView
             for (var sz = -1f; sz <= 1f; sz += 2f)
             {
                 var edge = center + (x * sx) + (z * sz);
-                _lines.AddLine(edge - y, edge + y, BoxColor); // Along Y.
+                _lines.AddLine(edge - y, edge + y, color); // Along Y.
             }
         }
     }

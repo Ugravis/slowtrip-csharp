@@ -1,5 +1,7 @@
 using System.Numerics;
+using System.Text.Unicode;
 using Hexa.NET.ImGui;
+using Slowtrip.Render.Lighting;
 using Slowtrip.App.Localization;
 using Slowtrip.Render.Terrain;
 using Slowtrip.Sim.Terrain;
@@ -22,7 +24,15 @@ public sealed unsafe class DevPanel
     private bool _regenerate;
     private bool _committed;
 
-    public DevPanel(in TerrainSettings current) => _edit = current;
+    private readonly UiScale _uiScale;
+    private readonly SunSettings _sun;
+
+    public DevPanel(in TerrainSettings current, UiScale uiScale, SunSettings sun)
+    {
+        _edit = current;
+        _uiScale = uiScale;
+        _sun = sun;
+    }
 
     /// <summary>Discards pending edits, e.g. after a map switch.</summary>
     public void Reset(in TerrainSettings current)
@@ -40,10 +50,10 @@ public sealed unsafe class DevPanel
     /// <summary>Chunk borders (<see cref="Slowtrip.App.Diagnostics.ChunkDebugView"/>); also toggled with F3.</summary>
     public bool ShowChunks { get; set; }
 
-    /// <summary>Vehicle and pedestrian collision shapes (<see cref="Slowtrip.App.Diagnostics.ColliderDebugView"/>); also toggled with F7.</summary>
+    /// <summary>Every collider but the heightmap (<see cref="Slowtrip.App.Diagnostics.ColliderDebugView"/>); also toggled with F7.</summary>
     public bool ShowColliders { get; set; }
 
-    /// <summary>Terrain collision mesh of the camera's chunk.</summary>
+    /// <summary>Heightmap collision mesh of the camera's chunk.</summary>
     public bool ShowTerrainColliders { get; set; }
 
     /// <summary>Vehicles' centre of mass, drawn as a sphere.</summary>
@@ -89,6 +99,7 @@ public sealed unsafe class DevPanel
                 Span<byte> buf = stackalloc byte[160];
                 DrawInterface();
                 DrawView(ref view);
+                DrawLighting();
                 DrawDebug();
                 DrawMap(buf, map);
                 DrawRelief();
@@ -365,7 +376,58 @@ public sealed unsafe class DevPanel
         _committed |= (UiWidgets.Slider(label, ref value, min, max, format) & SliderResult.Committed) != 0;
 
     /// <summary>Interface section: the language selector.</summary>
-    private static void DrawInterface()
+    private void DrawLighting()
+    {
+        if (!UiWidgets.BeginSection(UiText.Label(TextId.SectionLighting)))
+        {
+            return;
+        }
+
+        var azimuth = _sun.Azimuth;
+        UiWidgets.Slider(UiText.Label(TextId.SunAzimuth), ref azimuth, 0f, 360f, "F0");
+        _sun.Azimuth = azimuth;
+
+        var elevation = _sun.Elevation;
+        UiWidgets.Slider(UiText.Label(TextId.SunElevation), ref elevation, 5f, 90f, "F0");
+        _sun.Elevation = elevation;
+
+        var intensity = _sun.Intensity;
+        UiWidgets.Slider(UiText.Label(TextId.SunIntensity), ref intensity, 0f, 1.5f, "F2");
+        _sun.Intensity = intensity;
+
+        var ambient = _sun.Ambient;
+        UiWidgets.Slider(UiText.Label(TextId.AmbientLight), ref ambient, 0f, 1.5f, "F2");
+        _sun.Ambient = ambient;
+        UiWidgets.EndSection();
+    }
+
+    /// <summary>Zoom of the whole UI: minus, the current level (click: back to 100%), plus.</summary>
+    private void DrawZoom()
+    {
+        UiWidgets.RowLabel(UiText.Text(TextId.UiZoom));
+        var side = ImGui.GetFrameHeight();
+        if (ImGui.Button("-##zoomOut"u8, new Vector2(side, 0f)))
+        {
+            _uiScale.Request(_uiScale.Scale - UiScale.Step);
+        }
+
+        ImGui.SameLine();
+        Span<byte> label = stackalloc byte[24];
+        Utf8.TryWrite(label, $"{MathF.Round(_uiScale.Scale * 100f):F0} %##zoomReset\0", out _);
+        if (ImGui.Button(label, new Vector2(MathF.Max(ImGui.GetContentRegionAvail().X - side - ImGui.GetStyle().ItemSpacing.X, side), 0f)))
+        {
+            _uiScale.Request(1f);
+        }
+
+        UiWidgets.Tooltip(UiText.Text(TextId.UiZoomTip));
+        ImGui.SameLine();
+        if (ImGui.Button("+##zoomIn"u8, new Vector2(side, 0f)))
+        {
+            _uiScale.Request(_uiScale.Scale + UiScale.Step);
+        }
+    }
+
+    private void DrawInterface()
     {
         if (!UiWidgets.BeginSection(UiText.Label(TextId.SectionInterface)))
         {
@@ -373,6 +435,7 @@ public sealed unsafe class DevPanel
         }
 
         LanguagePicker.Draw();
+        DrawZoom();
         UiWidgets.EndSection();
     }
 }

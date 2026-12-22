@@ -153,6 +153,42 @@ public class VehicleDynamicsTests
         Assert.True(vehicle.Body.LinearVelocity.Length() < 0.3f, $"Still at {vehicle.Body.LinearVelocity.Length():F2} m/s.");
     }
 
+    [Theory]
+    [MemberData(nameof(Vehicles))]
+    public void OffThePedals_ComesToRestWithoutAJolt(string id)
+    {
+        using var world = new TestWorld();
+        var vehicle = StartDriving(world, id, 10f / 3.6f);
+        vehicle.Controls = VehicleControls.None;
+
+        var last = vehicle.ForwardSpeed;
+        var peak = 0f;
+        for (var t = 0f; t < 12f; t += 0.1f)
+        {
+            world.Run(vehicle, 0.1f);
+            peak = MathF.Max(peak, last - vehicle.ForwardSpeed);
+            last = vehicle.ForwardSpeed;
+        }
+
+        Assert.True(peak / 0.1f < 1.2f, $"Braked at {peak / 0.1f:F2} m/s2.");
+        Assert.True(MathF.Abs(vehicle.ForwardSpeed) < 0.02f, $"Still at {vehicle.ForwardSpeed:F2} m/s.");
+    }
+
+    [Theory]
+    [MemberData(nameof(Vehicles))]
+    public void Handbrake_PulledAtSpeed_BrakesEveryAxle(string id)
+    {
+        using var world = new TestWorld();
+        var vehicle = StartDriving(world, id, 50f / 3.6f);
+        vehicle.Controls = VehicleControls.None;
+        var start = vehicle.Body.Position;
+        vehicle.ToggleHandbrake();
+        world.Run(vehicle, 5f);
+
+        var distance = Vector3.Distance(start, vehicle.Body.Position);
+        Assert.True(distance < 22f, $"Stopped in {distance:F1} m.");
+    }
+
     [Fact]
     public void Recover_OverturnedVehicle_DropsUprightAndLandsOnItsWheels()
     {
@@ -172,6 +208,22 @@ public class VehicleDynamicsTests
         {
             Assert.True(w.InContact);
         }
+    }
+
+    /// <summary>Settled, engine running, handbrake off, accelerated to <paramref name="speed"/> m/s.</summary>
+    private static Vehicle StartDriving(TestWorld world, string id, float speed)
+    {
+        var vehicle = world.Spawn(TestWorld.Load(id));
+        world.Run(vehicle, 1f);
+        vehicle.ToggleEngine();
+        vehicle.ToggleHandbrake();
+        vehicle.Controls = new VehicleControls { Drive = 1f };
+        while (vehicle.ForwardSpeed < speed)
+        {
+            world.Run(vehicle, 0.05f);
+        }
+
+        return vehicle;
     }
 
     [Fact]

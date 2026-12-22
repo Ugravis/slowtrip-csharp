@@ -23,9 +23,6 @@ public sealed unsafe class FrameRenderer
     private static readonly Vector3 BackgroundColor = new(0.06f, 0.07f, 0.09f); // Behind the UI when no scene is drawn.
     public const float DefaultFogDensity = 0.0025f;
 
-    /// <summary>Towards the sun: behind a viewer facing +Z (the spawn's front), so the spawn is front-lit.</summary>
-    private static readonly Vector3 SunDirection = Vector3.Normalize(new Vector3(-0.4f, 0.8f, -0.3f));
-
     private readonly GpuContext _gpu;
     private TerrainRenderer? _terrain;
     private readonly ImGuiRenderer _gui;
@@ -66,6 +63,9 @@ public sealed unsafe class FrameRenderer
 
     /// <summary>Dynamic lights of the next frame; refill every frame (e.g. <see cref="VehicleDevRenderer.Build"/>).</summary>
     public ref SceneLights Lights => ref _lights;
+
+    /// <summary>Sun and sky light of the next frames.</summary>
+    public SunSettings Sun { get; } = new();
 
     /// <summary>Exponential fog density per meter. 0 disables fog.</summary>
     public float FogDensity { get; set; } = DefaultFogDensity;
@@ -159,9 +159,9 @@ public sealed unsafe class FrameRenderer
     {
         var lighting = new TerrainLighting
         {
-            SunDirection = new Vector4(SunDirection, 0f),
+            SunDirection = new Vector4(Sun.Direction, Sun.Ambient), // w: ambient.
             CameraPositionAndFogDensity = new Vector4(camera.Position, FogDensity),
-            FogColor = new Vector4(FogColor, 1f),
+            FogColor = new Vector4(FogColor, Sun.Intensity), // w: sun intensity.
         };
         var viewProjection = camera.ViewProjection(width / (float)height);
         _terrain!.Draw(cmd, pass, viewProjection, lighting, _lights);

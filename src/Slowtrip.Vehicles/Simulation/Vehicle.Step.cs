@@ -16,10 +16,21 @@ public sealed partial class Vehicle
     private const float AirDensity = 1.2f;
     private const float HoldSpeed = 3f; // m/s. Off the pedals below it, the brakes ease the vehicle to a stop and hold it.
     private const float HoldBrake = 0.35f; // Brake fraction once stopped.
+    private const float CoastDecel = 0.5f; // m/s². Below HoldSpeed, the speed is eased down no faster than this: no jolt at the stop.
+    private const float CoastGain = 0.25f; // Brake fraction per m/s above that eased speed (a slope pushing).
+    private const float StoppedSpeed = 0.15f; // m/s. Below it the hold brake fades in...
+    private const float HoldRise = 1f; // ...over this many seconds.
+    private const float EmergencyBrake = 0.65f; // Parking brake pulled while moving: share of the service brakes, on every axle.
+    private const float EmergencyFrom = 1f; // m/s. Below it only the parking brake's own axle holds...
+    private const float EmergencyRise = 0.25f; // ...and the other brakes fade in or out over this many seconds.
+    private const float AntiPitch = 0.6f; // Share of the roll centre height at which drive and brake forces act.
     private const float RangeShiftBrake = 0.12f; // Brake fraction while easing down to engage low range (about 1 m/s²).
     private const float RangeShiftEase = 1f; // Seconds for that brake to fade in or out: no jolt either way.
 
     private float _steer; // Rate-limited steering fraction, -1..1.
+    private float _coastSpeed = float.MaxValue; // Speed the off-pedal brake eases down to.
+    private float _holdBlend; // 0..1, hold brake once stopped.
+    private float _emergencyBlend; // 0..1, every axle braking under the parking brake.
 
     /// <summary>
     /// Applies suspension, tire and drag forces for the coming physics step of <paramref name="dt"/>
@@ -167,6 +178,13 @@ public sealed partial class Vehicle
     {
         var drive = Controls.Drive;
         float throttle = 0f, brake = 0f;
+        var emergency = HandbrakeEngaged && MathF.Abs(ForwardSpeed) > EmergencyFrom;
+        _emergencyBlend = Approach(_emergencyBlend, emergency ? 1f : 0f, dt / EmergencyRise);
+        if (drive != 0f || !EngineRunning || HandbrakeEngaged)
+        {
+            ResetCoast();
+        }
+
         if (!EngineRunning || HandbrakeEngaged)
         {
             // Parked: the gearbox holds (no drive torque), either pedal axis only brakes.
@@ -175,7 +193,7 @@ public sealed partial class Vehicle
         else if (drive == 0f)
         {
             // Off the pedals: coast, then come to rest and stay there (no creep, no rolling away).
-            brake = HoldBrake * Math.Clamp(1f - (MathF.Abs(ForwardSpeed) / HoldSpeed), 0f, 1f);
+            brake = CoastBrake(dt);
         }
         else if (_powertrain.Gear >= PowertrainState.Neutral)
         {
@@ -216,6 +234,30 @@ public sealed partial class Vehicle
 
         Throttle = Approach(Throttle, throttle, (throttle > Throttle ? ThrottleRise : ThrottleFall) * dt);
         Brake = Approach(Brake, brake, BrakeRate * dt);
+    }
+
+    /// <summary>
+    /// Off the pedals: nothing above <see cref="HoldSpeed"/>. Below, a light brake only where the vehicle
+    /// does not slow by itself, then the hold brake once it stands.
+    /// </summary>
+    private float CoastBrake(float dt)
+    {
+        var speed = MathF.Abs(ForwardSpeed);
+        if (speed > HoldSpeed)
+        {
+            ResetCoast();
+            return 0f;
+        }
+
+        _coastSpeed = MathF.Max(MathF.Min(_coastSpeed, speed) - (CoastDecel * dt), 0f);
+        _holdBlend = speed < StoppedSpeed ? MathF.Min(_holdBlend + (dt / HoldRise), 1f) : _holdBlend;
+        return MathF.Max(MathF.Min((speed - _coastSpeed) * CoastGain, HoldBrake), _holdBlend * HoldBrake);
+    }
+
+    private void ResetCoast()
+    {
+        _coastSpeed = float.MaxValue;
+        _holdBlend = 0f;
     }
 
     private void UpdateSteering(float dt)
@@ -336,7 +378,7 @@ public sealed partial class Vehicle
         ref readonly var w = ref _wheels[i];
         var axle = Definition.Axles[_layout[i].Axle];
         var inertia = axle.Wheel.Inertia;
-        var brake = (Brake * axle.BrakeTorque) + (HandbrakeEngaged ? axle.HandbrakeTorque : 0f);
+        var brake = (MathF.Max(Brake, _emergencyBlend * EmergencyBrake) * axle.BrakeTorque) + (HandbrakeEngaged ? axle.HandbrakeTorque : 0f);
         if (!w.InContact || w.Load <= 0f)
         {
             _spins[i] = TireModel.AirSpin(w, brake, inertia);
@@ -382,7 +424,11 @@ public sealed partial class Vehicle
             TireModel.Solve(ref w, input, _grip[(int)w.Surface], omega, _spins[i].Force(omega), dt, out var forceX, out var forceY);
             var n = w.ContactNormal;
             var force = (_contactX[i] * forceX) + (_contactY[i] * forceY);
-            Body.AddForce(force, w.ContactPoint + (n * _rollCenterHeight[_layout[i].Axle]));
+            // Side forces reach the body at the roll centre; drive and brake forces much lower, so the body
+            // squats and dives.
+            var height = n * _rollCenterHeight[_layout[i].Axle];
+            Body.AddForce(_contactX[i] * forceX, w.ContactPoint + (height * AntiPitch));
+            Body.AddForce(_contactY[i] * forceY, w.ContactPoint + height);
             _tireForce[i] = force;
             _axleSideForce[_layout[i].Axle] += Vector3.Dot(force, right);
         }
