@@ -293,6 +293,8 @@ public sealed partial class Vehicle
         UpdateGrip();
         Frozen = true;
         _steer = 0f;
+        _drift = 0f;
+        Array.Clear(_tireForce);
         Throttle = 0f;
         Brake = 0f;
         ForwardSpeed = 0f;

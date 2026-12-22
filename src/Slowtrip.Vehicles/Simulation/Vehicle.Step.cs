@@ -61,6 +61,7 @@ public sealed partial class Vehicle
 
         UpdateRange(dt);
         UpdateDriver(dt);
+        UpdateDrift(velocity, forward, right, dt);
         UpdateSteering(dt);
         var settling = false;
         for (var i = 0; i < _wheels.Length; i++)
@@ -118,6 +119,7 @@ public sealed partial class Vehicle
         }
 
         AssistRoll(world.Gravity, forward, right, contacts);
+        AssistDrift(velocity, up, contacts);
         var speed = velocity.Length();
         if (speed > 0.1f)
         {
@@ -228,6 +230,11 @@ public sealed partial class Vehicle
     private TireGrip Grip(int i)
     {
         var grip = _grip[(int)_wheels[i].Surface];
+        if (_drift > 0f && Definition.Axles[_layout[i].Axle].MaxSteer == 0f)
+        {
+            grip = grip with { Friction = grip.Friction * float.Lerp(1f, Definition.Handling.DriftGrip, _drift) };
+        }
+
         return _launch > 0f && !HandbrakeEngaged && _axleDriven[_layout[i].Axle]
             ? grip with { Friction = grip.Friction * (1f + (LaunchGrip * _launch)) }
             : grip;
@@ -334,7 +341,13 @@ public sealed partial class Vehicle
         for (var a = 0; a < Definition.Axles.Length; a++)
         {
             var axle = Definition.Axles[a];
-            var center = share * axle.MaxSteer * (MathF.PI / 180f);
+            var maxSteer = axle.MaxSteer * (MathF.PI / 180f);
+            var center = share * maxSteer;
+            if (a == 0 && _drift > 0f)
+            {
+                center = Math.Clamp(center + (_drift * _slide), -maxSteer, maxSteer); // Countersteers: the front wheels follow the travel.
+            }
+
             var length = axle.Forward - pivot;
             if (MathF.Abs(center) < 1e-4f || length <= 0f)
             {

@@ -66,6 +66,12 @@ public sealed record HandlingDefinition
     /// </summary>
     public float SteerTipShare { get; set; } = 0.9f;
 
+    /// <summary>Angle between heading and travel held at full steering while drifting; 0: this vehicle does not drift.</summary>
+    public float DriftAngle { get; set; } = 30f;
+
+    /// <summary>Friction left to the fixed axles' tires while drifting, as a share.</summary>
+    public float DriftGrip { get; set; } = 0.6f;
+
     /// <summary>Steering speed towards lock, in locks per second.</summary>
     public float SteerRate { get; set; } = 2.5f;
 

@@ -48,6 +48,7 @@ public static unsafe class ControlsList
                 Group(TextId.GroupDriving);
                 Row(Letters(keys), TextId.ControlDrive);
                 Row("↑|←|↓|→"u8); // Same action as the letters above.
+                Row("Shift"u8, TextId.ControlDrift);
                 Row(Key(keys, SDL_Scancode.SDL_SCANCODE_I), TextId.ControlEngine);
                 Row(Key(keys, SDL_Scancode.SDL_SCANCODE_P), TextId.ControlHandbrake);
                 Row(Key(keys, SDL_Scancode.SDL_SCANCODE_L), TextId.ControlHeadlights);
