@@ -1,3 +1,4 @@
+using Slowtrip.Sim.Anchors;
 using System.Numerics;
 using System.Text;
 using Slowtrip.Sim.Terrain;
@@ -13,9 +14,9 @@ public readonly record struct CourseLabel(Vector3 Anchor, Vector3 Right, Vector3
 
 /// <summary>
 /// Obstacle stations of the <see cref="MapKind.Lab"/> map, laid out around its spawn: parallel lanes
-/// ahead (difficulty rising along each), a mountain road on their left, a skid pad and a long
-/// straight behind. Produces solid meshes (one per station, for collision and drawing), painted
-/// markings, ground texts and cone positions. Deterministic. Built once per map: allocates.
+/// ahead (difficulty rising along each), a mountain road on their left, a winching area left of the spawn, a skid pad
+/// and a long straight behind. Produces solid meshes (one per station, for collision and drawing), painted
+/// markings, ground texts, cone positions and winch anchors. Deterministic. Built once per map: allocates.
 /// </summary>
 public sealed partial class LabCourse
 {
@@ -141,6 +142,8 @@ public sealed partial class LabCourse
         LayMountainRoad(new CourseFrame(new Vector2(lane1X + LaneSpacing, startZ), Vector2.UnitY, _ground));
         LaySkidPad(new Vector2(spawn.Center.X, spawn.Center.Y - SkidPadDistance));
         LayStraight(new CourseFrame(new Vector2(spawn.Center.X - (StraightLength * 0.5f), spawn.Center.Y - StraightDistance), Vector2.UnitX, _ground));
+        LayWinching(new CourseFrame(new Vector2(spawn.Max.X + WinchAreaGap, spawn.Center.Y - WinchAreaSetback), Vector2.UnitX, _ground));
+        _anchorList = AnchorField.Thin(_anchors);
         _stationList = [.. _stations.Select(s => s ?? throw new InvalidOperationException("A station was not laid out."))];
     }
 
