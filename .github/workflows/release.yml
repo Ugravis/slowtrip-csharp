@@ -1,9 +1,11 @@
 name: Release
 
 # NativeAOT builds only on version tags. Daily builds stay JIT.
+# Run by hand (workflow_dispatch) to get the archives as artifacts, without a release.
 on:
   push:
     tags: ['v[0-9]+.[0-9]+.[0-9]+*']
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -11,6 +13,7 @@ permissions:
 env:
   DOTNET_NOLOGO: true
   DOTNET_CLI_TELEMETRY_OPTOUT: true
+  VERSION_TAG: ${{ github.ref_type == 'tag' && github.ref_name || 'v0.0.0-dev' }}
 
 jobs:
   aot:
@@ -18,10 +21,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # Pinned to the oldest systems supported: native code may not run on older ones than its builder.
         include:
-          - { os: ubuntu-latest,  rid: linux-x64 }
+          - { os: ubuntu-24.04,   rid: linux-x64 }
           - { os: windows-latest, rid: win-x64 }
-          - { os: macos-latest,   rid: osx-arm64 }
+          - { os: macos-15,       rid: osx-arm64 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -33,18 +37,22 @@ jobs:
       - name: Publish NativeAOT
         shell: bash
         run: |
-          version="${GITHUB_REF_NAME#v}"
+          version="${VERSION_TAG#v}"
           dotnet publish src/Slowtrip.App -c Release -r ${{ matrix.rid }} \
             -p:Version="$version" -o "publish/slowtrip-${{ matrix.rid }}"
       - name: Archive
         shell: bash
         run: |
           cd publish
-          name="slowtrip-${GITHUB_REF_NAME}-${{ matrix.rid }}"
+          name="slowtrip-${VERSION_TAG}-${{ matrix.rid }}"
           if [[ "${{ runner.os }}" == "Windows" ]]; then
             7z a "../$name.zip" "./slowtrip-${{ matrix.rid }}/*" -xr'!*.pdb'
+          elif [[ "${{ runner.os }}" == "macOS" ]]; then
+            ../scripts/package-macos.sh "slowtrip-${{ matrix.rid }}" "${VERSION_TAG#v}" .
+            ditto -c -k --keepParent slowtrip.app "../$name.zip"
           else
-            tar --exclude='*.dbg' --exclude='*.dSYM' -czf "../$name.tar.gz" -C "slowtrip-${{ matrix.rid }}" .
+            tar --exclude='*.dbg' --exclude='*.pdb' --transform 's|^\.|slowtrip|' \
+              -czf "../$name.tar.gz" -C "slowtrip-${{ matrix.rid }}" .
           fi
       - uses: actions/upload-artifact@v7
         with:
@@ -53,6 +61,7 @@ jobs:
           if-no-files-found: error
 
   release:
+    if: github.ref_type == 'tag'
     needs: aot
     runs-on: ubuntu-latest
     permissions:
