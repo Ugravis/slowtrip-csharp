@@ -168,6 +168,9 @@ public sealed class MapSession : IDisposable
     /// <summary>Traffic cones of the <see cref="Course"/>; null without one.</summary>
     public PropBodies? Cones { get; }
 
+    /// <summary>Collision boxes of each of the <see cref="Cones"/>, in its body space.</summary>
+    public static ReadOnlySpan<ColliderBox> ConeColliders => ConeBody.Boxes;
+
     /// <summary>Static geometry and markings of the <see cref="Course"/>, built once; null without one.</summary>
     public PropRenderer? CourseRenderer { get; }
 
@@ -337,7 +340,7 @@ public sealed class MapSession : IDisposable
         Physics.Dispose();
     }
 
-    private void UpdateVehicleBoxes()
+    public void UpdateVehicleBoxes()
     {
         var b = 0;
         foreach (var v in Fleet.Vehicles)

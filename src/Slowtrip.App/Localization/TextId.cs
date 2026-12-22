@@ -75,6 +75,15 @@ public enum TextId
     ShowTerrainColliders,
     ShowCenterOfMass,
 
+    SectionLighting,
+    SunAzimuth,
+    SunElevation,
+    SunIntensity,
+    AmbientLight,
+
+    UiZoom,
+    UiZoomTip,
+
     SectionCamera,
     CameraSpeed,
     Ground,

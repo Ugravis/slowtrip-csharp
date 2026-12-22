@@ -19,6 +19,7 @@ namespace Slowtrip.App;
 public sealed unsafe class Game : IDisposable
 {
     private const double MaxFrameSeconds = 0.25; // Avoids the spiral of death after a stall.
+    private const int BackgroundFrameMs = 100; // Unfocused or hidden: about 10 frames a second at most.
 
     private enum Screen
     {
@@ -42,6 +43,8 @@ public sealed unsafe class Game : IDisposable
     private bool _running = true;
     private bool _menusWarmed;
     private bool _captureOnFocus; // macOS ignores relative mode before the window has focus.
+    private bool _autoPause = true; // Off for timed runs: measured in full whatever has the focus.
+    private bool _frozen; // Playing, but the window lost the focus: nothing moves until it is back.
 
     public Game(bool gpuDebug, GameOptions options)
     {
@@ -75,8 +78,18 @@ public sealed unsafe class Game : IDisposable
     {
         var last = Stopwatch.GetTimestamp();
         var startedAt = last;
+        var wasIdle = false;
+        _autoPause = maxSeconds <= 0;
         while (_running)
         {
+            var flags = SDL_GetWindowFlags(_window);
+            var hidden = (flags & (SDL_WindowFlags.SDL_WINDOW_MINIMIZED | SDL_WindowFlags.SDL_WINDOW_HIDDEN | SDL_WindowFlags.SDL_WINDOW_OCCLUDED)) != 0;
+            var idle = _autoPause && (hidden || (flags & SDL_WindowFlags.SDL_WINDOW_INPUT_FOCUS) == 0);
+            if (idle)
+            {
+                SDL_WaitEventTimeout(null, BackgroundFrameMs); // Sleeps; any event wakes it.
+            }
+
             var now = Stopwatch.GetTimestamp();
             var frameSeconds = Stopwatch.GetElapsedTime(last, now).TotalSeconds;
             last = now;
@@ -86,11 +99,18 @@ public sealed unsafe class Game : IDisposable
             }
 
             PollEvents();
+            if (idle && hidden)
+            {
+                wasIdle = true;
+                continue; // Nothing to show: no UI, no GPU work.
+            }
 
+            _uiScale.ApplyRequest();
             var updateStart = Stopwatch.GetTimestamp();
             var dt = (float)Math.Min(frameSeconds, MaxFrameSeconds);
             var world = _screen == Screen.StartMenu ? null : _world;
-            if (_screen == Screen.Playing)
+            // Not after a background wait either: that time was not played.
+            if (_screen == Screen.Playing && !_frozen && !wasIdle)
             {
                 world!.Update(dt, !ImGui.GetIO().WantCaptureKeyboard);
             }
@@ -104,7 +124,13 @@ public sealed unsafe class Game : IDisposable
 
             _frameRenderer.DrawScene = world != null;
             var timings = _frameRenderer.Render(world?.Camera ?? default, ImGui.GetDrawData());
-            _stats.Record(frameSeconds, updateMs, timings.RecordMs, timings.SwapchainWaitMs, timings.SubmitMs);
+            // Performance statistics describe play: paused, background and resuming frames stay out.
+            if (!idle && !wasIdle && !_frozen && _screen != Screen.Paused)
+            {
+                _stats.Record(frameSeconds, updateMs, timings.RecordMs, timings.SwapchainWaitMs, timings.SubmitMs);
+            }
+
+            wasIdle = idle;
         }
     }
 
@@ -165,7 +191,7 @@ public sealed unsafe class Game : IDisposable
     {
         if (_world == null)
         {
-            _world = new GameWorld(_window, _gpu, _frameRenderer, _options);
+            _world = new GameWorld(_window, _gpu, _frameRenderer, _uiScale, _options);
         }
         else
         {
@@ -188,6 +214,25 @@ public sealed unsafe class Game : IDisposable
     {
         _screen = Screen.Playing;
         _world!.Resume();
+    }
+
+    /// <summary>The window lost the focus in game: everything holds still, without a menu.</summary>
+    private void Freeze()
+    {
+        if (!_frozen)
+        {
+            _world!.Pause();
+            _frozen = true;
+        }
+    }
+
+    private void Unfreeze()
+    {
+        if (_frozen)
+        {
+            _frozen = false;
+            _world!.Resume();
+        }
     }
 
     /// <summary>
@@ -236,6 +281,7 @@ public sealed unsafe class Game : IDisposable
             switch (type)
             {
                 case SDL_EventType.SDL_EVENT_WINDOW_FOCUS_GAINED:
+                    Unfreeze();
                     if (!_menusWarmed)
                     {
                         AppKitWarmup.PrewarmMenus(); // Moves AppKit's first-key-press cost (~100 ms) to activation.
@@ -252,6 +298,10 @@ public sealed unsafe class Game : IDisposable
                     }
 
                     break;
+                case SDL_EventType.SDL_EVENT_WINDOW_FOCUS_LOST or SDL_EventType.SDL_EVENT_WINDOW_MINIMIZED
+                    when playing && _autoPause:
+                    Freeze();
+                    continue;
                 case SDL_EventType.SDL_EVENT_QUIT:
                     _running = false;
                     continue;

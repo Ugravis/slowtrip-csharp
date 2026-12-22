@@ -66,9 +66,16 @@
 
   "SectionDebug": "Debug",
   "ShowChunks": "Bordures de chunks (F3)",
-  "ShowColliders": "Colliders véhicules (F7)",
-  "ShowTerrainColliders": "Colliders terrain",
+  "ShowColliders": "Colliders (F7)",
+  "ShowTerrainColliders": "Colliders terrain (F7)",
   "ShowCenterOfMass": "Centre de gravité",
+  "SectionLighting": "Lumière",
+  "SunAzimuth": "Azimut",
+  "SunElevation": "Hauteur",
+  "SunIntensity": "Soleil",
+  "AmbientLight": "Lumière ambiante",
+  "UiZoom": "Zoom interface",
+  "UiZoomTip": "Cmd/Ctrl avec + / - / 0",
 
   "SectionCamera": "Caméra",
   "CameraSpeed": "Vitesse (m/s)",

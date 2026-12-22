@@ -54,7 +54,7 @@ public sealed unsafe class GameWorld : IDisposable
     private PlayStats _stats;
     private bool _captureOnResume;
 
-    public GameWorld(SDL_Window* window, GpuContext gpu, FrameRenderer frameRenderer, GameOptions options)
+    public GameWorld(SDL_Window* window, GpuContext gpu, FrameRenderer frameRenderer, UiScale uiScale, GameOptions options)
     {
         _gpu = gpu;
         _frameRenderer = frameRenderer;
@@ -75,7 +75,7 @@ public sealed unsafe class GameWorld : IDisposable
         _cameraController.ReleaseCursor(); // Starts in the vehicle: its camera owns the cursor.
         _active.Fleet.Enter();
         _mapCameraController = new MapCameraController(window) { GroundHeight = Terrain.SampleHeight };
-        _devPanel = new DevPanel(Terrain.Settings)
+        _devPanel = new DevPanel(Terrain.Settings, uiScale, frameRenderer.Sun)
         {
             ShowChunks = options.ShowChunks,
             ShowColliders = options.ShowColliders,
@@ -139,6 +139,7 @@ public sealed unsafe class GameWorld : IDisposable
         if (_cameraMode == CameraMode.Fly)
         {
             _cameraController.Update(ref _flyCamera, dt);
+            _player.PickTarget(_flyCamera);
         }
         else if (_cameraMode == CameraMode.Map)
         {
@@ -165,6 +166,12 @@ public sealed unsafe class GameWorld : IDisposable
         _chunkDebug.Update(camera.Position);
         _colliderDebug.ShowBodies = _devPanel.ShowColliders;
         _colliderDebug.ShowTerrain = _devPanel.ShowTerrainColliders;
+        if (_devPanel.ShowColliders && _colliderDebug.CourseLines == null && _active.Course is { } course)
+        {
+            var lines = _colliderDebug.CreateCourseBatch(_gpu, course); // First display only.
+            _frameRenderer.BindOverlays([_debugLines, _terrainColliderLines, lines, _colliderLines], _labels);
+        }
+
         _colliderDebug.Update(_active, alpha, camera.Position);
     }
 
@@ -185,6 +192,11 @@ public sealed unsafe class GameWorld : IDisposable
             if (_cameraMode == CameraMode.Player)
             {
                 DrawPlayerUi(camera);
+            }
+
+            if (_cameraMode == CameraMode.Fly || (_cameraMode == CameraMode.Player && _player.OnFoot))
+            {
+                DrawInteractionPrompt(camera);
             }
 
             DrawPanels(camera.Position);
@@ -305,7 +317,7 @@ public sealed unsafe class GameWorld : IDisposable
                 SetCameraMode(_cameraMode == CameraMode.Map ? CameraMode.Fly : CameraMode.Map);
                 break;
             case SDL_Scancode.SDL_SCANCODE_F7:
-                _devPanel.ShowColliders = !_devPanel.ShowColliders;
+                CycleColliders();
                 break;
             case SDL_Scancode.SDL_SCANCODE_R when (e.key.mod & (SDL_Keymod.SDL_KMOD_GUI | SDL_Keymod.SDL_KMOD_CTRL)) != 0:
                 Restart();
@@ -329,8 +341,17 @@ public sealed unsafe class GameWorld : IDisposable
 
         _debugLines.Dispose();
         _colliderLines.Dispose();
+        _colliderDebug.CourseLines?.Dispose();
         _terrainColliderLines.Dispose();
         _labels.Dispose();
+    }
+
+    /// <summary>F7: colliders, then colliders and terrain, then nothing.</summary>
+    private void CycleColliders()
+    {
+        var terrain = _devPanel.ShowColliders && !_devPanel.ShowTerrainColliders;
+        _devPanel.ShowColliders = terrain || !_devPanel.ShowColliders;
+        _devPanel.ShowTerrainColliders = terrain;
     }
 
     /// <summary>One simulation step of the player's statistics: driving, or walking (horizontal speed).</summary>
@@ -516,8 +537,8 @@ public sealed unsafe class GameWorld : IDisposable
     /// F: player/fly camera; leaving fly with F drops the player on foot right there (they fall).
     /// Shift+F or Cmd+F (Ctrl+F): back to the player where they were. Tab, shift+Tab: next/previous
     /// vehicle (not on foot). R: recover (upright, dropped from 1.5 m). At the wheel: I engine,
-    /// P parking brake, L headlights, 1 four-wheel drive, 2 diff locks, 3 low range (top-row digit
-    /// keys, by position), V chase/cockpit view, C get out. On foot: E get in, Space jump.
+    /// P parking brake (at speed, brakes every wheel), L headlights, 1 four-wheel drive, 2 diff locks, 3 low range (top-row digit
+    /// keys, by position), V chase/cockpit view, C get out. On foot: E get in, Space jump. Flying: E gets in the vehicle faced.
     /// </summary>
     private void HandleGameKey(SDL_Scancode key, SDL_Keymod mod)
     {
@@ -530,6 +551,13 @@ public sealed unsafe class GameWorld : IDisposable
 
         switch (key)
         {
+            case SDL_Scancode.SDL_SCANCODE_E when _cameraMode == CameraMode.Fly:
+                if (_player.TryEnterTarget())
+                {
+                    SetCameraMode(CameraMode.Player);
+                }
+
+                break;
             case SDL_Scancode.SDL_SCANCODE_F when player:
                 SetCameraMode(CameraMode.Fly);
                 break;
@@ -570,7 +598,7 @@ public sealed unsafe class GameWorld : IDisposable
         }
     }
 
-    /// <summary>At the wheel, the vehicle HUD; on foot, the prompt of what the player faces.</summary>
+    /// <summary>At the wheel, the vehicle HUD.</summary>
     private void DrawPlayerUi(in Camera camera)
     {
         if (!_player.OnFoot)
@@ -588,7 +616,12 @@ public sealed unsafe class GameWorld : IDisposable
             }
             DrawStationHud();
         }
-        else if (_player.TryGetPromptAnchor(out var anchor) && camera.Project(anchor, ImGui.GetIO().DisplaySize, out var screen))
+    }
+
+    /// <summary>On foot or flying, the prompt of what the view faces.</summary>
+    private void DrawInteractionPrompt(in Camera camera)
+    {
+        if (_player.TryGetPromptAnchor(out var anchor) && camera.Project(anchor, ImGui.GetIO().DisplaySize, out var screen))
         {
             InteractionPrompt.Draw(screen, "E"u8, UiText.Text(TextId.InteractDrive));
         }
