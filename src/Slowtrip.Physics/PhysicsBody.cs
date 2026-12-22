@@ -107,6 +107,9 @@ public sealed class PhysicsBody
 
     public void Wake() => _bodies.ActivateBody(_body.ID);
 
+    /// <summary>Restarts the countdown to sleep: the body stays awake at least another sleep delay.</summary>
+    public void ResetSleepTimer() => _bodies.ResetSleepTimer(_body.ID);
+
     /// <summary>Kinematic bodies: moves to a pose over <paramref name="dt"/> seconds, pushing what it meets.</summary>
     public void MoveKinematic(Vector3 position, Quaternion rotation, float dt) =>
         _bodies.MoveKinematic(_body.ID, position, rotation, dt);

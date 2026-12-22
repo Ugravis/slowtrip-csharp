@@ -176,6 +176,11 @@ public sealed record WheelDefinition
 
     /// <summary>Spin inertia of wheel, tire, hub and brake, kg·m².</summary>
     public float Inertia { get; set; } = 2f;
+
+    /// <summary>Rim flange radius; unset: 55 % of <see cref="Radius"/> (a 17-inch rim in a 31-inch tire).</summary>
+    public float? RimRadius { get; init; }
+
+    public float RimFlangeRadius => RimRadius ?? (0.55f * Radius);
 }
 
 public sealed record TireDefinition
@@ -191,6 +196,48 @@ public sealed record TireDefinition
 
     /// <summary>Rolling resistance coefficient.</summary>
     public float RollingResistance { get; set; } = 0.015f;
+
+    // Everything above is at the reference (road) pressure, TirePressure.Reference.
+
+    /// <summary>Vertical deflection at the nominal wheel load and the reference pressure, m: sets the tire's spring rate.
+    /// Defaults fitted to bench measurements of an LT235/85R16 all-terrain tire: 32 mm at 2 bar and 48 mm at 1 bar under 5.2 kN.</summary>
+    public float RatedDeflection { get; set; } = 0.028f;
+
+    /// <summary>Share of the spring rate the carcass keeps with no air in it: a flat tire still carries load.</summary>
+    public float CarcassStiffness { get; set; } = 0.29f;
+
+    /// <summary>Rubber damping as a time constant, s: damping = rated spring rate × this. Small: the tire takes a hit before the damper does.</summary>
+    public float DampingTime { get; set; } = 0.03f;
+
+    /// <summary>Deflection at which the rim meets the ground, as a fraction of the sidewall height (radius minus rim flange).</summary>
+    public float RimContact { get; set; } = 0.7f;
+
+    /// <summary>
+    /// Share of the spring rate left on an edge: the footprint, hence the air's lift, grows far slower
+    /// round a rock than on a face, so the same load squashes the tire deeper and it wraps the rock. About half on a bar as wide as
+    /// the tire (same measurements), less on a rock.
+    /// </summary>
+    public float EdgeStiffness { get; set; } = 0.45f;
+
+    /// <summary>Friction gained on rock at the lowest pressure (wider footprint; other grounds: see TirePressure), lost (negative) at the highest.</summary>
+    public float LowPressureGrip { get; set; } = 0.35f;
+
+    public float HighPressureGrip { get; set; } = -0.10f;
+
+    /// <summary>Lateral stiffness change at the lowest pressure (vaguer), at the highest (stiffer).</summary>
+    public float LowPressureLateral { get; set; } = -0.20f;
+
+    public float HighPressureLateral { get; set; } = 0.05f;
+
+    /// <summary>Rolling resistance change on hard ground at the lowest pressure (steep rise), at the highest (its minimum).</summary>
+    public float LowPressureRolling { get; set; } = 3f;
+
+    public float HighPressureRolling { get; set; } = -0.15f;
+
+    /// <summary>Central tire inflation rates, bar/s.</summary>
+    public float DeflateRate { get; set; } = 0.6f;
+
+    public float InflateRate { get; set; } = 0.3f;
 }
 
 public sealed record PowertrainDefinition

@@ -44,7 +44,7 @@ public static class TerrainMesher
     private const byte WaterSurfaceW = 0x81;
 
     /// <summary>Height above the water level drawn as sand. The fade to grass takes its last quarter.</summary>
-    private const float ShoreHeight = 2f;
+    private const float ShoreHeight = TerrainSurface.ShoreHeight;
 
     /// <summary>Half-height of the grass-to-rock transition around the tree line, in meters.</summary>
     private const float TreeLineFade = 5f;

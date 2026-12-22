@@ -1,11 +1,12 @@
 using System.Numerics;
 using Slowtrip.Physics;
+using Slowtrip.Sim.Terrain;
 using Slowtrip.Vehicles.Definitions;
 
 namespace Slowtrip.Vehicles.Simulation;
 
 /// <summary>
-/// One simulated vehicle: a Jolt rigid body carried by ray-cast wheels. Per-wheel state lives in
+/// One simulated vehicle: a Jolt rigid body carried by cast wheels (a ray and a swept tire). Per-wheel state lives in
 /// arrays sized once at creation: stepping allocates nothing. Keeps the last two step poses so the
 /// renderer can interpolate between them.
 /// </summary>
@@ -21,6 +22,7 @@ public sealed partial class Vehicle
     private readonly TireInput[] _tireInputs; // Per wheel, this step's scratch from here on.
     private readonly Vector3[] _contactX;
     private readonly Vector3[] _contactY;
+    private readonly Vector3[] _tireForce; // Per wheel, this step: the tire's force on the body.
     private readonly WheelSpin[] _spins;
     private readonly float[] _spinOmega;
     private readonly float[] _spinTorque;
@@ -34,8 +36,12 @@ public sealed partial class Vehicle
     private Quaternion _previousRotation;
     private readonly ColliderBox[] _colliders;
     private int _restSnapshots; // EndStep calls since the body fell asleep, capped at 2.
-    private readonly PhysicsBody _wheelProxy; // Wheel boxes that push loose props: the wheels themselves are rays.
+    private readonly PhysicsBody _wheelProxy; // Wheel boxes that push loose props: the wheels themselves are swept cylinders.
     private bool _wheelProxyMoving;
+    private readonly WheelShape[] _wheelShapes; // Per axle: the tire swept along the suspension axis.
+    private float _tirePressureTarget = Simulation.TirePressure.Reference;
+    private readonly TireContact[] _tires; // Per wheel, this step: what its tire meets.
+    private readonly TireGrip[] _grip = new TireGrip[Enum.GetValues<SurfaceKind>().Length]; // At the current pressure, per SurfaceKind.
 
     public Vehicle(VehicleDefinition definition, PhysicsWorld world, Vector3 position, Quaternion rotation)
     {
@@ -50,9 +56,14 @@ public sealed partial class Vehicle
         _tireInputs = new TireInput[definition.WheelCount];
         _contactX = new Vector3[definition.WheelCount];
         _contactY = new Vector3[definition.WheelCount];
+        _tireForce = new Vector3[definition.WheelCount];
+        _tires = new TireContact[definition.WheelCount];
         _spins = new WheelSpin[definition.WheelCount];
         _spinOmega = new float[definition.WheelCount];
         _spinTorque = new float[definition.WheelCount];
+        _wheelShapes = new WheelShape[definition.Axles.Length];
+        TirePressure = Simulation.TirePressure.Reference;
+        UpdateGrip();
         NominalWheelLoad = definition.Mass * world.Gravity.Length() / definition.WheelCount;
         var comHeight = MathF.Max(definition.Chassis.CenterOfMassHeight, 0.01f);
         var halfTrack = float.MaxValue;
@@ -67,6 +78,7 @@ public sealed partial class Vehicle
                 _driveRadius = axle.Wheel.Radius;
             }
 
+            _wheelShapes[a] = world.CreateWheelShape(axle.Wheel.Radius, axle.Wheel.Width * 0.5f);
             _rollCenterHeight[a] = axle.Suspension.RollCenterHeight
                 ?? (axle.Suspension.Kind == SuspensionKind.SolidAxle ? axle.Wheel.Radius : 0.1f);
         }
@@ -192,6 +204,24 @@ public sealed partial class Vehicle
         roll = MathF.Asin(Math.Clamp(-right.Y, -1f, 1f));
     }
 
+    /// <summary>Inflation pressure of every tire, bar: follows <see cref="TirePressureTarget"/> at the inflation system's rates.</summary>
+    public float TirePressure { get; private set; }
+
+    /// <summary>Pressure the driver asked for, bar, within <see cref="Simulation.TirePressure.Min"/>..<see cref="Simulation.TirePressure.Max"/>.</summary>
+    public float TirePressureTarget
+    {
+        get => _tirePressureTarget;
+        set
+        {
+            var target = Math.Clamp(value, Simulation.TirePressure.Min, Simulation.TirePressure.Max);
+            if (target != _tirePressureTarget)
+            {
+                _tirePressureTarget = target;
+                Body.Wake();
+            }
+        }
+    }
+
     /// <summary>Signed speed along the vehicle's heading, m/s.</summary>
     public float ForwardSpeed { get; private set; }
 
@@ -245,6 +275,8 @@ public sealed partial class Vehicle
         HeadlightsOn = false;
         _driveline = default;
         _rangeShiftBlend = 0f;
+        _tirePressureTarget = TirePressure = Simulation.TirePressure.Reference;
+        UpdateGrip();
         Frozen = true;
         _steer = 0f;
         Throttle = 0f;
@@ -312,7 +344,9 @@ public sealed partial class Vehicle
                 Compression = _layout[i].StaticCompression,
                 SpringCompression = _layout[i].StaticCompression,
                 PreviousSpringCompression = _layout[i].StaticCompression,
-                Load = NominalWheelLoad, // Settles to the real share at the next step.
+                HubCompression = _layout[i].StaticCompression,
+                Load = _layout[i].StaticLoad,
+                TireDeflection = StaticDeflection(i),
             };
         }
 
@@ -419,6 +453,22 @@ public sealed partial class Vehicle
         return boxes;
     }
 
+    private void UpdateGrip()
+    {
+        for (var kind = 0; kind < _grip.Length; kind++)
+        {
+            _grip[kind] = TireGrip.At(Definition.Tire, TirePressure, (SurfaceKind)kind);
+        }
+    }
+
+    /// <summary>Tire deflection under the static load at the current pressure, short of the rim.</summary>
+    private float StaticDeflection(int wheel)
+    {
+        ref readonly var l = ref _layout[wheel];
+        var rate = Simulation.TirePressure.Stiffness(Definition.Tire, l.TireRate, TirePressure);
+        return MathF.Min(l.StaticLoad / rate, l.RimDeflection);
+    }
+
     private Vector3 WheelCenter(int wheel, float compression)
     {
         ref readonly var l = ref _layout[wheel];
@@ -441,6 +491,9 @@ public sealed partial class Vehicle
             var axleShare = d.Axles.Length == 2 ? (a == 0 ? frontShare : 1f - frontShare) : 1f / d.Axles.Length;
             var wheelLoad = d.Mass * gravity * axleShare * 0.5f;
             var staticCompression = MathF.Min(wheelLoad / s.Stiffness, 0.85f * s.Travel);
+            var wheel = axle.Wheel;
+            var rimDeflection = d.Tire.RimContact * (wheel.Radius - wheel.RimFlangeRadius);
+            var tireDeflection = MathF.Min(d.Tire.RatedDeflection, rimDeflection); // The ride height is the definition's at road pressure.
             var solid = s.Kind == SuspensionKind.SolidAxle;
             var extraDroop = solid ? 0.6f * s.Travel : 0f;
             for (var side = 0; side < 2; side++)
@@ -448,12 +501,15 @@ public sealed partial class Vehicle
                 var sign = side == 0 ? -1f : 1f;
                 layout[(a * 2) + side] = new WheelLayout
                 {
-                    Mount = new Vector3(sign * axle.Track * 0.5f, axle.Wheel.Radius + s.Travel - staticCompression, -axle.Forward),
+                    Mount = new Vector3(sign * axle.Track * 0.5f, wheel.Radius - tireDeflection + s.Travel - staticCompression, -axle.Forward),
                     Side = sign,
                     Axle = a,
                     Reach = s.Travel + extraDroop + axle.Wheel.Radius,
                     MinCompression = -extraDroop,
                     StaticCompression = staticCompression,
+                    StaticLoad = wheelLoad,
+                    TireRate = wheelLoad / MathF.Max(d.Tire.RatedDeflection, 1e-3f),
+                    RimDeflection = rimDeflection,
                 };
             }
         }

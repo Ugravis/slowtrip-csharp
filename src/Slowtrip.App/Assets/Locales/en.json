@@ -114,6 +114,13 @@
   "HudFourWheelDrive": "4WD",
   "HudDiffLock": "Diff locks",
   "HudLowRange": "Low range",
+  "HudTires": "Tires",
+  "HudPressureTarget": "Target",
+  "HudPressureRoad": "Road",
+  "HudPressureGravel": "Gravel",
+  "HudPressureMud": "Mud",
+  "HudPressureRock": "Rock",
+  "HudPressureSand": "Sand",
 
   "StationsPlaceholder": "Stations…",
   "StationRestart": "Restart",

@@ -81,6 +81,14 @@ public sealed partial class LabCourse
     /// <summary>Collidable geometry, one mesh per station, indexed by <see cref="StationId"/>.</summary>
     public ReadOnlySpan<CourseMesh> Solids => _solids;
 
+    /// <summary>What a station's obstacles are made of.</summary>
+    public static SurfaceKind SurfaceOf(StationId id) => id switch
+    {
+        StationId.RockGarden => SurfaceKind.Rock,
+        StationId.ForestTrail or StationId.RoughGround => SurfaceKind.Soil,
+        _ => SurfaceKind.Hard,
+    };
+
     /// <summary>Flat markings on the ground: drawn, not collided.</summary>
     public CourseMesh Paint { get; } = new();
 

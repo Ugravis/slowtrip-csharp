@@ -1,9 +1,10 @@
 using System.Numerics;
 using JoltPhysicsSharp;
+using Slowtrip.Sim.Terrain;
 
 namespace Slowtrip.Physics;
 
-/// <summary>A static mesh shape built off the world, ready for <see cref="PhysicsWorld.AddStaticMesh(StaticMesh)"/>.</summary>
+/// <summary>A static mesh shape built off the world, ready for <see cref="PhysicsWorld.AddStaticMesh(StaticMesh, IGroundSurface?)"/>.</summary>
 public sealed class StaticMesh
 {
     internal StaticMesh(Shape shape) => Shape = shape;
@@ -12,7 +13,34 @@ public sealed class StaticMesh
 }
 
 /// <summary>Closest hit of a ray against static geometry.</summary>
-public readonly record struct RayHit(float Fraction, Vector3 Point, Vector3 Normal);
+public readonly record struct RayHit(float Fraction, Vector3 Point, Vector3 Normal, SurfaceKind Surface);
+
+/// <summary>
+/// Closest hit of a swept shape against static geometry. <see cref="Normal"/> points from the
+/// geometry towards the shape; <see cref="Penetration"/> is how deep the shape already overlapped it
+/// at the start of the sweep (<see cref="Fraction"/> 0), else 0.
+/// </summary>
+public readonly record struct ShapeHit(float Fraction, Vector3 Point, Vector3 Normal, float Penetration, SurfaceKind Surface);
+
+/// <summary>What a swept wheel met: ground it can ride on, and a face too steep for that.</summary>
+public readonly record struct WheelHits(ShapeHit? Support, ShapeHit? Wall);
+
+/// <summary>A wheel-shaped cylinder (axis along X) to sweep with <see cref="PhysicsWorld.CastWheelStatic"/>.</summary>
+public sealed class WheelShape
+{
+    internal WheelShape(float radius, float halfWidth)
+    {
+        Shape = new CylinderShape(halfWidth, radius);
+        Radius = radius;
+        HalfWidth = halfWidth;
+    }
+
+    internal CylinderShape Shape { get; }
+
+    internal float Radius { get; }
+
+    internal float HalfWidth { get; }
+}
 
 /// <summary>Axis-aligned box of a body's collision shape, in body space.</summary>
 public readonly record struct ColliderBox(Vector3 Center, Vector3 HalfExtents);
@@ -42,8 +70,10 @@ public sealed class PhysicsWorld : IDisposable
     private readonly BroadPhaseLayerInterfaceTable _broadPhaseLayers;
     private readonly ObjectVsBroadPhaseLayerFilterTable _objectVsBroadPhase;
     private readonly StaticLayerFilter _staticOnly = new();
-    private readonly Dictionary<BodyID, Body> _staticBodies = [];
+    private readonly Dictionary<BodyID, StaticGround> _staticBodies = [];
     private readonly List<PhysicsBody> _dynamicBodies = [];
+    private readonly List<WheelShape> _wheelShapes = [];
+    private readonly ShapeCastSettings _castSettings = new() { ReturnDeepestPoint = true };
 
     public PhysicsWorld(int maxBodies = 8192)
     {
@@ -92,12 +122,12 @@ public sealed class PhysicsWorld : IDisposable
     /// Adds an immovable triangle mesh. Triangles are wound counter-clockwise seen from their front
     /// (normal = (b - a) x (c - a)); rays hit front faces only.
     /// </summary>
-    public void AddStaticMesh(ReadOnlySpan<Vector3> vertices, ReadOnlySpan<int> indices) =>
-        AddStaticMesh(PrepareStaticMesh(vertices, indices));
+    public void AddStaticMesh(ReadOnlySpan<Vector3> vertices, ReadOnlySpan<int> indices, IGroundSurface? surface = null) =>
+        AddStaticMesh(PrepareStaticMesh(vertices, indices), surface);
 
     /// <summary>
     /// Builds a mesh shape (the costly part: its bounding-volume tree) without touching the world.
-    /// Thread-safe: prepare many meshes in parallel, then add them with <see cref="AddStaticMesh(StaticMesh)"/>.
+    /// Thread-safe: prepare many meshes in parallel, then add them with <see cref="AddStaticMesh(StaticMesh, IGroundSurface?)"/>.
     /// </summary>
     public static StaticMesh PrepareStaticMesh(ReadOnlySpan<Vector3> vertices, ReadOnlySpan<int> indices)
     {
@@ -111,13 +141,13 @@ public sealed class PhysicsWorld : IDisposable
         return new StaticMesh(settings.Create());
     }
 
-    /// <summary>Adds a prepared mesh as a static body. Not thread-safe.</summary>
-    public void AddStaticMesh(StaticMesh mesh)
+    /// <summary>Adds a prepared mesh as a static body, made of <paramref name="surface"/> (hard ground by default). Not thread-safe.</summary>
+    public void AddStaticMesh(StaticMesh mesh, IGroundSurface? surface = null)
     {
         using var creation = new BodyCreationSettings(mesh.Shape, Vector3.Zero, Quaternion.Identity, MotionType.Static, PhysicsLayers.Static);
         var body = _system.BodyInterface.CreateBody(creation);
         _system.BodyInterface.AddBody(body, Activation.DontActivate);
-        _staticBodies.Add(body.ID, body);
+        _staticBodies.Add(body.ID, new StaticGround(body, surface ?? UniformSurface.Hard));
     }
 
     /// <summary>Removes every static body (e.g. before the terrain is rebuilt).</summary>
@@ -140,7 +170,7 @@ public sealed class PhysicsWorld : IDisposable
 
     /// <summary>
     /// Kinematic body that follows a vehicle's wheels (<see cref="PhysicsBody.MoveKinematic"/>) and
-    /// pushes loose props only: wheels themselves are rays, which props would not feel.
+    /// pushes loose props only: wheels themselves are casts, which props would not feel.
     /// </summary>
     public PhysicsBody CreateWheelProxy(ColliderBox[] boxes, Vector3 position, Quaternion rotation)
     {
@@ -239,20 +269,143 @@ public sealed class PhysicsWorld : IDisposable
     {
         var ray = new Ray(origin, direction);
         if (!_system.NarrowPhaseQueryNoLock.CastRay(ray, out var result, null!, _staticOnly, null!)
-            || !_staticBodies.TryGetValue(result.BodyID, out var body))
+            || !_staticBodies.TryGetValue(result.BodyID, out var ground))
         {
             hit = default;
             return false;
         }
 
         var point = origin + (direction * result.Fraction);
-        body.GetWorldSpaceSurfaceNormal(new SubShapeID(result.subShapeID2), point, out var normal);
-        hit = new RayHit(result.Fraction, point, normal);
+        ground.Body.GetWorldSpaceSurfaceNormal(new SubShapeID(result.subShapeID2), point, out var normal);
+        hit = new RayHit(result.Fraction, point, normal, ground.Surface.At(point, normal));
         return true;
+    }
+
+    /// <summary>
+    /// How far a ray goes before static geometry, as a fraction of <paramref name="direction"/>; 1 when
+    /// it meets nothing. Cheaper than <see cref="CastRayStatic"/>: no normal, no surface. Allocation-free.
+    /// </summary>
+    public float CastDistanceStatic(Vector3 origin, Vector3 direction) =>
+        _system.NarrowPhaseQueryNoLock.CastRay(new Ray(origin, direction), out var result, null!, _staticOnly, null!) ? result.Fraction : 1f;
+
+    /// <summary>A cylinder of a wheel's size, owned by the world.</summary>
+    public WheelShape CreateWheelShape(float radius, float halfWidth)
+    {
+        var shape = new WheelShape(radius, halfWidth);
+        _wheelShapes.Add(shape);
+        return shape;
+    }
+
+    /// <summary>
+    /// Sweeps <paramref name="wheel"/> along <paramref name="direction"/> (which carries the sweep
+    /// length) against static geometry only. <paramref name="rotation"/> orients the wheel (its axle
+    /// along the rotated X axis), <paramref name="origin"/> is its centre at the start. Closest hit of
+    /// each sort: support, whose normal is at least <paramref name="minSupport"/> against the sweep
+    /// (cosine), and wall, within as much of square to it. Among faces overlapped at the start, the
+    /// deepest. Allocation-free.
+    /// </summary>
+    public unsafe void CastWheelStatic(WheelShape wheel, Vector3 origin, Quaternion rotation, Vector3 direction, float minSupport, out WheelHits hits)
+    {
+        // Jolt cylinders stand along Y: a quarter turn about Z lays the axis along X.
+        var transform = Matrix4x4.CreateFromQuaternion(rotation * WheelAxis);
+        transform.Translation = origin;
+        var offset = Vector3.Zero;
+        var search = new WheelSearch
+        {
+            Up = -Vector3.Normalize(direction),
+            MinSupport = minSupport,
+            Origin = origin,
+            Axle = Vector3.Transform(Vector3.UnitX, rotation),
+            Direction = direction,
+            Radius = wheel.Radius,
+            HalfWidth = wheel.HalfWidth,
+            Support = new Candidate { Fraction = float.MaxValue },
+            Wall = new Candidate { Fraction = float.MaxValue },
+        };
+        _system.NarrowPhaseQueryNoLock.CastShape(wheel.Shape, in transform, in direction, _castSettings, in offset, &OnWheelHit, (IntPtr)(&search), null!, _staticOnly, null!, null!);
+        hits = new WheelHits(Resolve(search.Support), Resolve(search.Wall));
+    }
+
+    private ShapeHit? Resolve(in Candidate c) =>
+        c.Fraction <= 1f && _staticBodies.TryGetValue(c.Body, out var ground)
+            ? new ShapeHit(c.Fraction, c.Point, c.Normal, c.Penetration, ground.Surface.At(c.Point, c.Normal))
+            : null;
+
+    private const float SweepSlack = 0.01f; // m. How far off the ground a sweep may stop.
+    private static readonly Quaternion WheelAxis = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI * 0.5f);
+
+    [System.Runtime.InteropServices.UnmanagedCallersOnly]
+    private static unsafe float OnWheelHit(IntPtr context, ShapeCastResult* result)
+    {
+        var search = (WheelSearch*)context;
+        var normal = result->PenetrationAxis.LengthSquared() > 1e-12f ? -Vector3.Normalize(result->PenetrationAxis) : search->Up;
+        var fraction = result->Fraction;
+        var penetration = fraction == 0f ? result->PenetrationDepth : 0f;
+        var up = Vector3.Dot(normal, search->Up);
+        if (up > -search->MinSupport) // Else a ceiling: neither.
+        {
+            // The contact lies on the wheel's surface where the sweep stopped, or as deep as it says. Once
+            // in a few thousand sweeps Jolt stops far too early, on the right face: then place it exactly.
+            var along = Vector3.Dot(normal, search->Axle);
+            var reach = (search->Radius * MathF.Sqrt(MathF.Max(1f - (along * along), 0f))) + (search->HalfWidth * MathF.Abs(along));
+            var center = search->Origin + (search->Direction * fraction);
+            var gap = Vector3.Dot(center - result->ContactPointOn2, normal) + penetration - reach;
+            if (gap > SweepSlack)
+            {
+                fraction = up >= search->MinSupport ? fraction + ((gap - penetration) / (search->Direction.Length() * up)) : float.MaxValue;
+                penetration = 0f;
+            }
+
+            var best = up >= search->MinSupport ? &search->Support : &search->Wall;
+            if (fraction < best->Fraction || (fraction == best->Fraction && penetration > best->Penetration))
+            {
+                *best = new Candidate
+                {
+                    Fraction = fraction,
+                    Penetration = penetration,
+                    Point = result->ContactPointOn2,
+                    Normal = normal,
+                    Body = result->BodyID2,
+                };
+            }
+        }
+
+        // Early-out: nothing past the closest support. Faces overlapped at the start all come through.
+        return MathF.Min(search->Support.Fraction, 1f);
+    }
+
+    private readonly record struct StaticGround(Body Body, IGroundSurface Surface);
+
+    private struct Candidate
+    {
+        public float Fraction;
+        public float Penetration;
+        public Vector3 Point;
+        public Vector3 Normal;
+        public BodyID Body;
+    }
+
+    private struct WheelSearch
+    {
+        public Vector3 Up;
+        public float MinSupport;
+        public Vector3 Origin;
+        public Vector3 Direction;
+        public Vector3 Axle;
+        public float Radius;
+        public float HalfWidth;
+        public Candidate Support;
+        public Candidate Wall;
     }
 
     public void Dispose()
     {
+        foreach (var wheel in _wheelShapes)
+        {
+            wheel.Shape.Dispose();
+        }
+
+        _wheelShapes.Clear();
         foreach (var body in _dynamicBodies)
         {
             _system.BodyInterface.RemoveAndDestroyBody(body.Id);

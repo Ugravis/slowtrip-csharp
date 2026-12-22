@@ -127,6 +127,7 @@ public sealed unsafe class GameWorld : IDisposable
             _player.ClearInput();
         }
 
+        _frameTime = dt;
         var steps = _clock.Advance(dt);
         for (var i = 0; i < steps; i++)
         {
@@ -145,15 +146,17 @@ public sealed unsafe class GameWorld : IDisposable
         }
     }
 
+    private float _frameTime; // s, last shown frame's.
+
     /// <summary>Scene buffers of the frame: vehicles, lights, debug lines. Also while paused.</summary>
     public void PrepareScene()
     {
         var alpha = (float)_clock.Alpha;
         _active.VehicleRenderer.ShowCenterOfMass = _devPanel.ShowCenterOfMass;
-        _active.VehicleRenderer.Build(_active.Fleet.Vehicles, alpha, ref _frameRenderer.Lights);
+        var camera = Camera;
+        _active.VehicleRenderer.Build(_active.Fleet.Vehicles, _active.Physics, camera.Position, alpha, _frameTime, ref _frameRenderer.Lights);
         _active.UpdateProps();
 
-        var camera = Camera;
         if (_chunkDebug.Visible != _devPanel.ShowChunks)
         {
             _chunkDebug.Visible = _devPanel.ShowChunks; // Setter forces a rebuild: only on change.
@@ -576,8 +579,13 @@ public sealed unsafe class GameWorld : IDisposable
             HudPanel.BeginColumn(_overlay.LeftColumnBottom);
             VehicleTelemetryHud.Draw(ActiveVehicle);
             var driveline = DrivelineHud.Draw(ActiveVehicle);
+            var pressurePicked = TirePressureHud.Draw(ActiveVehicle, out var pressure);
             HudPanel.EndColumn();
             HandleDrivelineClicks(driveline);
+            if (pressurePicked)
+            {
+                ActiveVehicle.TirePressureTarget = pressure;
+            }
             DrawStationHud();
         }
         else if (_player.TryGetPromptAnchor(out var anchor) && camera.Project(anchor, ImGui.GetIO().DisplaySize, out var screen))

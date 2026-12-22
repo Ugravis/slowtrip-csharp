@@ -1,3 +1,4 @@
+using Slowtrip.Sim.Terrain;
 using Slowtrip.Vehicles.Definitions;
 
 namespace Slowtrip.Vehicles.Simulation;
@@ -27,6 +28,26 @@ public struct TireInput
     public float SideMass;
 }
 
+/// <summary>A tire's grip coefficients at its current pressure on one kind of ground (see <see cref="TirePressure"/>).</summary>
+public readonly struct TireGrip
+{
+    public float Friction { get; init; }
+
+    public float LongitudinalStiffness { get; init; }
+
+    public float LateralStiffness { get; init; }
+
+    public float RollingResistance { get; init; }
+
+    public static TireGrip At(TireDefinition tire, float pressure, SurfaceKind surface) => new()
+    {
+        Friction = tire.Friction * TirePressure.GripFactor(tire, pressure, surface),
+        LongitudinalStiffness = tire.LongitudinalStiffness,
+        LateralStiffness = tire.LateralStiffness * TirePressure.LateralFactor(tire, pressure),
+        RollingResistance = tire.RollingResistance * TirePressure.RollingFactor(tire, pressure, surface),
+    };
+}
+
 /// <summary>
 /// Slip-based tire with a contact-patch spring at low speed.
 /// <list type="bullet">
@@ -53,7 +74,7 @@ public static class TireModel
     /// Spin terms of a wheel on the ground for the coming step; <see cref="Driveline.Solve"/> turns
     /// them into its spin. <paramref name="input"/>'s drive torque is not used: the driveline sets it.
     /// </summary>
-    public static WheelSpin GroundSpin(in WheelState wheel, in TireInput input, TireDefinition tire) => new()
+    public static WheelSpin GroundSpin(in WheelState wheel, in TireInput input, in TireGrip tire) => new()
     {
         Omega0 = wheel.AngularVelocity,
         Inertia = input.Inertia,
@@ -79,7 +100,7 @@ public static class TireModel
     /// by the driveline (<see cref="WheelSpin.Force"/>); <paramref name="input"/>'s drive torque is the
     /// torque the driveline delivered to this wheel.
     /// </summary>
-    public static void Solve(ref WheelState wheel, in TireInput input, TireDefinition tire, float omega, float longitudinalForce, float dt, out float forceX, out float forceY)
+    public static void Solve(ref WheelState wheel, in TireInput input, in TireGrip tire, float omega, float longitudinalForce, float dt, out float forceX, out float forceY)
     {
         var load = input.Load;
         var vx = input.ForwardVelocity;

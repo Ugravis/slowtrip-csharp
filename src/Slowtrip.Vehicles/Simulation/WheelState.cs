@@ -1,4 +1,5 @@
 using System.Numerics;
+using Slowtrip.Sim.Terrain;
 
 namespace Slowtrip.Vehicles.Simulation;
 
@@ -21,6 +22,15 @@ public readonly struct WheelLayout
 
     /// <summary>Compression under static load: nominal ride height.</summary>
     public float StaticCompression { get; init; }
+
+    /// <summary>Normal load on the tire when the vehicle stands level, N.</summary>
+    public float StaticLoad { get; init; }
+
+    /// <summary>Tire spring rate at the reference pressure, N/m: <see cref="StaticLoad"/> over the rated deflection.</summary>
+    public float TireRate { get; init; }
+
+    /// <summary>Tire deflection at which the rim meets the ground, m: the contact turns rigid there.</summary>
+    public float RimDeflection { get; init; }
 }
 
 /// <summary>Mutable state of one wheel, updated every step.</summary>
@@ -62,6 +72,38 @@ public struct WheelState
 
     /// <summary>Longitudinal slip velocity, m/s (wheel surface minus ground). Diagnostic.</summary>
     public float SlipVelocity;
+
+    /// <summary>How far the tire is squashed towards its hub, m: 0 unloaded, up to the rim contact.</summary>
+    public float TireDeflection;
+
+    /// <summary>How far the ground is from filling the contact patch, m (see <see cref="TireContact.Gap"/>).</summary>
+    public float TireGap;
+
+    /// <summary>Hub position along the suspension that balances spring and tire, m of compression: past the travel on the bump stop.</summary>
+    public float HubCompression;
+
+    /// <summary>Speed of <see cref="HubCompression"/> at the last step, m/s.</summary>
+    public float HubRate;
+
+    /// <summary>Whether the tire bears mostly on an edge (a rock, a step's lip) rather than on the ground under the hub.</summary>
+    public bool OnEdge;
+
+    /// <summary>Kind of ground under the contact.</summary>
+    public SurfaceKind Surface;
+
+    /// <summary>A face too steep to ride on (a tall step) against the tire, if any: its normal, zero when none.</summary>
+    public Vector3 WallNormal;
+
+    public Vector3 WallPoint;
+
+    /// <summary>How far the hub stands above it, m, when it is only a lip the wheel is climbing, else 0.</summary>
+    public float WallRise;
+
+    /// <summary>Upward push of the tread rubbing against that wall, N; negative downwards.</summary>
+    public float Climb;
+
+    /// <summary>How far the tire is squashed against that wall, m, up to the rim.</summary>
+    public float WallSquash;
 }
 
 /// <summary>Wheel pose for rendering, in vehicle space.</summary>

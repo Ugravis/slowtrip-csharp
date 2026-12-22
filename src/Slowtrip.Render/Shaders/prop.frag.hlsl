@@ -16,7 +16,7 @@ struct Input
     [[vk::location(0)]] float3 World : TEXCOORD0;
     [[vk::location(1)]] float3 Normal : TEXCOORD1;
     [[vk::location(2)]] nointerpolation float4 Albedo : TEXCOORD2; // a: opacity, blended by the translucent pipeline.
-    [[vk::location(3)]] nointerpolation float Flags : TEXCOORD3; // 1: glows at its albedo, unlit (lamps). 0.5: 1 m grid.
+    [[vk::location(3)]] nointerpolation float Flags : TEXCOORD3; // 1: glows at its albedo, unlit (lamps). 0.5: 1 m grid. -1: faceted (wheels).
 };
 
 // Share of a pixel covered by grid lines of a spacing and width, in meters. Lines keep at least
@@ -42,6 +42,13 @@ float SurfaceGrid(float3 world, float3 n)
 float4 main(Input input) : SV_Target0
 {
     float3 n = normalize(input.Normal); // SNORM8 quantization, interpolation.
+    if (input.Flags < -0.5)
+    {
+        // Faces bent by the vertex shader: their true slope, on the side the vertex normal gives.
+        float3 face = normalize(cross(ddx(input.World), ddy(input.World)));
+        n = dot(face, n) < 0.0 ? -face : face;
+    }
+
     bool emissive = input.Flags > 0.75;
     float3 albedo = input.Albedo.rgb;
     if (input.Flags > 0.25 && !emissive)

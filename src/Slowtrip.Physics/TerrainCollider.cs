@@ -15,9 +15,10 @@ public static class TerrainCollider
         var s = map.Settings;
         var meshes = new StaticMesh[s.ChunksX * s.ChunksZ];
         Parallel.For(0, meshes.Length, chunk => meshes[chunk] = BuildChunk(map, chunk % s.ChunksX, chunk / s.ChunksX));
+        var surface = new TerrainSurface(map);
         foreach (var mesh in meshes)
         {
-            world.AddStaticMesh(mesh);
+            world.AddStaticMesh(mesh, surface);
         }
 
         world.OptimizeBroadPhase();
