@@ -20,6 +20,12 @@ public sealed record VehicleDefinition
     /// <summary>Total mass, wheels included.</summary>
     public required float Mass { get; init; }
 
+    /// <summary>
+    /// What it takes to roll it while another vehicle's cable is on it, over its tires' own resistance, as a share
+    /// of its weight: the wheels turn its axles and gearboxes.
+    /// </summary>
+    public float TowDrag { get; set; } = 0.012f;
+
     public required ChassisDefinition Chassis { get; init; }
 
     /// <summary>Front to rear.</summary>
@@ -38,7 +44,19 @@ public sealed record VehicleDefinition
 
     public HandlingDefinition Handling { get; set; } = new();
 
+    /// <summary>None by default; at most one per bumper, the front one first.</summary>
+    public WinchDefinition[] Winches { get; set; } = [];
+
+    /// <summary>Where the cables of other vehicles hook.</summary>
+    public TowPointDefinition[] TowPoints { get; set; } = [];
+
     public int WheelCount => Axles.Length * 2;
+
+    /// <summary>Top of the ladder frame's rails, where the body sits: 0.25 m over the front wheel centres at ride height.</summary>
+    public float FrameTop => Axles[0].Wheel.Radius + 0.25f;
+
+    /// <summary>Bottom of the bodywork as it looks: on its frame, or down to <see cref="ChassisDefinition.CollisionBottom"/> without one.</summary>
+    public float BodyBottom => Chassis.LadderFrame ? FrameTop : Chassis.CollisionBottom;
 
     /// <summary>Distance between the frontmost and the rearmost axle.</summary>
     public float Wheelbase => Axles[0].Forward - Axles[^1].Forward;

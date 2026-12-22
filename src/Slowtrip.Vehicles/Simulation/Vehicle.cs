@@ -2,6 +2,7 @@ using System.Numerics;
 using Slowtrip.Physics;
 using Slowtrip.Sim.Terrain;
 using Slowtrip.Vehicles.Definitions;
+using Slowtrip.Vehicles.Winching;
 
 namespace Slowtrip.Vehicles.Simulation;
 
@@ -32,6 +33,7 @@ public sealed partial class Vehicle
     private readonly float _fixedSteerPivot;
     private float _rearSteerBlend; // 0..1: how far the rear axles steer.
     private readonly float _tipThreshold; // Side acceleration that lifts the inner wheels of a rigid vehicle, g.
+    private readonly float _fullBraking;
     private readonly float _driveRadius; // Wheel radius of the first always-driven axle.
     private PowertrainState _powertrain;
     private DrivelineState _driveline;
@@ -51,6 +53,7 @@ public sealed partial class Vehicle
     private readonly WheelShape[] _underbodyShapes;
     private readonly UnderbodyContact[] _underbodyContacts;
     private readonly ColliderBox[] _underbodyColliders;
+    private readonly Winch[] _winches;
     private float _tirePressureTarget = Simulation.TirePressure.Reference;
     private readonly TireContact[] _tires; // Per wheel, this step: what its tire meets.
     private readonly TireGrip[] _grip = new TireGrip[Enum.GetValues<SurfaceKind>().Length]; // At the current pressure, per SurfaceKind.
@@ -91,6 +94,7 @@ public sealed partial class Vehicle
             var axle = definition.Axles[a];
             halfTrack = MathF.Min(halfTrack, axle.Track * 0.5f);
             _bogiePartner[a] = definition.BogiePartner(a);
+            _fullBraking += 2f * axle.BrakeTorque / (axle.Wheel.Radius * definition.Mass);
             if (axle.Driven && _driveRadius == 0f)
             {
                 _driveRadius = axle.Wheel.Radius;
@@ -114,6 +118,7 @@ public sealed partial class Vehicle
         _underbodyShapes = Array.ConvertAll(_underbody, p => world.CreateWheelShape(p.Radius, p.HalfWidth));
         _underbodyColliders = UnderbodyBoxes();
         _wheelProxy = world.CreateWheelProxy([.. _wheelColliders, .. _underbodyColliders], position, rotation);
+        _winches = Array.ConvertAll(definition.Winches, w => new Winch(this, w));
         Teleport(position, rotation);
     }
 
@@ -132,6 +137,21 @@ public sealed partial class Vehicle
     public ReadOnlySpan<ColliderBox> UnderbodyColliders => _underbodyColliders;
 
     public PhysicsBody Body { get; }
+
+    /// <summary>In <see cref="VehicleDefinition.Winches"/> order; empty when none is fitted.</summary>
+    public ReadOnlySpan<Winch> Winches => _winches;
+
+    /// <summary>Steering and braking of a vehicle nobody drives, while a cable pulls it. Set by <see cref="WinchSystem"/> every step.</summary>
+    public TowAssist Assist { get; internal set; }
+
+    /// <summary>One of its winches is pulling it along: off the pedals, the brakes stay released. Set by <see cref="WinchSystem"/>.</summary>
+    internal bool WinchPulling { get; set; }
+
+    /// <summary>Deceleration all the service brakes would give with grip to spare, m/s².</summary>
+    internal float FullBraking => _fullBraking;
+
+    /// <summary>One of its winches is reeling in a vehicle free to roll: off the pedals, the driver brakes. Set by <see cref="WinchSystem"/>.</summary>
+    internal bool WinchAnchoring { get; set; }
 
     /// <summary>Driver inputs, read every step. Zero for vehicles nobody drives.</summary>
     public VehicleControls Controls { get; set; }
@@ -295,6 +315,11 @@ public sealed partial class Vehicle
         }
 
         Controls = VehicleControls.None;
+        foreach (var winch in _winches)
+        {
+            winch.Command = WinchCommand.Hold; // The cable stays hooked.
+        }
+
         HandbrakeEngaged = true;
         StopEngine();
         Frozen = true;
@@ -443,6 +468,13 @@ public sealed partial class Vehicle
     {
         position = Vector3.Lerp(_previousPosition, _position, alpha);
         rotation = Quaternion.Slerp(_previousRotation, _rotation, alpha);
+    }
+
+    /// <summary>World position of a point of the body between the last two steps.</summary>
+    public Vector3 InterpolatePoint(Vector3 local, float alpha)
+    {
+        InterpolateBody(alpha, out var position, out var rotation);
+        return position + Vector3.Transform(local, rotation);
     }
 
     /// <summary>

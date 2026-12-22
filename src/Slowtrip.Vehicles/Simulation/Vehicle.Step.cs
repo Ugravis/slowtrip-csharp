@@ -9,6 +9,7 @@ public sealed partial class Vehicle
     private const float Gravity = 9.81f;
     private const float ThrottleRise = 2f;
     private const float ThrottleFall = 5f;
+    private const float AnchorBrake = 0.8f; // While its winch reels in another vehicle.
     private const float BrakeRate = 5f;
     private const float ReverseSwitchSpeed = 0.8f; // Below it, pulling the axis back selects the other direction.
     private const float AirDensity = 1.2f;
@@ -187,7 +188,7 @@ public sealed partial class Vehicle
     }
 
     private bool WantsToMove() =>
-        Controls.Drive != 0f || Controls.Steer != 0f || _steer != 0f || (EngineRunning && !HandbrakeEngaged)
+        Controls.Drive != 0f || (Assist.Active ? _steer != SteerTarget : Controls.Steer != 0f || _steer != 0f) || (EngineRunning && !HandbrakeEngaged)
         || TirePressure != _tirePressureTarget || EngineSettling;
 
     /// <summary>The engine is still coming down to idle, or to a stop: a sleeping vehicle would freeze its speed there.</summary>
@@ -271,7 +272,7 @@ public sealed partial class Vehicle
         float throttle = 0f, brake = 0f;
         var emergency = HandbrakeEngaged && MathF.Abs(ForwardSpeed) > EmergencyFrom;
         _emergencyBlend = Approach(_emergencyBlend, emergency ? 1f : 0f, dt / EmergencyRise);
-        if (drive != 0f || !EngineRunning || HandbrakeEngaged)
+        if (drive != 0f || !EngineRunning || HandbrakeEngaged || WinchPulling)
         {
             ResetCoast();
         }
@@ -281,12 +282,13 @@ public sealed partial class Vehicle
         if (!EngineRunning)
         {
             // Nothing to drive with: either pedal axis only brakes.
-            brake = MathF.Abs(drive);
+            brake = drive == 0f && WinchAnchoring ? AnchorBrake : MathF.Abs(drive);
         }
         else if (drive == 0f)
         {
-            // Off the pedals: coast, then come to rest and stay there (no creep, no rolling away).
-            brake = HandbrakeEngaged ? 0f : CoastBrake(dt);
+            // Off the pedals: coast, then come to rest and stay there (no creep, no rolling away). Not against its own winch.
+            // Reeling in another vehicle: on the brakes, not to be the one that moves.
+            brake = WinchAnchoring ? AnchorBrake : HandbrakeEngaged || WinchPulling ? 0f : CoastBrake(dt);
         }
         else if (_powertrain.Gear >= PowertrainState.Neutral)
         {
@@ -323,7 +325,7 @@ public sealed partial class Vehicle
         // speed stops rising, and a light brake fades in, until it engages; then the brake fades out
         // and the throttle fades back. The driver's own braking still goes through.
         throttle *= LowRangePending ? 0f : 1f - _rangeShiftBlend;
-        brake = MathF.Max(brake, _rangeShiftBlend * RangeShiftBrake);
+        brake = MathF.Max(brake, MathF.Max(_rangeShiftBlend * RangeShiftBrake, Assist.Brake));
 
         Throttle = Approach(Throttle, throttle, (throttle > Throttle ? ThrottleRise : ThrottleFall) * dt);
         Brake = Approach(Brake, brake, BrakeRate * dt);
@@ -353,9 +355,12 @@ public sealed partial class Vehicle
         _holdBlend = 0f;
     }
 
+    /// <summary>Steering asked for, -1..1: the driver's, or along the cable towing the vehicle.</summary>
+    private float SteerTarget => Math.Clamp(Assist.Active ? Assist.Steer / MathF.Max(Definition.Axles[0].MaxSteer * (MathF.PI / 180f), 1e-3f) : Controls.Steer, -1f, 1f);
+
     private void UpdateSteering(float dt)
     {
-        var target = Math.Clamp(Controls.Steer, -1f, 1f);
+        var target = SteerTarget;
         var rate = MathF.Abs(target) > MathF.Abs(_steer) && MathF.Sign(target) != -MathF.Sign(_steer) ? Definition.Handling.SteerRate : Definition.Handling.SteerReturnRate;
         _steer = Approach(_steer, target, rate * dt);
 
@@ -558,6 +563,7 @@ public sealed partial class Vehicle
         var axle = Definition.Axles[_layout[i].Axle];
         var inertia = axle.Wheel.Inertia;
         var brake = (MathF.Max(Brake, _emergencyBlend * EmergencyBrake) * axle.BrakeTorque) + (HandbrakeEngaged ? axle.HandbrakeTorque : 0f);
+        brake += Assist.Active ? Definition.TowDrag * MathF.Max(w.Load, 0f) * axle.Wheel.Radius : 0f;
         if (!w.InContact || w.Load <= 0f)
         {
             _spins[i] = TireModel.AirSpin(w, brake, inertia);
