@@ -1,0 +1,81 @@
+#include <metal_stdlib>
+#include <simd/simd.h>
+
+using namespace metal;
+
+struct Lights
+{
+    float4 LightInfo;
+    float4 Spots[24];
+};
+
+struct Lighting
+{
+    float4 SunDirection;
+    float4 CameraPosition;
+    float4 FogColor;
+};
+
+struct main0_out
+{
+    float4 _entryPointOutput [[color(0)]];
+};
+
+struct main0_in
+{
+    float3 input_World [[user(locn0)]];
+    float3 input_Normal [[user(locn1)]];
+    float4 input_Albedo [[user(locn2), flat]];
+    float input_Flags [[user(locn3), flat]];
+};
+
+fragment main0_out main0(main0_in in [[stage_in]], constant Lighting& _324 [[buffer(0)]], constant Lights& _46 [[buffer(1)]])
+{
+    main0_out out = {};
+    float3 _425 = fast::normalize(in.input_Normal);
+    if (in.input_Flags < (-0.5))
+    {
+        float3 _454 = fast::normalize(cross(dfdx(in.input_World), dfdy(in.input_World)));
+        _425 = select(_454, -_454, bool3(dot(_454, _425) < 0.0));
+    }
+    bool _467 = in.input_Flags > 0.75;
+    float3 _824;
+    if ((in.input_Flags > 0.25) && (!_467))
+    {
+        float3 _549 = abs(_425);
+        float2 _586 = select(select(in.input_World.xy, in.input_World.zy, bool2(_549.x >= _549.z)), in.input_World.xz, bool2((_549.y >= _549.x) && (_549.y >= _549.z)));
+        float2 _603 = fast::max(fwidth(_586), float2(9.9999997473787516355514526367188e-05));
+        float2 _594 = _603;
+        float2 _597 = fast::clamp((((fast::max(float2(0.02999999932944774627685546875), _603) * 0.5) - (abs(fract(_586 + float2(0.5)) - float2(0.5)) * 1.0)) / _603) + float2(0.5), float2(0.0), float2(1.0)) * fast::clamp(float2(0.02999999932944774627685546875) / _603, float2(0.0), float2(1.0));
+        float2 _665 = fast::max(fwidth(_586), float2(9.9999997473787516355514526367188e-05));
+        float2 _656 = _665;
+        float2 _659 = fast::clamp((((fast::max(float2(0.07999999821186065673828125), _665) * 0.5) - (abs(fract((_586 * float2(0.100000001490116119384765625)) + float2(0.5)) - float2(0.5)) * 10.0)) / _665) + float2(0.5), float2(0.0), float2(1.0)) * fast::clamp(float2(0.07999999821186065673828125) / _665, float2(0.0), float2(1.0));
+        _824 = in.input_Albedo.xyz * (1.0 - (0.449999988079071044921875 * fast::max(0.449999988079071044921875 * (fast::max(_597.x, _597.y) * fast::clamp((0.25 / fast::max(_594.x, _594.y)) - 1.0, 0.0, 1.0)), 0.699999988079071044921875 * (fast::max(_659.x, _659.y) * fast::clamp((2.5 / fast::max(_656.x, _656.y)) - 1.0, 0.0, 1.0)))));
+    }
+    else
+    {
+        _824 = in.input_Albedo.xyz;
+    }
+    int _733 = int(_46.LightInfo.x);
+    float3 _826;
+    _826 = float3(0.0);
+    float3 _800;
+    for (int _825 = 0; _825 < _733; _826 = _800, _825++)
+    {
+        int _741 = _825 * 3;
+        float4 _721 = _46.Spots[_741];
+        int _746 = (_825 * 3) + 1;
+        float4 _722 = _46.Spots[_746];
+        int _751 = (_825 * 3) + 2;
+        float4 _723 = _46.Spots[_751];
+        float3 _757 = _46.Spots[_741].xyz - in.input_World;
+        float _760 = dot(_757, _757);
+        float3 _765 = _757 * rsqrt(fast::max(_760, 9.9999997473787516355514526367188e-05));
+        float _771 = fast::clamp(1.0 - (_760 * _721.w), 0.0, 1.0);
+        float _783 = fast::clamp((dot(-_765, _46.Spots[_746].xyz) - _722.w) * _723.w, 0.0, 1.0);
+        _800 = _826 + (_46.Spots[_751].xyz * ((((fast::clamp(dot(_425, _765), 0.0, 1.0) * _771) * _771) * _783) * _783));
+    }
+    out._entryPointOutput = float4(mix(select(_824 * (((float3(1.0, 0.949999988079071044921875, 0.85000002384185791015625) * (fast::clamp((dot(_425, _324.SunDirection.xyz) * 0.5) + 0.5, 0.0, 1.0) * _324.FogColor.w)) + (mix(float3(0.300000011920928955078125, 0.2800000011920928955078125, 0.25), float3(0.550000011920928955078125, 0.64999997615814208984375, 0.800000011920928955078125), float3((_425.y * 0.5) + 0.5)) * _324.SunDirection.w)) + _826), _824, bool3(_467)), _324.FogColor.xyz, float3(1.0 - exp((-length(in.input_World - _324.CameraPosition.xyz)) * _324.CameraPosition.w))), in.input_Albedo.w);
+    return out;
+}
+

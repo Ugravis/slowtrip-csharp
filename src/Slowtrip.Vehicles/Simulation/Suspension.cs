@@ -1,0 +1,79 @@
+using Slowtrip.Vehicles.Definitions;
+
+namespace Slowtrip.Vehicles.Simulation;
+
+/// <summary>Spring, damper and bump-stop forces, plus solid-axle kinematics. Allocation-free.</summary>
+public static class Suspension
+{
+    public const float BumpStopStart = 0.9f; // Fraction of travel where the bump stop engages.
+    private const float BumpStopFactor = 15f; // Bump-stop rate, in spring rates.
+    private const float BogieDroopStop = 0.25f; // Fraction of travel a bogie's axle hangs below its unloaded height, the other one up.
+    private const float LeafFrictionVelocity = 0.03f; // m/s over which leaf friction builds up.
+
+    /// <summary>
+    /// Force pushing the body up at the spring seat, never pulling. <paramref name="compression"/> may
+    /// exceed travel: the bump stop then takes over.
+    /// </summary>
+    public static float SpringForce(SuspensionDefinition s, float compression, float compressionRate) =>
+        SpringForce(s, compression, compressionRate, compression);
+
+    /// <summary>
+    /// The same for a spring bent by <paramref name="flex"/> while its seat is at <paramref name="compression"/>.
+    /// They differ on a bogie, whose pack rocks: it bends by the mean of its two ends (see <see cref="BogieFlex"/>).
+    /// </summary>
+    public static float SpringForce(SuspensionDefinition s, float compression, float compressionRate, float flex)
+    {
+        var spring = s.Stiffness * MathF.Max(flex, 0f);
+        var force = spring + (s.Damping * compressionRate);
+        if (s.Spring == SpringKind.Leaf)
+        {
+            force += s.LeafFriction * spring * Math.Clamp(compressionRate / LeafFrictionVelocity, -1f, 1f);
+        }
+
+        var bump = compression - (BumpStopStart * s.Travel);
+        if (bump > 0f)
+        {
+            force += BumpStopFactor * s.Stiffness * bump * (1f + (bump / s.Travel));
+        }
+
+        return MathF.Max(force, 0f);
+    }
+
+    /// <summary>
+    /// Where a wheel nothing holds is after <paramref name="dt"/>: its spring pushes it from
+    /// <paramref name="compression"/> towards <paramref name="droop"/> as fast as its damper lets it.
+    /// </summary>
+    public static float Fall(SuspensionDefinition s, float compression, float droop, float dt) =>
+        droop + ((compression - droop) * s.Damping / (s.Damping + (s.Stiffness * dt)));
+
+    /// <summary>
+    /// Solid axle: compression a hanging wheel reaches when the other is at <paramref name="other"/>,
+    /// i.e. where its spring reaches full extension. Negative: the wheel hangs past its own droop.
+    /// <paramref name="springRatio"/> is spring track / wheel track.
+    /// </summary>
+    public static float SolidAxleDroop(float other, float springRatio) =>
+        -other * (1f - springRatio) / (1f + springRatio);
+
+    /// <summary>How much a bogie's leaf pack bends, from the seat compressions at its two ends: rocking alone does not bend it.</summary>
+    public static float BogieFlex(float end, float otherEnd) => (end + otherEnd) * 0.5f;
+
+    /// <summary>
+    /// Bogie: where a seat with no load goes when the pack's other end is at <paramref name="otherEnd"/>. The
+    /// pack rocks and pushes it down, as far as its droop stop.
+    /// </summary>
+    public static float BogieDroop(SuspensionDefinition s, float otherEnd) =>
+        -Math.Clamp(otherEnd, 0f, BogieDroopStop * s.Travel);
+
+    /// <summary>Beam axle: compression of a hanging wheel whose seat hangs at <paramref name="seat"/>, the other wheel at <paramref name="other"/>.</summary>
+    public static float BeamDroop(float other, float springRatio, float seat) =>
+        SolidAxleDroop(other, springRatio) + (2f * seat / (1f + springRatio));
+
+    /// <summary>Solid axle: spring compressions at the two seats from the two wheel compressions.</summary>
+    public static void SolidAxleSprings(float left, float right, float springRatio, out float springLeft, out float springRight)
+    {
+        var mean = (left + right) * 0.5f;
+        var half = springRatio * (left - right) * 0.5f;
+        springLeft = mean + half;
+        springRight = mean - half;
+    }
+}

@@ -1,0 +1,77 @@
+// Off-road truck, 6x4 or 6x6: leaf-sprung solid axle at the front, two solid axles on a leaf-sprung bogie (walking beam) at the rear.
+{
+  "id": "truck_6x6",
+  "nameKey": "VehicleTruck6x6",
+  "mass": 8800,
+  "chassis": {
+    "length": 7.2,
+    "width": 2.3,
+    "height": 2.66,
+    "collisionBottom": 0.74,
+    "bodyForward": 0.4,
+    "centerOfMassHeight": 1.15,
+    "centerOfMassForward": 0.0,
+    "cabLength": 1.8,
+    "cabForward": 2.5,
+    "cabInset": 0.1,
+    "beltHeight": 1.56,
+    "dragArea": 4.8,
+    // Cargo box.
+    "boxes": [{ "length": 4.2, "width": 2.3, "bottom": 1.56, "top": 2.76, "forward": -1.0 }]
+  },
+  // Over the front axle.
+  "driver": { "eyeOffset": 0.68, "eyeHeight": 2.35, "eyeForward": 2.9 },
+  "lights": {
+    // Front and rear faces of the body: bodyForward 0.4 +/- length 7.2 / 2.
+    "head": { "offset": 0.88, "height": 1.15, "forward": 4.005 },
+    "tail": { "offset": 0.95, "height": 1.1, "forward": -3.205, "width": 0.3 },
+    "headRange": 50
+  },
+  "axles": [
+    {
+      "forward": 2.4,
+      "track": 1.95,
+      "maxSteer": 32,
+      "driven": false,
+      "brakeTorque": 9000,
+      "suspension": { "kind": "SolidAxle", "spring": "Leaf", "stiffness": 130000, "damping": 10800, "travel": 0.3, "rollCenterHeight": 0.8, "springTrack": 1.1, "leafLength": 1.6, "leafWidth": 0.09 },
+      "wheel": { "radius": 0.59, "width": 0.4, "inertia": 22, "rimRadius": 0.27 }
+    },
+    {
+      "forward": -1.0,
+      "track": 1.95,
+      "driven": true,
+      "brakeTorque": 6500,
+      "handbrakeTorque": 6000,
+      "suspension": { "kind": "Bogie", "spring": "Leaf", "stiffness": 95000, "damping": 7800, "travel": 0.4, "rollCenterHeight": 0.8, "springTrack": 1.2, "leafWidth": 0.1 },
+      "wheel": { "radius": 0.59, "width": 0.4, "inertia": 22, "rimRadius": 0.27 }
+    },
+    {
+      "forward": -2.4,
+      "track": 1.95,
+      "driven": true,
+      "brakeTorque": 6500,
+      "handbrakeTorque": 6000,
+      "suspension": { "kind": "Bogie", "spring": "Leaf", "stiffness": 95000, "damping": 7800, "travel": 0.4, "rollCenterHeight": 0.8, "springTrack": 1.2, "leafWidth": 0.1 },
+      "wheel": { "radius": 0.59, "width": 0.4, "inertia": 22, "rimRadius": 0.27 }
+    }
+  ],
+  // 7 L diesel: narrow rev band, so more, closer gears.
+  "powertrain": {
+    "maxTorque": 1100,
+    "peakTorqueRpm": 1400,
+    "idleRpm": 650,
+    "maxRpm": 2600,
+    "engineInertia": 1.2,
+    "gears": [4.98, 4.12, 3.42, 2.88, 2.33, 1.89, 1.53, 1.24, 1.0],
+    "reverseGear": 4.8,
+    "finalDrive": 5.3,
+    "shiftUpRpm": 2250,
+    "shiftDownRpm": 1200,
+    "converterStallRatio": 1.9,
+    "stallRpm": 1500
+  },
+  "driveline": { "fourWheelDrive": true, "diffLocks": true, "lowRangeRatio": 2.2, "lowRangeMaxGear": 7 },
+  "handling": { "rollAssist": 0.2, "steerTipShare": 0.6, "driftAngle": 0, "steerRate": 1.6, "steerReturnRate": 2.5 },
+  "tire": { "friction": 1.0, "lateralStiffness": 26, "ratedDeflection": 0.035, "treadDepth": 0.03 }
+}

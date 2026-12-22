@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Rigid-body physics over Jolt. Simulation side: no reference to SDL, rendering or UI. -->
+  <PropertyGroup>
+    <IsAotCompatible>true</IsAotCompatible>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="JoltPhysicsSharp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Slowtrip.Sim/Slowtrip.Sim.csproj" />
+  </ItemGroup>
+</Project>

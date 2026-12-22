@@ -1,0 +1,156 @@
+using SDL;
+using Slowtrip.App.Localization;
+
+namespace Slowtrip.App.Gui;
+
+/// <summary>Options of the quick menu, in display order. Values are <see cref="Slowtrip.Input.MenuHit"/> item ids.</summary>
+public enum QuickAction
+{
+    // Mechanics.
+    FourWheelDrive,
+    DiffLock,
+    LowRange,
+    RearSteer,
+
+    // General.
+    GetIn,
+    Engine,
+    Handbrake,
+    Headlights,
+    View,
+    Recover,
+    Exit,
+    Fly,
+    DropHere,
+    BackToPlayer,
+    NextVehicle,
+
+    // Tire pressure presets, in TirePressurePreset order.
+    PressureRoad,
+    PressureGravel,
+    PressureMud,
+    PressureRock,
+    PressureSand,
+}
+
+/// <summary>What the quick menu offers now, one bit per <see cref="QuickAction"/>. Rebuilt every frame it is open.</summary>
+public struct QuickMenuContent
+{
+    /// <summary>Options offered.</summary>
+    public ulong Shown { get; private set; }
+
+    /// <summary>Toggles that are on.</summary>
+    public ulong On { get; private set; }
+
+    /// <summary>Asked for, waiting to engage.</summary>
+    public ulong Pending { get; private set; }
+
+    /// <summary>Shows the tire pressure slider and presets.</summary>
+    public bool Tires { get; private set; }
+
+    /// <summary>Pressure now, bar.</summary>
+    public float Pressure { get; private set; }
+
+    /// <summary>Pressure asked for, bar.</summary>
+    public float PressureTarget { get; private set; }
+
+    public void Add(QuickAction action, bool on = false, bool pending = false)
+    {
+        var bit = 1UL << (int)action;
+        Shown |= bit;
+        On |= on ? bit : 0;
+        Pending |= pending ? bit : 0;
+    }
+
+    public void SetTires(float pressure, float target)
+    {
+        Tires = true;
+        Pressure = pressure;
+        PressureTarget = target;
+    }
+}
+
+/// <summary>Fixed traits of each <see cref="QuickAction"/>.</summary>
+internal static class QuickActions
+{
+    public const QuickAction FirstGeneral = QuickAction.GetIn;
+    public const QuickAction FirstPreset = QuickAction.PressureRoad;
+    public const int PresetCount = 5;
+
+    /// <summary>A state the player flips back and forth: may be run by dragging across it. Others change the view or the vehicle.</summary>
+    public static bool IsToggle(QuickAction action) => action < FirstGeneral
+        || action is QuickAction.Engine or QuickAction.Handbrake or QuickAction.Headlights;
+
+    public static TextId Label(QuickAction action, bool on) => action switch
+    {
+        QuickAction.FourWheelDrive => TextId.HudFourWheelDrive,
+        QuickAction.DiffLock => TextId.HudDiffLock,
+        QuickAction.LowRange => TextId.HudLowRange,
+        QuickAction.RearSteer => TextId.HudRearSteer,
+        QuickAction.GetIn => TextId.InteractDrive,
+        QuickAction.Engine => on ? TextId.QuickEngineStop : TextId.QuickEngineStart,
+        QuickAction.Handbrake => TextId.ControlHandbrake,
+        QuickAction.Headlights => TextId.ControlHeadlights,
+        QuickAction.View => TextId.ControlView,
+        QuickAction.Recover => TextId.QuickRecover,
+        QuickAction.Exit => TextId.QuickExit,
+        QuickAction.Fly => TextId.QuickFly,
+        QuickAction.DropHere => TextId.ControlDrop,
+        QuickAction.BackToPlayer => TextId.ControlBackToPlayer,
+        QuickAction.NextVehicle => TextId.QuickNextVehicle,
+        QuickAction.PressureGravel => TextId.HudPressureGravel,
+        QuickAction.PressureMud => TextId.HudPressureMud,
+        QuickAction.PressureRock => TextId.HudPressureRock,
+        QuickAction.PressureSand => TextId.HudPressureSand,
+        _ => TextId.HudPressureRoad,
+    };
+
+    public static ReadOnlySpan<byte> Icon(QuickAction action) => action switch
+    {
+        QuickAction.FourWheelDrive => LucideIcons.Cog,
+        QuickAction.DiffLock => LucideIcons.Lock,
+        QuickAction.LowRange => LucideIcons.Turtle,
+        QuickAction.RearSteer => LucideIcons.ShipWheel,
+        QuickAction.GetIn => LucideIcons.LogIn,
+        QuickAction.Engine => LucideIcons.Power,
+        QuickAction.Handbrake => LucideIcons.ParkingSquare,
+        QuickAction.Headlights => LucideIcons.Lightbulb,
+        QuickAction.View => LucideIcons.SwitchCamera,
+        QuickAction.Recover => LucideIcons.RotateCcw,
+        QuickAction.Exit => LucideIcons.LogOut,
+        QuickAction.Fly => LucideIcons.Plane,
+        QuickAction.DropHere => LucideIcons.PlaneLanding,
+        QuickAction.BackToPlayer => LucideIcons.Undo,
+        _ => LucideIcons.ArrowRightLeft,
+    };
+
+    /// <summary>Key doing the same: a letter named after the keyboard layout, or <paramref name="name"/> when not empty.</summary>
+    public static SDL_Scancode Key(QuickAction action, out ReadOnlySpan<byte> name)
+    {
+        name = action switch
+        {
+            QuickAction.FourWheelDrive => "1"u8,
+            QuickAction.DiffLock => "2"u8,
+            QuickAction.LowRange => "3"u8,
+            QuickAction.RearSteer => "4"u8,
+            QuickAction.NextVehicle => "Tab"u8,
+            _ => default,
+        };
+        return action switch
+        {
+            QuickAction.FourWheelDrive => SDL_Scancode.SDL_SCANCODE_1,
+            QuickAction.DiffLock => SDL_Scancode.SDL_SCANCODE_2,
+            QuickAction.LowRange => SDL_Scancode.SDL_SCANCODE_3,
+            QuickAction.RearSteer => SDL_Scancode.SDL_SCANCODE_4,
+            QuickAction.GetIn => SDL_Scancode.SDL_SCANCODE_E,
+            QuickAction.Engine => SDL_Scancode.SDL_SCANCODE_I,
+            QuickAction.Handbrake => SDL_Scancode.SDL_SCANCODE_P,
+            QuickAction.Headlights => SDL_Scancode.SDL_SCANCODE_L,
+            QuickAction.View => SDL_Scancode.SDL_SCANCODE_V,
+            QuickAction.Recover => SDL_Scancode.SDL_SCANCODE_R,
+            QuickAction.Exit => SDL_Scancode.SDL_SCANCODE_C,
+            QuickAction.NextVehicle => SDL_Scancode.SDL_SCANCODE_TAB,
+            _ => SDL_Scancode.SDL_SCANCODE_F,
+        };
+    }
+}

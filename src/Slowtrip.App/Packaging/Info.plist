@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key><string>io.github.ugravis.slowtrip</string>
+  <key>CFBundleName</key><string>slowtrip</string>
+  <key>CFBundleDisplayName</key><string>slowtrip</string>
+  <key>CFBundleExecutable</key><string>slowtrip</string>
+  <key>CFBundleIconFile</key><string>slowtrip</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+  <key>CFBundleShortVersionString</key><string>@SHORT_VERSION@</string>
+  <key>CFBundleVersion</key><string>@SHORT_VERSION@</string>
+  <key>LSMinimumSystemVersion</key><string>15.0</string>
+  <!-- No LSApplicationCategoryType: a games category dropped the benchmark from 60 to 40 fps (M2, macOS 26). -->
+  <key>NSHighResolutionCapable</key><true/>
+</dict>
+</plist>

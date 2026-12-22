@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Slowtrip.Localization/Slowtrip.Localization.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The game's real string tables: checked for parity against TextId. -->
+    <Compile Include="../../src/Slowtrip.App/Localization/TextId.cs" Link="Game/TextId.cs" />
+    <None Include="../../src/Slowtrip.App/Assets/Locales/*.json" Link="Locales/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,137 @@
+#include <metal_stdlib>
+#include <simd/simd.h>
+
+using namespace metal;
+
+struct Wheel
+{
+    float4x4 Knuckle;
+    float4 Size;
+    float4 Motion;
+    float4 TireColor;
+    float4 RimColor;
+    float4 Ground[16];
+};
+
+struct Frame
+{
+    float4x4 ViewProj;
+};
+
+struct main0_out
+{
+    float3 _entryPointOutput_World [[user(locn0)]];
+    float3 _entryPointOutput_Normal [[user(locn1)]];
+    float4 _entryPointOutput_Albedo [[user(locn2)]];
+    float _entryPointOutput_Flags [[user(locn3)]];
+    float4 gl_Position [[position]];
+};
+
+struct main0_in
+{
+    float4 input_Place [[attribute(0)]];
+    float4 input_Normal [[attribute(1)]];
+    float4 input_Color [[attribute(2)]];
+};
+
+vertex main0_out main0(main0_in in [[stage_in]], constant Frame& _339 [[buffer(0)]], constant Wheel& _41 [[buffer(1)]])
+{
+    main0_out out = {};
+    float _445 = in.input_Place.y + _41.Motion.x;
+    float _450 = in.input_Place.x * _41.Size.y;
+    float _1058;
+    float _1060;
+    float3 _1064;
+    if (in.input_Place.w > 0.5)
+    {
+        float _464 = _445 * 0.15915493667125701904296875;
+        float _470 = (_464 - floor(_464)) * 6.283185482025146484375;
+        float _476 = fast::clamp((in.input_Place.x * 1.111111164093017578125) + 1.0, 0.0, 2.0);
+        float _1052;
+        do
+        {
+            float _643 = ((3.1415927410125732421875 - _470) * 4.774648189544677734375) + 10.0;
+            if ((_643 <= 0.0) || (_643 >= 20.0))
+            {
+                _1052 = _41.Size.x;
+                break;
+            }
+            int _654 = int(_643);
+            int _657 = min(int(_476), 1);
+            int _706 = (_657 * 21) + _654;
+            int _719 = (_657 * 21) + (_654 + 1);
+            int _732 = ((_657 + 1) * 21) + _654;
+            int _745 = ((_657 + 1) * 21) + (_654 + 1);
+            float2 _637 = mix(float2(_41.Ground[_706 >> 2][_706 & 3], _41.Ground[_719 >> 2][_719 & 3]), float2(_41.Ground[_732 >> 2][_732 & 3], _41.Ground[_745 >> 2][_745 & 3]), float2(_476 - float(_657)));
+            _1052 = fast::clamp(mix(_637.x, _637.y, _643 - float(_654)), _41.Size.w, _41.Size.x);
+            break;
+        } while(false);
+        float _1059;
+        if (in.input_Place.z < 1.0)
+        {
+            float _1053;
+            do
+            {
+                float _773 = ((2.932153224945068359375 - _470) * 4.774648189544677734375) + 10.0;
+                if ((_773 <= 0.0) || (_773 >= 20.0))
+                {
+                    _1053 = _41.Size.x;
+                    break;
+                }
+                int _784 = int(_773);
+                int _787 = min(int(_476), 1);
+                int _836 = (_787 * 21) + _784;
+                int _849 = (_787 * 21) + (_784 + 1);
+                int _862 = ((_787 + 1) * 21) + _784;
+                int _875 = ((_787 + 1) * 21) + (_784 + 1);
+                float2 _767 = mix(float2(_41.Ground[_836 >> 2][_836 & 3], _41.Ground[_849 >> 2][_849 & 3]), float2(_41.Ground[_862 >> 2][_862 & 3], _41.Ground[_875 >> 2][_875 & 3]), float2(_476 - float(_787)));
+                _1053 = fast::clamp(mix(_767.x, _767.y, _773 - float(_784)), _41.Size.w, _41.Size.x);
+                break;
+            } while(false);
+            float _1054;
+            do
+            {
+                float _903 = ((3.351032257080078125 - _470) * 4.774648189544677734375) + 10.0;
+                if ((_903 <= 0.0) || (_903 >= 20.0))
+                {
+                    _1054 = _41.Size.x;
+                    break;
+                }
+                int _914 = int(_903);
+                int _917 = min(int(_476), 1);
+                int _966 = (_917 * 21) + _914;
+                int _979 = (_917 * 21) + (_914 + 1);
+                int _992 = ((_917 + 1) * 21) + _914;
+                int _1005 = ((_917 + 1) * 21) + (_914 + 1);
+                float2 _897 = mix(float2(_41.Ground[_966 >> 2][_966 & 3], _41.Ground[_979 >> 2][_979 & 3]), float2(_41.Ground[_992 >> 2][_992 & 3], _41.Ground[_1005 >> 2][_1005 & 3]), float2(_476 - float(_917)));
+                _1054 = fast::clamp(mix(_897.x, _897.y, _903 - float(_914)), _41.Size.w, _41.Size.x);
+                break;
+            } while(false);
+            _1059 = _450 + ((((sign(_450) * (fast::min(0.85000002384185791015625 * (_41.Size.x - ((((_1052 * 2.0) + _1053) + _1054) * 0.25)), 0.37999999523162841796875 * _41.Size.y) + (0.0500000007450580596923828125 * _41.Size.y))) * 4.0) * in.input_Place.z) * (1.0 - in.input_Place.z));
+        }
+        else
+        {
+            _1059 = _450;
+        }
+        _1064 = _41.TireColor.xyz;
+        _1060 = (in.input_Place.z > 1.5) ? _1052 : mix(_41.Size.z, _1052 - _41.Motion.y, in.input_Place.z);
+        _1058 = _1059;
+    }
+    else
+    {
+        _1064 = _41.RimColor.xyz;
+        _1060 = in.input_Place.z * _41.Size.z;
+        _1058 = _450;
+    }
+    float _547 = sin(_41.Motion.x);
+    float _550 = cos(_41.Motion.x);
+    float3 _435 = in.input_Normal.xyz;
+    float4 _586 = _41.Knuckle * float4(_1058, cos(_445) * _1060, (-sin(_445)) * _1060, 1.0);
+    out.gl_Position = _339.ViewProj * float4(_586.xyz, 1.0);
+    out._entryPointOutput_World = _586.xyz;
+    out._entryPointOutput_Normal = (_41.Knuckle * float4(_435.x, (_435.y * _550) + (_435.z * _547), (_435.z * _550) - (_435.y * _547), 0.0)).xyz;
+    out._entryPointOutput_Albedo = float4(_1064 * in.input_Color.xyz, 1.0);
+    out._entryPointOutput_Flags = -1.0;
+    return out;
+}
+

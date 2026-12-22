@@ -4,6 +4,16 @@
 
 Game in C# — SDL3, SDL_GPU, Jolt. Target: stable 60 fps on desktop.
 
+## Install
+
+Download the file for your system from the [releases](https://github.com/Ugravis/slowtrip-csharp/releases).
+The builds are not signed, so the first launch needs a confirmation:
+
+- **Windows 11** (x64): run `slowtrip-…-setup.exe`; on the SmartScreen warning, *More info* > *Run anyway*. `…-portable.zip` runs without installing.
+- **macOS 15+** (Apple silicon): open the `.dmg`, drag slowtrip to Applications and open it; dismiss the warning, then *System Settings* > *Privacy & Security* > *Open Anyway*.
+
+Windows needs a graphics driver with Vulkan support. There is no Linux release yet: build from source.
+
 ## Build
 
 Requires the .NET 10 SDK (see `global.json`).
@@ -12,12 +22,59 @@ Requires the .NET 10 SDK (see `global.json`).
 dotnet build Slowtrip.slnx
 dotnet test --solution Slowtrip.slnx
 dotnet run --project src/Slowtrip.App
+dotnet run --project src/Slowtrip.App -- --benchmark 10   # uncapped, prints frame stats
 ```
+
+Each launch uses a random terrain seed (shown in the dev panel); pass `--seed <n>` to reproduce one.
+
+Driving: the game starts in a vehicle (the heavy pickup, coil axle at the front, leaf axle at the rear), parked with the others
+on the spawn, lightest on the left. WASD (ZQSD on AZERTY) or the arrows drive: forward/back are
+throttle or brake depending on the direction of travel (automatic gearbox, reverse engaged at
+standstill), left/right steer, Shift (held) drifts. I starts or stops the engine, P toggles the parking brake
+(throttle under it revs the engine, clutch open: release it to launch), Tab /
+Shift+Tab switch to the next / previous vehicle. The camera follows behind; drag to orbit, wheel to
+zoom. V switches between this chase view and the driver's eyes (first person: look around the cab
+with the mouse, the view rolls with the vehicle and swings back to the road while driving). C gets out, at any speed: the vehicle freezes
+(engine off, parking brake on).
+
+On foot (first person, 1.80 m like the mannequin): WASD walk, Shift runs, C (held) crouches, Space
+jumps (held, it keeps jumping). Vehicles block you with their collision shape (lower body and cab, the
+same boxes as their physics), tilt included; you can stand on the roof, the hood or the bed.
+Released keys leave a short glide (about 0.6 m from a run, 0.25 m from a walk). Facing a vehicle within reach, a "E - Drive" prompt shows on it: E takes its wheel. The
+vehicle looked at wins, never one behind you. Esc frees the cursor here too, a click captures it.
+
+F switches from the player (driving or on foot) to the fly camera. F again drops you on foot right
+under the fly camera (you fall to the ground); Shift+F or Cmd+F (Ctrl+F) instead takes you back where
+you were, at the wheel or on foot. The Player button of the Quick actions panel does the same.
+
+Fly camera: the mouse is captured and moving it looks around. Esc frees the cursor;
+while free, left-drag looks around (the cursor stays put) and a plain left click (outside the UI)
+captures it again. Cmd (macOS) / Ctrl with + / - / 0 zooms the UI in, out, or back to 100%.
+WASD moves horizontally, Space up, C down, Shift to boost, mouse wheel for speed,
+F1 to cycle the performance overlay (compact FPS and frame-time graph by default, full, hidden), F2 the dev panel (terrain seed, biome parameters, regenerate, view), F4 to cycle terrain views (normal, biomes, altitude, slope), F5 to toggle contour lines, F3 to toggle chunk borders and info (or start with `--chunks`), F7 to cycle colliders, then colliders with terrain, then nothing (or start with `--colliders`): every collider but the heightmap (vehicle bodies, wheel stand-ins and suspension rays, cones, course obstacles, the pedestrian's cylinder on foot), then the heightmap collision mesh of the camera's chunk. The dev panel holds both toggles, the vehicles' centre of mass (on by default, a small sphere in the mannequin's colour), the sun and ambient light, and the UI zoom. The game holds still, without a menu, while its window has no focus, and carries on when it gets it back. F6 (or Camera mode in the Quick actions panel, top right) switches to and from the Map camera: Map shows the whole map from above without fog; drag orbits, shift + drag or right drag pans, wheel zooms. Map (Quick actions panel, or start with `--map world|lab`) switches between Lab (the default: flat grey floor with a 1 m grid, red X and blue Z axes through the centre) and World (procedural relief). Both share the flat spawn at the map centre, outlined in white, sized to hold the parking row (one white-lined slot per vehicle, all sized for the largest) with a 1.80 m reference mannequin ahead of it, near the front (+Z) edge. Maps are independent: each keeps its terrain, props and camera poses while the other is shown (frozen, not simulated); a map is generated on its first visit.
+Close the window (Cmd+Q / Alt+F4) to quit.
+
+### Shaders
+
+Shaders are written in HLSL (`src/Slowtrip.Render/Shaders`) and compiled to SPIR-V and MSL.
+Compiled outputs are committed, so a normal build needs no shader toolchain. After editing a shader:
+
+```sh
+brew install glslang spirv-cross   # once
+./scripts/compile-shaders.sh
+```
+
+### Icon
+
+The source is `src/Slowtrip.App/Assets/Icon/slowtrip.svg`. After editing it, run `./scripts/build-icons.sh` (macOS)
+and commit the outputs.
+
+### Release builds
 
 Daily builds run on the JIT. NativeAOT is only used for releases:
 
 ```sh
-dotnet publish src/Slowtrip.App -c Release -r <rid>   # linux-x64, win-x64, osx-arm64
+dotnet publish src/Slowtrip.App -c Release -r <rid>   # win-x64, osx-arm64
 ```
 
 ## Layout
@@ -25,7 +82,11 @@ dotnet publish src/Slowtrip.App -c Release -r <rid>   # linux-x64, win-x64, osx-
 | Path | Role |
 |---|---|
 | `src/Slowtrip.Sim` | Simulation. No reference to rendering, SDL or UI. Testable headless. |
-| `src/Slowtrip.App` | Entry point, windowing, rendering. |
+| `src/Slowtrip.Physics` | Jolt rigid-body physics (JoltPhysicsSharp): world, bodies, ray casts, terrain collider. No SDL, rendering or UI. |
+| `src/Slowtrip.Vehicles` | Vehicle simulation: JSON definitions (`src/Slowtrip.App/Assets/Vehicles`), suspensions, tires, powertrain, parking. Testable headless. |
+| `src/Slowtrip.Gameplay` | Player-scale gameplay: walking character (terrain, obstacle boxes), interaction targeting. Pure math, testable headless. |
+| `src/Slowtrip.Render` | SDL_GPU rendering (terrain, props, dev vehicles, Dear ImGui). Reads sim state, never writes it. |
+| `src/Slowtrip.App` | Entry point, window, main loop, input, debug overlay. |
 | `tests/` | Unit tests (xUnit v3). |
 
 ## Workflow
@@ -34,7 +95,7 @@ Gitflow + Conventional Commits.
 
 - `feature/*`, `fix/*` → PR into `develop`
 - `release/x.y.z`, `hotfix/*` → PR into `main`, then back into `develop`
-- Tag `vX.Y.Z` on `main` → NativeAOT release (Linux, Windows, macOS)
+- Tag `vX.Y.Z` on `main` → NativeAOT release (Windows, macOS)
 
 CI: Linux on every PR. macOS and Windows on `main` only.
 

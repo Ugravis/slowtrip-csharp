@@ -1,4 +1,90 @@
-using Slowtrip.Sim;
+using Slowtrip.App;
+using Slowtrip.App.Localization;
+using Slowtrip.App.Platform;
 
-var clock = new SimClock(1.0 / 60.0);
-Console.WriteLine($"slowtrip — sim step {clock.Step * 1000:F2} ms");
+using Slowtrip.Sim.Terrain;
+
+// Usage: slowtrip [--play] [--map lab|world] [--benchmark <seconds>] [--seed <n>] [--chunks] [--colliders] [--quick-menu]
+//   --play:      starts in game, skipping the start menu (implied by --benchmark; Debug: see DevSettings).
+//   --map:       map a game starts on: lab (flat grey grid, default) or world (procedural relief).
+//   --benchmark: runs uncapped (no VSync) for N seconds, then prints frame statistics.
+//                Uses the default seed unless --seed is given, so runs stay comparable.
+//   --seed:      terrain seed. Without it (and outside benchmarks), a random seed per launch.
+//   --chunks:    starts with chunk borders visible (same as F3).
+//   --colliders: starts with collision shapes visible (same as F7).
+//   --quick-menu: keeps the quick menu open, as if X were held (to measure or tune it).
+//   --view:      starts in a terrain view: normal, biomes, altitude or slope (same as F4).
+//   --contours:  starts with contour lines (same as F5).
+//   --info:      prints the version and the startup language, then exits without opening a window.
+if (args.Contains("--info"))
+{
+    UiText.Load();
+    Console.WriteLine($"slowtrip {typeof(Game).Assembly.GetName().Version}, language: {UiText.Language}");
+    return 0;
+}
+
+var benchmarkSeconds = 0.0;
+ulong? seedArg = null;
+var map = MapKind.Lab;
+var view = Slowtrip.Render.Terrain.TerrainViewMode.Normal;
+for (var i = 0; i < args.Length - 1; i++)
+{
+    if (args[i] == "--benchmark")
+    {
+        benchmarkSeconds = double.Parse(args[i + 1], System.Globalization.CultureInfo.InvariantCulture);
+    }
+    else if (args[i] == "--view")
+    {
+        view = Enum.Parse<Slowtrip.Render.Terrain.TerrainViewMode>(args[i + 1], ignoreCase: true);
+    }
+    else if (args[i] == "--map")
+    {
+        map = Enum.Parse<MapKind>(args[i + 1], ignoreCase: true);
+    }
+    else if (args[i] == "--seed")
+    {
+        seedArg = ulong.Parse(args[i + 1], System.Globalization.CultureInfo.InvariantCulture);
+    }
+}
+
+var seed = seedArg ?? (benchmarkSeconds > 0 ? TerrainSettings.World.Seed : (ulong)Random.Shared.NextInt64());
+
+#if DEBUG
+const bool gpuDebug = true;
+const bool devSkipStartMenu = DevSettings.SkipStartMenu;
+#else
+const bool gpuDebug = false;
+const bool devSkipStartMenu = false; // DevSettings apply to Debug builds only.
+#endif
+
+var options = new GameOptions(map, seed)
+{
+    SkipStartMenu = devSkipStartMenu || benchmarkSeconds > 0 || args.Contains("--play"),
+    ShowChunks = args.Contains("--chunks"),
+    ShowColliders = args.Contains("--colliders"),
+    ShowQuickMenu = args.Contains("--quick-menu"),
+    View = view,
+    Contours = args.Contains("--contours"),
+};
+
+try
+{
+    using var game = new Game(gpuDebug, options);
+    if (benchmarkSeconds > 0)
+    {
+        game.SetVSync(false);
+    }
+
+    game.Run(benchmarkSeconds);
+
+    if (benchmarkSeconds > 0)
+    {
+        Console.WriteLine($"slowtrip benchmark ({benchmarkSeconds:F0} s, seed {seed}): {game.Summary()}");
+    }
+    return 0;
+}
+catch (Exception exception)
+{
+    FatalError.Show(exception);
+    return 1;
+}

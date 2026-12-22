@@ -1,0 +1,530 @@
+namespace Slowtrip.Vehicles.Definitions;
+
+/// <summary>
+/// Description of a vehicle model, loaded from JSON; treat as read-only once loaded. Optional values
+/// with a default use <c>set</c>: the JSON source generator would reset <c>init</c> ones to zero. Lengths in meters, masses in kg,
+/// torques in N·m, angles in degrees.
+/// <para>
+/// Vehicle space: X right, Y up, -Z forward. Origin on the ground, midway between the frontmost
+/// and rearmost axles, at nominal ride height (static load on level ground).
+/// </para>
+/// </summary>
+public sealed record VehicleDefinition
+{
+    /// <summary>Stable identifier, e.g. "pickup_ifs".</summary>
+    public required string Id { get; init; }
+
+    /// <summary>Localization key of the display name.</summary>
+    public required string NameKey { get; init; }
+
+    /// <summary>Total mass, wheels included.</summary>
+    public required float Mass { get; init; }
+
+    public required ChassisDefinition Chassis { get; init; }
+
+    /// <summary>Front to rear.</summary>
+    public required AxleDefinition[] Axles { get; init; }
+
+    public required PowertrainDefinition Powertrain { get; init; }
+
+    /// <summary>Driver-selectable driveline options; none fitted by default.</summary>
+    public DrivelineDefinition Driveline { get; set; } = new();
+
+    public TireDefinition Tire { get; set; } = new();
+
+    public required LightsDefinition Lights { get; init; }
+
+    public DriverDefinition Driver { get; set; } = new();
+
+    public HandlingDefinition Handling { get; set; } = new();
+
+    public int WheelCount => Axles.Length * 2;
+
+    /// <summary>Distance between the frontmost and the rearmost axle.</summary>
+    public float Wheelbase => Axles[0].Forward - Axles[^1].Forward;
+
+    /// <summary>
+    /// The point the vehicle turns about, distance ahead of the origin: the middle of the axles that do not
+    /// steer (rear-steered ones held straight).
+    /// </summary>
+    public float FixedSteerPivot
+    {
+        get
+        {
+            var sum = 0f;
+            var count = 0;
+            foreach (var axle in Axles)
+            {
+                if (!axle.FrontSteered)
+                {
+                    sum += axle.Forward;
+                    count++;
+                }
+            }
+
+            return count > 0 ? sum / count : Axles[^1].Forward;
+        }
+    }
+
+    /// <summary>The engine drives this axle, always or once four-wheel drive is engaged: it has a differential.</summary>
+    public bool HasDifferential(int axle) => Axles[axle].Driven || Driveline.FourWheelDrive;
+
+    /// <summary>
+    /// The other axle of the bogie <paramref name="axle"/> belongs to, -1 when it is not on one. Consecutive
+    /// <see cref="SuspensionKind.Bogie"/> axles pair up from the front.
+    /// </summary>
+    public int BogiePartner(int axle)
+    {
+        if (Axles[axle].Suspension.Kind != SuspensionKind.Bogie)
+        {
+            return -1;
+        }
+
+        var before = 0;
+        while (axle - before > 0 && Axles[axle - before - 1].Suspension.Kind == SuspensionKind.Bogie)
+        {
+            before++;
+        }
+
+        return before % 2 == 0 ? axle + 1 : axle - 1;
+    }
+
+    /// <summary>
+    /// Where the driver stands after getting out, in vehicle space: on the ground beside the driver's
+    /// door, <paramref name="clearance"/> meters from the body's side.
+    /// </summary>
+    public System.Numerics.Vector3 DriverExitPoint(float clearance) =>
+        new(-((Chassis.Width * 0.5f) + clearance), 0f, -Driver.EyeForward);
+}
+
+/// <summary>Driving aids, on top of the physics: how forgiving the vehicle is.</summary>
+public sealed record HandlingDefinition
+{
+    /// <summary>
+    /// Share of the overturning moment of a turn taken off the body, 0 (none) to 1. For tall vehicles
+    /// their suspension alone does not keep upright. Banks and obstacles get no help.
+    /// </summary>
+    public float RollAssist { get; set; }
+
+    /// <summary>
+    /// Steering stops short of overturning the vehicle: most side acceleration full lock may ask for, as a
+    /// share of what tips it (half track over centre of mass height). Lower for tall vehicles.
+    /// </summary>
+    public float SteerTipShare { get; set; } = 0.9f;
+
+    /// <summary>Angle between heading and travel held at full steering while drifting; 0: this vehicle does not drift.</summary>
+    public float DriftAngle { get; set; } = 30f;
+
+    /// <summary>Friction left to the fixed axles' tires while drifting, as a share.</summary>
+    public float DriftGrip { get; set; } = 0.6f;
+
+    /// <summary>Steering speed towards lock, in locks per second.</summary>
+    public float SteerRate { get; set; } = 2.5f;
+
+    /// <summary>Steering speed back to centre, in locks per second.</summary>
+    public float SteerReturnRate { get; set; } = 4f;
+}
+
+/// <summary>Body and frame: collision box, mass distribution, dev visual proportions.</summary>
+public sealed record ChassisDefinition
+{
+    public required float Length { get; init; }
+
+    public required float Width { get; init; }
+
+    /// <summary>Roof height above the ground.</summary>
+    public required float Height { get; init; }
+
+    /// <summary>Height of the collision box's underside: what scrapes on rocks.</summary>
+    public required float CollisionBottom { get; init; }
+
+    /// <summary>Forward offset of the body's centre from the origin (overhangs differ front and rear).</summary>
+    public float BodyForward { get; init; }
+
+    public required float CenterOfMassHeight { get; init; }
+
+    /// <summary>Forward offset of the centre of mass from the origin.</summary>
+    public float CenterOfMassForward { get; init; }
+
+    /// <summary>Centre of mass in vehicle space, from <see cref="CenterOfMassHeight"/> and <see cref="CenterOfMassForward"/>.</summary>
+    public System.Numerics.Vector3 CenterOfMass => new(0f, CenterOfMassHeight, -CenterOfMassForward);
+
+    /// <summary>Visual and collision: length of the cab, which sits on the lower body, centred on it.</summary>
+    public float CabLength { get; set; } = 2f;
+
+    /// <summary>Visual and collision: forward offset of the cab's centre from the body's centre.</summary>
+    public float CabForward { get; set; }
+
+    /// <summary>Visual and collision: how much narrower than the body the cab is, on each side.</summary>
+    public float CabInset { get; set; } = 0.08f;
+
+    /// <summary>Visual and collision: top of the lower body (full length), where the cab starts.</summary>
+    public float BeltHeight { get; set; } = 1.3f;
+
+    /// <summary>Visual and collision: volumes on top of the two above (cargo box, rear wing...).</summary>
+    public BodyBoxDefinition[] Boxes { get; set; } = [];
+
+    /// <summary>Dev visual: a ladder frame under the body. Without it (unibody, armoured hull) the body goes down to <see cref="CollisionBottom"/>.</summary>
+    public bool LadderFrame { get; set; } = true;
+
+    /// <summary>Aerodynamic drag area Cd·A, m².</summary>
+    public float DragArea { get; set; } = 1.3f;
+
+    /// <summary>Aerodynamic downforce area Cl·A, m², pushing at the centre of mass.</summary>
+    public float DownforceArea { get; set; }
+
+    /// <summary>Highest point of the body, <see cref="Boxes"/> included.</summary>
+    public float OverallHeight
+    {
+        get
+        {
+            var top = Height;
+            foreach (var box in Boxes)
+            {
+                top = MathF.Max(top, box.Top);
+            }
+
+            return top;
+        }
+    }
+}
+
+/// <summary>A box of the body, centred on the vehicle's centreline.</summary>
+public sealed record BodyBoxDefinition
+{
+    public required float Length { get; init; }
+
+    public required float Width { get; init; }
+
+    /// <summary>Height of its underside above the ground.</summary>
+    public required float Bottom { get; init; }
+
+    /// <summary>Height of its top above the ground.</summary>
+    public required float Top { get; init; }
+
+    /// <summary>Distance of its centre ahead of the origin (negative behind).</summary>
+    public required float Forward { get; init; }
+}
+
+public enum SuspensionKind
+{
+    /// <summary>Each wheel moves on its own (double wishbone, MacPherson...).</summary>
+    Independent,
+
+    /// <summary>Both wheels on one beam: one wheel rising tilts the other down (articulation).</summary>
+    SolidAxle,
+
+    /// <summary>
+    /// Tandem: two beam axles, one behind the other, on one leaf pack per side. The pack pivots on the frame
+    /// midway between them and its ends rest on the axles: one axle rising pushes the other down, and both
+    /// carry the same load. Goes by pairs of consecutive axles.
+    /// </summary>
+    Bogie,
+}
+
+public enum SpringKind
+{
+    Coil,
+
+    /// <summary>Leaf pack: interleaf friction adds hysteresis on top of the damper.</summary>
+    Leaf,
+}
+
+public sealed record AxleDefinition
+{
+    /// <summary>Distance ahead of the origin (negative behind).</summary>
+    public required float Forward { get; init; }
+
+    /// <summary>Distance between the two wheel centres.</summary>
+    public required float Track { get; init; }
+
+    public required SuspensionDefinition Suspension { get; init; }
+
+    public required WheelDefinition Wheel { get; init; }
+
+    /// <summary>
+    /// Lock angle of the virtual centre wheel; 0 for a fixed axle. The frontmost axle's sets how tight the
+    /// vehicle turns; the other steered axles follow the same circle.
+    /// </summary>
+    public float MaxSteer { get; init; }
+
+    /// <summary>Steers against the front axles, while <see cref="DrivelineDefinition.RearSteer"/> is on.</summary>
+    public bool RearSteer { get; init; }
+
+    /// <summary>Steers with the driver at any speed.</summary>
+    public bool FrontSteered => MaxSteer > 0f && !RearSteer;
+
+    public bool Driven { get; init; }
+
+    /// <summary>Service brake torque per wheel at full pedal.</summary>
+    public float BrakeTorque { get; set; } = 2000f;
+
+    /// <summary>Parking brake torque per wheel; 0 when not fitted on this axle.</summary>
+    public float HandbrakeTorque { get; init; }
+}
+
+public sealed record SuspensionDefinition
+{
+    public required SuspensionKind Kind { get; init; }
+
+    public required SpringKind Spring { get; init; }
+
+    /// <summary>Both wheels on one beam.</summary>
+    public bool IsBeam => Kind != SuspensionKind.Independent;
+
+    /// <summary>Spring rate at the spring, N/m. Bogie: at each end of a pack.</summary>
+    public required float Stiffness { get; init; }
+
+    /// <summary>Damper rate at the spring, N·s/m.</summary>
+    public required float Damping { get; init; }
+
+    /// <summary>Wheel travel from full droop to full bump.</summary>
+    public required float Travel { get; init; }
+
+    /// <summary>Beam axles only: lateral distance between the two springs (narrower than the track).</summary>
+    public float SpringTrack { get; init; }
+
+    /// <summary>Independent only: distance from the centreline to the wishbones' pivots.</summary>
+    public float ArmPivot { get; set; } = 0.49f;
+
+    /// <summary>Anti-roll bar rate, N/m of left-right travel difference.</summary>
+    public float AntiRoll { get; init; }
+
+    /// <summary>
+    /// Height above the ground where tire side forces reach the body (roll centre: Panhard rod or leaves on
+    /// a solid axle, arm geometry on independent ones): the closer to the centre of mass, the less it leans. Unset: the wheel centre for a solid axle, 0.1 m
+    /// otherwise.
+    /// </summary>
+    public float? RollCenterHeight { get; init; }
+
+    /// <summary>Leaf only: interleaf friction, as a fraction of the spring force.</summary>
+    public float LeafFriction { get; set; } = 0.08f;
+
+    /// <summary>Leaf only, dev visual: main leaf length, eye to eye.</summary>
+    public float LeafLength { get; set; } = 1.24f;
+
+    /// <summary>Leaf only, dev visual: leaf width.</summary>
+    public float LeafWidth { get; set; } = 0.064f;
+}
+
+public sealed record WheelDefinition
+{
+    public required float Radius { get; init; }
+
+    public required float Width { get; init; }
+
+    /// <summary>Spin inertia of wheel, tire, hub and brake, kg·m².</summary>
+    public float Inertia { get; set; } = 2f;
+
+    /// <summary>Rim flange radius; unset: 55 % of <see cref="Radius"/> (a 17-inch rim in a 31-inch tire).</summary>
+    public float? RimRadius { get; init; }
+
+    public float RimFlangeRadius => RimRadius ?? (0.55f * Radius);
+}
+
+public sealed record TireDefinition
+{
+    /// <summary>Peak friction coefficient on the reference surface.</summary>
+    public float Friction { get; set; } = 0.9f;
+
+    /// <summary>Longitudinal force per unit slip ratio, per newton of load.</summary>
+    public float LongitudinalStiffness { get; set; } = 10f;
+
+    /// <summary>Lateral force per radian of slip angle, per newton of load.</summary>
+    public float LateralStiffness { get; set; } = 8f;
+
+    /// <summary>Rolling resistance coefficient.</summary>
+    public float RollingResistance { get; set; } = 0.015f;
+
+    // Everything above is at the reference (road) pressure, TirePressure.Reference.
+
+    /// <summary>Dev visual: depth of the tread blocks, m; a few mm for a slick.</summary>
+    public float TreadDepth { get; set; } = 0.025f;
+
+    /// <summary>Vertical deflection at the nominal wheel load and the reference pressure, m: sets the tire's spring rate.
+    /// Defaults fitted to bench measurements of an LT235/85R16 all-terrain tire: 32 mm at 2 bar and 48 mm at 1 bar under 5.2 kN.</summary>
+    public float RatedDeflection { get; set; } = 0.028f;
+
+    /// <summary>Share of the spring rate the carcass keeps with no air in it: a flat tire still carries load.</summary>
+    public float CarcassStiffness { get; set; } = 0.29f;
+
+    /// <summary>Rubber damping as a time constant, s: damping = rated spring rate × this. Small: the tire takes a hit before the damper does.</summary>
+    public float DampingTime { get; set; } = 0.03f;
+
+    /// <summary>Deflection at which the rim meets the ground, as a fraction of the sidewall height (radius minus rim flange).</summary>
+    public float RimContact { get; set; } = 0.7f;
+
+    /// <summary>
+    /// Share of the spring rate left on an edge: the footprint, hence the air's lift, grows far slower
+    /// round a rock than on a face, so the same load squashes the tire deeper and it wraps the rock. About half on a bar as wide as
+    /// the tire (same measurements), less on a rock.
+    /// </summary>
+    public float EdgeStiffness { get; set; } = 0.45f;
+
+    /// <summary>Friction gained on rock at the lowest pressure (wider footprint; other grounds: see TirePressure), lost (negative) at the highest.</summary>
+    public float LowPressureGrip { get; set; } = 0.35f;
+
+    public float HighPressureGrip { get; set; } = -0.10f;
+
+    /// <summary>Lateral stiffness change at the lowest pressure (vaguer), at the highest (stiffer).</summary>
+    public float LowPressureLateral { get; set; } = -0.20f;
+
+    public float HighPressureLateral { get; set; } = 0.05f;
+
+    /// <summary>Rolling resistance change on hard ground at the lowest pressure (steep rise), at the highest (its minimum).</summary>
+    public float LowPressureRolling { get; set; } = 3f;
+
+    public float HighPressureRolling { get; set; } = -0.15f;
+
+    /// <summary>Central tire inflation rates, bar/s.</summary>
+    public float DeflateRate { get; set; } = 0.6f;
+
+    public float InflateRate { get; set; } = 0.3f;
+}
+
+public sealed record PowertrainDefinition
+{
+    /// <summary>Peak engine torque.</summary>
+    public required float MaxTorque { get; init; }
+
+    /// <summary>Middle of the torque plateau.</summary>
+    public float PeakTorqueRpm { get; set; } = 2000f;
+
+    public float IdleRpm { get; set; } = 750f;
+
+    /// <summary>Rev limiter.</summary>
+    public float MaxRpm { get; set; } = 4000f;
+
+    /// <summary>Crankshaft, flywheel and torque converter inertia, kg·m².</summary>
+    public float EngineInertia { get; set; } = 0.25f;
+
+    /// <summary>Forward gear ratios, first to top.</summary>
+    public required float[] Gears { get; init; }
+
+    public required float ReverseGear { get; init; }
+
+    public required float FinalDrive { get; init; }
+
+    public float ShiftUpRpm { get; set; } = 3000f;
+
+    public float ShiftDownRpm { get; set; } = 1400f;
+
+    /// <summary>Torque converter multiplication at stall.</summary>
+    public float ConverterStallRatio { get; set; } = 1.7f;
+
+    /// <summary>Converter stall speed at full throttle.</summary>
+    public float StallRpm { get; set; } = 2100f;
+
+    public float Efficiency { get; set; } = 0.88f;
+}
+
+/// <summary>
+/// Driveline options the driver can switch, each one absent unless fitted. Axles marked
+/// <see cref="AxleDefinition.Driven"/> are always driven; the others only in four-wheel drive.
+/// </summary>
+public sealed record DrivelineDefinition
+{
+    /// <summary>Part-time four-wheel drive: engages every axle, the transfer case locks them together (no centre differential).</summary>
+    public bool FourWheelDrive { get; set; }
+
+    /// <summary>Lockers: every driven axle's wheels turn together, and so do the driven axles.</summary>
+    public bool DiffLocks { get; set; }
+
+    /// <summary>Transfer case low-range reduction, e.g. 2.72; 0 when not fitted.</summary>
+    public float LowRangeRatio { get; set; }
+
+    /// <summary>Highest forward gear the gearbox uses in low range; 0 for all of them.</summary>
+    public int LowRangeMaxGear { get; set; }
+
+    /// <summary>
+    /// Share of the rev limiter at which low range may engage in its top gear: asked for faster, the
+    /// vehicle eases down to that speed first.
+    /// </summary>
+    public float RangeShiftRpm { get; set; } = 0.9f;
+
+    /// <summary>Steering of the axles marked <see cref="AxleDefinition.RearSteer"/>, on by default; null when not fitted.</summary>
+    public RearSteerDefinition? RearSteer { get; init; }
+}
+
+/// <summary>Rear axles steering against the front ones, for tighter turns at low speed. Held straight at speed: it would make the vehicle nervous.</summary>
+public sealed record RearSteerDefinition
+{
+    /// <summary>The point the vehicle turns about with the rear steering full on, distance ahead of the origin: ahead of every rear-steered axle.</summary>
+    public required float PivotForward { get; init; }
+
+    /// <summary>Full rear steering up to this speed, m/s...</summary>
+    public float FullSpeed { get; set; } = 5.5f;
+
+    /// <summary>...none from this one on.</summary>
+    public float OffSpeed { get; set; } = 8.5f;
+}
+
+/// <summary>
+/// Head and tail lamps, mirrored left and right, lit together. Headlamps cast spot lights; tail
+/// lamps only glow (no light cast, for performance).
+/// </summary>
+public sealed record LightsDefinition
+{
+    public required LampDefinition Head { get; init; }
+
+    public required LampDefinition Tail { get; init; }
+
+    /// <summary>Distance at which a headlamp's light fades out completely.</summary>
+    public float HeadRange { get; set; } = 40f;
+
+    /// <summary>Half-angle of a headlamp's beam edge.</summary>
+    public float HeadOuterAngle { get; set; } = 30f;
+
+    /// <summary>Half-angle of a headlamp's full-intensity core.</summary>
+    public float HeadInnerAngle { get; set; } = 14f;
+
+    /// <summary>Beam tilt below the horizontal.</summary>
+    public float HeadPitch { get; set; } = 4f;
+
+    /// <summary>Light intensity, relative to the sun's (1).</summary>
+    public float HeadIntensity { get; set; } = 1.6f;
+}
+
+/// <summary>
+/// Driver's seat, left-hand drive: the eye point of a seated adult, used by the first-person camera.
+/// Defaults suit a pickup.
+/// </summary>
+public sealed record DriverDefinition
+{
+    /// <summary>Lateral distance of the driver's eyes from the centreline, to the left.</summary>
+    public float EyeOffset { get; set; } = 0.37f;
+
+    /// <summary>Eye height above the ground.</summary>
+    public float EyeHeight { get; set; } = 1.55f;
+
+    /// <summary>Distance of the eyes ahead of the origin (negative behind).</summary>
+    public float EyeForward { get; set; }
+
+    /// <summary>Eye point in vehicle space (X right, Y up, -Z forward).</summary>
+    public System.Numerics.Vector3 EyePosition => new(-EyeOffset, EyeHeight, -EyeForward);
+}
+
+/// <summary>A pair of lamps: the right one at <see cref="Offset"/>, the left one mirrored.</summary>
+public sealed record LampDefinition
+{
+    /// <summary>Lateral distance of each lamp from the centreline.</summary>
+    public required float Offset { get; init; }
+
+    /// <summary>Height above the ground.</summary>
+    public required float Height { get; init; }
+
+    /// <summary>Distance ahead of the origin (negative behind).</summary>
+    public required float Forward { get; init; }
+
+    /// <summary>Dev visual: width of the lamp's glowing face.</summary>
+    public float Width { get; set; } = 0.24f;
+
+    /// <summary>Dev visual: height of the lamp's glowing face.</summary>
+    public float FaceHeight { get; set; } = 0.12f;
+
+    /// <summary>Dev visual: lamp thickness along the vehicle's length, centred on <see cref="Forward"/>.</summary>
+    public float Depth { get; set; } = 0.03f;
+
+    /// <summary>Lamp centre in vehicle space (X right, Y up, -Z forward). <paramref name="side"/>: -1 left, 1 right.</summary>
+    public System.Numerics.Vector3 Position(float side) => new(side * Offset, Height, -Forward);
+}
