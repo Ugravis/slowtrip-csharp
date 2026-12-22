@@ -165,6 +165,7 @@ public static unsafe class UiWidgets
 
     /// <summary>
     /// Labelled slider: thin track, grab, and a value box on the right; click the box to type a value.
+    /// A label that is only an ID ("##...") gives the track the whole row.
     /// The value always stays in [<paramref name="min"/>, <paramref name="max"/>].
     /// </summary>
     /// <param name="format">.NET numeric format of the value box, e.g. "F1".</param>
@@ -174,7 +175,10 @@ public static unsafe class UiWidgets
     {
         var result = SliderResult.None;
         ImGui.PushID(label);
-        RowLabel(label);
+        if (!label.StartsWith("##"u8))
+        {
+            RowLabel(label);
+        }
 
         var style = ImGui.GetStyle();
         var valueWidth = UiTheme.Scaled(UiTheme.ValueBoxWidth);
