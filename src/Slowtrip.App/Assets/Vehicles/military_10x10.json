@@ -3,6 +3,7 @@
   "id": "military_10x10",
   "nameKey": "VehicleMilitary10x10",
   "mass": 21500,
+  "towDrag": 0.09,
   "chassis": {
     "length": 10.6,
     "width": 2.55,
@@ -26,6 +27,16 @@
     "tail": { "offset": 1.05, "height": 1.4, "forward": -5.255, "width": 0.3 },
     "headRange": 50
   },
+  // Pull of about 1.3 times its weight: enough to climb a 45° slope and get over its edge.
+  "winches": [
+    { "side": "Front", "height": 1.3, "forward": 5.35, "pull": 265000, "cableLength": 50, "reelSpeed": 0.75 }
+  ],
+  "towPoints": [
+    { "side": "Front", "height": 1.06, "forward": 5.35 },
+    { "side": "Rear", "height": 1.06, "forward": -5.25 },
+    { "side": "Left", "offset": -1.275, "height": 1.06, "forward": 0.8 },
+    { "side": "Right", "offset": 1.275, "height": 1.06, "forward": 0.8 }
+  ],
   "axles": [
     {
       "forward": 4.05,

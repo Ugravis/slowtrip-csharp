@@ -18,6 +18,12 @@ public sealed record GameOptions(MapKind Map, ulong Seed)
     /// <summary>Keeps the quick menu open without holding X (benchmarks, dev).</summary>
     public bool ShowQuickMenu { get; init; }
 
+    /// <summary>Winch anchors with their verdicts (same as F8).</summary>
+    public bool ShowAnchors { get; init; }
+
+    /// <summary>Starts at the Lab's winching station with the winch panel open (benchmarks, dev).</summary>
+    public bool StartAtWinches { get; init; }
+
     public TerrainViewMode View { get; init; }
 
     public bool Contours { get; init; }

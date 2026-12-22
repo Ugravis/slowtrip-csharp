@@ -1,4 +1,5 @@
 using System.Numerics;
+using Slowtrip.Sim.Anchors;
 using Slowtrip.Sim.Courses;
 using Slowtrip.Sim.Terrain;
 using Xunit;
@@ -98,6 +99,7 @@ public class LabCourseTests
     [InlineData(StationId.Washboard)]
     [InlineData(StationId.RoughGround)]
     [InlineData(StationId.HardGround)]
+    [InlineData(StationId.Winching)]
     public void Solids_SeenFromAbove_ShowTheirFrontFaces(StationId id)
     {
         // A wheel ray going down must meet a front face first: triangles wound counter-clockwise from above.
@@ -177,6 +179,53 @@ public class LabCourseTests
         Assert.Equal(LabCourse.EntryRunUp, end.Y, precision: 1); // On the start line.
         Assert.InRange(end.X, 15f, 50f); // To the left, beside the entry.
         Assert.True(Vector2.Dot(Course.Road.Headings[^1], station.Heading) < -0.99f); // Coming back.
+    }
+
+    [Fact]
+    public void Winching_IsLeftOfTheSpawn_WithEveryKindOfAnchor()
+    {
+        var station = Course.Stations[(int)StationId.Winching];
+        Assert.True(station.Entry.X > Settings.SpawnCenter.X + 11f); // Facing the lanes (+Z), +X is left.
+        Assert.InRange(MathF.Abs(station.Entry.Z - Settings.SpawnCenter.Y), 0f, 15f);
+        var kinds = new HashSet<AnchorKind>();
+        foreach (var anchor in Course.Anchors)
+        {
+            if (anchor.Offered && station.Area.Contains(new Vector2(anchor.Position.X, anchor.Position.Z)))
+            {
+                kinds.Add(anchor.Kind);
+            }
+        }
+
+        Assert.Equal(Enum.GetValues<AnchorKind>().Length, kinds.Count);
+    }
+
+    [Fact]
+    public void Anchors_Offered_AreSpacedOut_AndBollardsAllAre()
+    {
+        AnchorPoint[] anchors = [.. Course.Anchors];
+        Assert.Contains(anchors, a => !a.Offered);
+        Assert.All(anchors, a => Assert.True(a.Offered || !a.IsBuilt));
+        AnchorPoint[] offered = [.. anchors.Where(a => a.Offered)];
+        for (var i = 0; i < offered.Length; i++)
+        {
+            for (var j = 0; j < i; j++)
+            {
+                Assert.True(Vector3.Distance(offered[i].Position, offered[j].Position) >= AnchorField.Spacing);
+            }
+        }
+    }
+
+    [Fact]
+    public void Stations_WinchingArea_CrossesNoLane()
+    {
+        var area = Course.Stations[(int)StationId.Winching].Area;
+        for (var i = 0; i < Course.Solids.Length; i++)
+        {
+            foreach (var v in Course.Solids[i].Vertices)
+            {
+                Assert.Equal(i == (int)StationId.Winching, area.Contains(new Vector2(v.Position.X, v.Position.Z)));
+            }
+        }
     }
 
     [Fact]

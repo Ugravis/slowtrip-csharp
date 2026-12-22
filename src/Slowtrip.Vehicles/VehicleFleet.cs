@@ -3,6 +3,7 @@ using Slowtrip.Physics;
 using Slowtrip.Vehicles.Definitions;
 using Slowtrip.Vehicles.Parking;
 using Slowtrip.Vehicles.Simulation;
+using Slowtrip.Vehicles.Winching;
 
 namespace Slowtrip.Vehicles;
 
@@ -158,9 +159,10 @@ public sealed class VehicleFleet
         return -1;
     }
 
-    /// <summary>One fixed step: vehicle forces, physics, pose snapshots.</summary>
+    /// <summary>One fixed step: cables, vehicle forces, physics, pose snapshots.</summary>
     public void Tick(float dt)
     {
+        WinchSystem.Step(_world, _vehicles, Driving ? Active : null, dt);
         foreach (var vehicle in _vehicles)
         {
             vehicle.Step(_world, dt);
@@ -173,9 +175,13 @@ public sealed class VehicleFleet
         }
     }
 
+    /// <summary>Unhooks the vehicle's own cables, and those of others hooked to it. Moving a vehicle by hand does it first.</summary>
+    public void ReleaseCables(Vehicle vehicle) => WinchSystem.Release(_vehicles, vehicle);
+
     /// <summary>Recovery: puts a vehicle back on its wheels, <see cref="RecoverHeight"/> above the ground where it is, same heading.</summary>
     public void Recover(Vehicle vehicle)
     {
+        ReleaseCables(vehicle);
         var position = vehicle.Body.Position;
         var forward = Vector3.Transform(-Vector3.UnitZ, vehicle.Body.Rotation);
         var yaw = MathF.Atan2(-forward.X, -forward.Z); // About +Y, 0 facing -Z.
@@ -189,6 +195,7 @@ public sealed class VehicleFleet
     /// </summary>
     public void Place(Vehicle vehicle, Vector2 xz, Vector2 heading)
     {
+        ReleaseCables(vehicle);
         var yaw = MathF.Atan2(-heading.X, -heading.Y); // About +Y, 0 facing -Z.
         var position = new Vector3(xz.X, GroundHeight(xz.X, xz.Y) + SpawnLift, xz.Y);
         vehicle.Teleport(position, Quaternion.CreateFromAxisAngle(Vector3.UnitY, yaw));
@@ -199,6 +206,7 @@ public sealed class VehicleFleet
     {
         for (var i = 0; i < _vehicles.Length; i++)
         {
+            ReleaseCables(_vehicles[i]);
             _vehicles[i].Teleport(ParkedPosition(i), ParkedRotation);
         }
     }
@@ -211,6 +219,7 @@ public sealed class VehicleFleet
     {
         for (var i = 0; i < _vehicles.Length; i++)
         {
+            ReleaseCables(_vehicles[i]);
             _vehicles[i].ResetState(ParkedPosition(i), ParkedRotation);
         }
 

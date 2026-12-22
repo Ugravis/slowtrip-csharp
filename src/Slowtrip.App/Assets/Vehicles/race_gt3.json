@@ -29,6 +29,12 @@
     "tail": { "offset": 0.75, "height": 0.62, "forward": -2.255, "width": 0.36, "faceHeight": 0.07 },
     "headRange": 60
   },
+  "towPoints": [
+    { "side": "Front", "height": 0.3, "forward": 2.35, "kind": "Light" },
+    { "side": "Rear", "height": 0.32, "forward": -2.25, "kind": "Light" },
+    { "side": "Left", "offset": -1.02, "height": 0.2, "forward": 0, "kind": "Light" },
+    { "side": "Right", "offset": 1.02, "height": 0.2, "forward": 0, "kind": "Light" }
+  ],
   "axles": [
     {
       "forward": 1.3,

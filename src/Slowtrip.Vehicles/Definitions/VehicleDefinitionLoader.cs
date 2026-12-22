@@ -1,3 +1,4 @@
+using System.Numerics;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -77,6 +78,7 @@ public static class VehicleDefinitionLoader
             throw new InvalidDataException($"{d.Id}: handling needs 0 <= rollAssist <= 1, 0 < steerTipShare <= 1, positive steering rates, 0 <= driftAngle <= 60 and 0 < driftGrip <= 1.");
         }
 
+        ValidateTowing(d);
         foreach (var axle in d.Axles)
         {
             var s = axle.Suspension;
@@ -119,6 +121,53 @@ public static class VehicleDefinitionLoader
             {
                 throw new InvalidDataException($"{d.Id}: bogie axles come in consecutive pairs on the same leaf springs (same springTrack), with another axle ahead or behind.");
             }
+        }
+    }
+
+    private static void ValidateTowing(VehicleDefinition d)
+    {
+        if (d.TowDrag is < 0f or > 0.5f)
+        {
+            throw new InvalidDataException($"{d.Id}: towDrag must be between 0 and 0.5.");
+        }
+
+        for (var i = 0; i < d.Winches.Length; i++)
+        {
+            var w = d.Winches[i];
+            if (w.Side is not (VehicleSide.Front or VehicleSide.Rear) || (i > 0 && (i > 1 || w.Side == d.Winches[0].Side || w.Side == VehicleSide.Front)))
+            {
+                throw new InvalidDataException($"{d.Id}: winches go in the front and rear bumpers, one each, the front one first.");
+            }
+
+            if (w.Height <= 0f || w.Pull <= 0f || w.CableLength <= Winching.Winch.MinLength || w.ReelSpeed <= 0f)
+            {
+                throw new InvalidDataException($"{d.Id}: a winch needs a positive height, pull and reelSpeed, and more than {Winching.Winch.MinLength} m of cable.");
+            }
+
+            RequireOnBody(d, w.Side, w.Position, WinchDefinition.DrumRadius, WinchDefinition.DrumHalfWidth, "winch");
+        }
+
+        foreach (var point in d.TowPoints)
+        {
+            RequireOnBody(d, point.Side, point.Position, point.HalfSize, point.HalfSize, "tow point");
+        }
+    }
+
+    /// <summary>Whole on one face of the lower body, with a margin to its edges.</summary>
+    private static void RequireOnBody(VehicleDefinition d, VehicleSide side, Vector3 at, float halfHeight, float halfWidth, string part)
+    {
+        const float Margin = 0.03f;
+        const float Tolerance = 0.005f;
+        var c = d.Chassis;
+        var halfLength = c.Length * 0.5f;
+        var alongFace = side is VehicleSide.Front or VehicleSide.Rear;
+        var lengthwise = -at.Z - c.BodyForward; // From the middle of the body.
+        var (depth, face, across, room) = alongFace ? (MathF.Abs(lengthwise), halfLength, at.X, c.Width * 0.5f) : (MathF.Abs(at.X), c.Width * 0.5f, lengthwise, halfLength);
+        var outwards = Vector3.Dot(side.Outward(), at) > 0f;
+        if (!outwards || MathF.Abs(depth - face) > Tolerance || MathF.Abs(across) + halfWidth + Margin > room
+            || at.Y - halfHeight - Margin < d.BodyBottom || at.Y + halfHeight + Margin > c.BeltHeight)
+        {
+            throw new InvalidDataException($"{d.Id}: the {side} {part} must stand whole on the body's face, {Margin} m from its edges.");
         }
     }
 }

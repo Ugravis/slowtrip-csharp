@@ -27,6 +27,9 @@ public static unsafe class VehicleHud
     private static readonly uint LightOffU32 = Rgb(0x6A707C);
     private static readonly uint WhiteU32 = Rgb(0xFFFFFF);
 
+    /// <summary>Screen y of the panel's top edge, as last drawn: others stack above it.</summary>
+    public static float Top { get; private set; }
+
     /// <returns>The lights clicked this frame, to apply like their keys.</returns>
     public static VehicleHudActions Draw(Vehicle vehicle, ReadOnlySpan<byte> name)
     {
@@ -81,6 +84,7 @@ public static unsafe class VehicleHud
             // Reserves the row, so the window fits it.
             ImGui.SetCursorScreenPos(origin);
             ImGui.Dummy(new Vector2(width, height));
+            Top = ImGui.GetWindowPos().Y;
         }
 
         ImGui.End();
@@ -118,7 +122,7 @@ public static unsafe class VehicleHud
     /// Rounded square button with an icon (Lucide) or a letter (bold): filled with <paramref name="fill"/>
     /// when lit, outlined when 0. Returns true when clicked.
     /// </summary>
-    private static bool Light(ReadOnlySpan<byte> id, ReadOnlySpan<byte> icon, uint fill, float size, ReadOnlySpan<byte> tooltip)
+    internal static bool Light(ReadOnlySpan<byte> id, ReadOnlySpan<byte> icon, uint fill, float size, ReadOnlySpan<byte> tooltip)
     {
         var p = ImGui.GetCursorScreenPos();
         var draw = ImGui.GetWindowDrawList();

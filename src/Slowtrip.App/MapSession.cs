@@ -13,6 +13,7 @@ using Slowtrip.Render.Terrain;
 using Slowtrip.Render.Text;
 using Slowtrip.Render.Vehicles;
 using Slowtrip.Sim;
+using Slowtrip.Sim.Anchors;
 using Slowtrip.Sim.Courses;
 using Slowtrip.Sim.Terrain;
 using Slowtrip.Vehicles;
@@ -165,6 +166,9 @@ public sealed class MapSession : IDisposable
 
     /// <summary>Obstacle stations (Lab map only); null elsewhere.</summary>
     public LabCourse? Course { get; }
+
+    /// <summary>Fixed points winches can hook to. Only the <see cref="Course"/> has some: generated maps have no props yet.</summary>
+    public ReadOnlySpan<AnchorPoint> Anchors => Course != null ? Course.Anchors : default;
 
     /// <summary>Traffic cones of the <see cref="Course"/>; null without one.</summary>
     public PropBodies? Cones { get; }
