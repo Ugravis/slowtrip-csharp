@@ -59,6 +59,9 @@ public sealed unsafe class DevPanel
     /// <summary>Heightmap collision mesh of the camera's chunk.</summary>
     public bool ShowTerrainColliders { get; set; }
 
+    /// <summary>Anchors around the driven vehicle's winch, by verdict; also toggled with F8.</summary>
+    public bool ShowAnchors { get; set; }
+
     /// <summary>Vehicles' centre of mass, drawn as a sphere.</summary>
     public bool ShowCenterOfMass { get; set; } = true;
 
@@ -207,6 +210,13 @@ public sealed unsafe class DevPanel
         if (UiWidgets.Checkbox("##terrainColliders"u8, ref terrainColliders))
         {
             ShowTerrainColliders = terrainColliders;
+        }
+
+        var anchors = ShowAnchors;
+        UiWidgets.RowLabel(UiText.Text(TextId.ShowAnchors));
+        if (UiWidgets.Checkbox("##anchors"u8, ref anchors))
+        {
+            ShowAnchors = anchors;
         }
 
         var centerOfMass = ShowCenterOfMass;

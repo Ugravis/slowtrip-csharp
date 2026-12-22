@@ -61,6 +61,11 @@ public static unsafe class ControlsList
                 Row("2"u8, TextId.HudDiffLock);
                 Row("3"u8, TextId.HudLowRange);
                 Row("4"u8, TextId.HudRearSteer);
+                Group(TextId.GroupWinch);
+                Row(Key(keys, SDL_Scancode.SDL_SCANCODE_T), TextId.ControlWinch);
+                Row(Join(keys, "Shift"u8, "|&|"u8, SDL_Scancode.SDL_SCANCODE_T), TextId.ControlWinchSelect);
+                Row(Key(keys, SDL_Scancode.SDL_SCANCODE_Y), TextId.WinchReelIn);
+                Row(Key(keys, SDL_Scancode.SDL_SCANCODE_H), TextId.WinchPayOut);
                 Group(TextId.GroupVehicle);
                 Row(Key(keys, SDL_Scancode.SDL_SCANCODE_R), TextId.ControlRecover);
                 Row("Tab"u8, TextId.ControlVehicle);
@@ -124,6 +129,7 @@ public static unsafe class ControlsList
         Row("F4"u8, TextId.ControlViewMode);
         Row("F5"u8, TextId.ContourLines);
         Row("F7"u8, TextId.ShowColliders);
+        Row("F8"u8, TextId.ShowAnchors);
         Group(TextId.GroupPerf);
         Row("F1"u8, TextId.ControlPerf);
     }

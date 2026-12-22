@@ -63,6 +63,9 @@ public static unsafe class LucideIcons
     /// <summary>Turtle: low range.</summary>
     public static ReadOnlySpan<byte> Turtle => "\uE4F9"u8;
 
+    /// <summary>Boat anchor: winch.</summary>
+    public static ReadOnlySpan<byte> Anchor => "\uE03F"u8;
+
     /// <summary>Ship's wheel: rear steering.</summary>
     public static ReadOnlySpan<byte> ShipWheel => "\uE502"u8;
 

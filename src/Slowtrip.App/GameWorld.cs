@@ -14,6 +14,7 @@ using Slowtrip.Render.Debug;
 using Slowtrip.Render.Props;
 using Slowtrip.Render.Terrain;
 using Slowtrip.Render.Text;
+using Slowtrip.Render.Vehicles;
 using Slowtrip.Sim;
 using Slowtrip.Sim.Terrain;
 using Slowtrip.Vehicles.Simulation;
@@ -66,6 +67,7 @@ public sealed unsafe partial class GameWorld : IDisposable
         _catalog = VehicleCatalog.Load();
         _active = _sessions[(int)_startMap] = new MapSession(_gpu, TerrainSettings.For(_startMap) with { Seed = _seed }, _catalog);
         _debugLines = new DebugLineRenderer(_gpu);
+        _frameRenderer.Cables = _cables = new CableRenderer(_gpu);
         _labels = new LabelRenderer(_gpu);
         _chunkDebug = new ChunkDebugView(Terrain, _debugLines);
         _colliderLines = new DebugLineRenderer(_gpu, 8_192, overlay: true);
@@ -82,9 +84,14 @@ public sealed unsafe partial class GameWorld : IDisposable
         {
             ShowChunks = options.ShowChunks,
             ShowColliders = options.ShowColliders,
+            ShowAnchors = options.ShowAnchors,
         };
         _active.TerrainRenderer.View = _active.TerrainRenderer.View with { Mode = options.View, Contours = options.Contours };
         ResetCameras();
+        if (options.StartAtWinches)
+        {
+            StartAtWinches();
+        }
     }
 
     /// <summary>Statistics of the current game.</summary>
@@ -132,6 +139,7 @@ public sealed unsafe partial class GameWorld : IDisposable
             _player.ClearInput();
         }
 
+        UpdateWinches(keyboardFree);
         _frameTime = dt;
         var steps = _clock.Advance(dt);
         for (var i = 0; i < steps; i++)
@@ -162,6 +170,7 @@ public sealed unsafe partial class GameWorld : IDisposable
         var camera = Camera;
         _active.VehicleRenderer.Build(_active.Fleet.Vehicles, _active.Physics, camera.Position, alpha, _frameTime, ref _frameRenderer.Lights);
         _active.UpdateProps();
+        PrepareCables(alpha);
 
         if (_chunkDebug.Visible != _devPanel.ShowChunks)
         {
@@ -289,6 +298,11 @@ public sealed unsafe partial class GameWorld : IDisposable
             return;
         }
 
+        if (HandleAnchorClick(e))
+        {
+            return;
+        }
+
         switch (_cameraMode)
         {
             case CameraMode.Player:
@@ -331,6 +345,9 @@ public sealed unsafe partial class GameWorld : IDisposable
             case SDL_Scancode.SDL_SCANCODE_F7:
                 CycleColliders();
                 break;
+            case SDL_Scancode.SDL_SCANCODE_F8:
+                _devPanel.ShowAnchors = !_devPanel.ShowAnchors;
+                break;
             case SDL_Scancode.SDL_SCANCODE_R when (e.key.mod & (SDL_Keymod.SDL_KMOD_GUI | SDL_Keymod.SDL_KMOD_CTRL)) != 0:
                 Restart();
                 break;
@@ -351,6 +368,7 @@ public sealed unsafe partial class GameWorld : IDisposable
             session?.Dispose();
         }
 
+        _cables.Dispose();
         _debugLines.Dispose();
         _colliderLines.Dispose();
         _colliderDebug.CourseLines?.Dispose();
@@ -497,6 +515,7 @@ public sealed unsafe partial class GameWorld : IDisposable
     /// </summary>
     private void ResetMap()
     {
+        CloseWinchPanel();
         _active.Reset();
         SetCameraMode(CameraMode.Player);
         _player.OnVehicleChanged();
@@ -565,7 +584,7 @@ public sealed unsafe partial class GameWorld : IDisposable
     /// F: player/fly camera; leaving fly with F drops the player on foot right there (they fall).
     /// Shift+F or Cmd+F (Ctrl+F): back to the player where they were. Tab, shift+Tab: next/previous
     /// vehicle (not on foot). R: recover (upright, dropped from 1.5 m). At the wheel: I engine,
-    /// P parking brake (at speed, brakes every wheel), L headlights, 1 four-wheel drive, 2 diff locks, 3 low range (top-row digit
+    /// P parking brake (at speed, brakes every wheel), L headlights, T winches (Shift+T: which ones), 1 four-wheel drive, 2 diff locks, 3 low range (top-row digit
     /// keys, by position), V chase/cockpit view, C get out. On foot: E get in, Space jump. Flying: E gets in the vehicle faced.
     /// </summary>
     private void HandleGameKey(SDL_Scancode key, SDL_Keymod mod)
@@ -611,6 +630,9 @@ public sealed unsafe partial class GameWorld : IDisposable
             case SDL_Scancode.SDL_SCANCODE_L when driving:
                 _active.Fleet.ToggleHeadlights(ActiveVehicle);
                 break;
+            case SDL_Scancode.SDL_SCANCODE_T when driving:
+                HandleWinchKey((mod & SDL_Keymod.SDL_KMOD_SHIFT) != 0);
+                break;
             case SDL_Scancode.SDL_SCANCODE_1 when driving:
                 ActiveVehicle.ToggleFourWheelDrive();
                 break;
@@ -646,6 +668,7 @@ public sealed unsafe partial class GameWorld : IDisposable
                 ActiveVehicle.TirePressureTarget = pressure;
             }
             DrawStationHud();
+            DrawWinchUi(camera);
         }
     }
 

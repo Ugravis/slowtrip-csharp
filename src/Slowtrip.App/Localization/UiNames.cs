@@ -1,4 +1,5 @@
 using Slowtrip.Render.Terrain;
+using Slowtrip.Sim.Anchors;
 using Slowtrip.Sim.Courses;
 using Slowtrip.Sim.Terrain;
 
@@ -13,6 +14,14 @@ public static class UiNames
         Sim.Terrain.Biome.Hills => TextId.BiomeHills,
         Sim.Terrain.Biome.Mountains => TextId.BiomeMountains,
         _ => TextId.BiomeLake,
+    };
+
+    public static TextId Anchor(AnchorKind anchor) => anchor switch
+    {
+        AnchorKind.Bollard => TextId.AnchorBollard,
+        AnchorKind.Rock => TextId.AnchorRock,
+        AnchorKind.Stump => TextId.AnchorStump,
+        _ => TextId.AnchorTree,
     };
 
     public static TextId ViewMode(TerrainViewMode mode) => mode switch
@@ -41,6 +50,7 @@ public static class UiNames
         StationId.RoughGround => TextId.StationRoughGround,
         StationId.HardGround => TextId.StationHardGround,
         StationId.SkidPad => TextId.StationSkidPad,
+        StationId.Winching => TextId.StationWinching,
         _ => TextId.StationStraight,
     };
 }
