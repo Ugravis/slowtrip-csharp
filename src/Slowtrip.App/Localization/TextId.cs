@@ -133,7 +133,6 @@ public enum TextId
     HudLowRange,
     HudRearSteer,
     HudTires,
-    HudPressureTarget,
     HudPressureRoad,
     HudPressureGravel,
     HudPressureMud,

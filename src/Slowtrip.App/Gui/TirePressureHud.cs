@@ -32,20 +32,18 @@ public static class TirePressureHud
             ImGui.PopFont();
 
             var value = target;
-            if ((UiWidgets.Slider(UiText.Label(TextId.HudPressureTarget), ref value, TirePressure.Min, TirePressure.Max, "F1") & SliderResult.Changed) != 0)
+            if ((UiWidgets.Slider("##tire-pressure"u8, ref value, TirePressure.Min, TirePressure.Max, "F1") & SliderResult.Changed) != 0)
             {
                 target = MathF.Round(value * 10f) / 10f; // 0.1 bar steps.
                 picked = true;
             }
 
-            // Two rows: road, gravel, mud; rock, sand.
+            // Two rows of three equal columns: road, gravel, mud; rock, sand.
             for (var i = 0; i < PresetNames.Length; i++)
             {
-                var row = i < 3 ? i : i - 3;
-                var count = i < 3 ? 3 : 2;
                 var pressure = TirePressure.PresetValue((TirePressurePreset)i);
                 var active = MathF.Abs(vehicle.TirePressureTarget - pressure) < 0.01f;
-                if (UiWidgets.Segment(UiText.Label(PresetNames[i]), active, row, count))
+                if (UiWidgets.Segment(UiText.Label(PresetNames[i]), active, i % 3, 3))
                 {
                     target = pressure;
                     picked = true;
