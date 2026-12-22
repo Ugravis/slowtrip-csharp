@@ -47,6 +47,9 @@ public sealed unsafe class DevPanel
     /// <summary>Width of the panel last frame, 0 before the first draw: other panels align on it.</summary>
     public float Width { get; private set; }
 
+    /// <summary>Height the panel needs to show everything, as of last frame: the column is shared with it.</summary>
+    public float WantedHeight { get; private set; }
+
     /// <summary>Chunk borders (<see cref="Slowtrip.App.Diagnostics.ChunkDebugView"/>); also toggled with F3.</summary>
     public bool ShowChunks { get; set; }
 
@@ -77,7 +80,7 @@ public sealed unsafe class DevPanel
     /// <param name="view">Terrain view settings, edited in place.</param>
     /// <param name="cameraSpeed">Camera base speed, edited in place.</param>
     /// <param name="top">Y of the panel's top edge, in display coordinates.</param>
-    public void Draw(TerrainMap map, Vector3 cameraPosition, ref TerrainView view, ref float cameraSpeed, float top)
+    public void Draw(TerrainMap map, Vector3 cameraPosition, ref TerrainView view, ref float cameraSpeed, float top, float bottom)
     {
         if (!Visible)
         {
@@ -87,8 +90,8 @@ public sealed unsafe class DevPanel
         var display = ImGui.GetIO().DisplaySize;
         var width = UiTheme.Scaled(UiTheme.PanelWidth);
         ImGui.SetNextWindowPos(new Vector2(display.X - 10f, top), ImGuiCond.Always, new Vector2(1f, 0f));
-        // Fixed width; auto height up to the bottom of the screen, taller contents scroll.
-        ImGui.SetNextWindowSizeConstraints(new Vector2(width, 0f), new Vector2(width, MathF.Max(display.Y - top - 10f, 100f)));
+        // Fixed width; auto height down to the bottom limit, taller contents scroll.
+        ImGui.SetNextWindowSizeConstraints(new Vector2(width, 0f), new Vector2(width, MathF.Max(bottom - top, 100f)));
         ImGui.SetNextWindowBgAlpha(0.8f);
         if (ImGui.Begin("Dev panel"u8, PanelFlags))
         {
@@ -111,6 +114,9 @@ public sealed unsafe class DevPanel
             {
                 _regenerate = true;
             }
+
+            // Content height, scrolled or not: the cursor is in content coordinates.
+            WantedHeight = ImGui.GetCursorPosY() - ImGui.GetStyle().ItemSpacing.Y + ImGui.GetStyle().WindowPadding.Y;
         }
 
         ImGui.End();

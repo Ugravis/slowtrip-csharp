@@ -40,6 +40,7 @@ public sealed unsafe class GameWorld : IDisposable
     private readonly ColliderDebugView _colliderDebug;
     private readonly FreeCameraController _cameraController;
     private readonly PerfOverlay _overlay = new();
+    private readonly ControlsHud _controlsHud = new();
     private readonly DevPanel _devPanel;
     private readonly MapCameraController _mapCameraController;
     private readonly PlayerController _player;
@@ -391,7 +392,23 @@ public sealed unsafe class GameWorld : IDisposable
 
         var speed = _cameraController.Speed;
         var view = _active.TerrainRenderer.View;
-        _devPanel.Draw(Terrain, cameraPosition, ref view, ref speed, devPanelTop);
+        var context = _cameraMode switch
+        {
+            CameraMode.Player => _player.OnFoot ? ControlsContext.OnFoot : ControlsContext.Driving,
+            CameraMode.Fly => ControlsContext.Fly,
+            _ => ControlsContext.Map,
+        };
+        var captured = _cameraMode switch
+        {
+            CameraMode.Player => _player.Captured,
+            CameraMode.Fly => _cameraController.Captured,
+            _ => false,
+        };
+        // Right column under the quick actions: the dev panel keeps what it needs, up to half.
+        var column = ImGui.GetIO().DisplaySize.Y - devPanelTop - 10f;
+        var devShare = _devPanel.Visible ? MathF.Min(_devPanel.WantedHeight, column * 0.5f) : 0f;
+        var devPanelBottom = _controlsHud.Draw(context, captured, column - devShare - 6f) - 6f;
+        _devPanel.Draw(Terrain, cameraPosition, ref view, ref speed, devPanelTop, devPanelBottom);
         _cameraController.Speed = speed;
         _active.TerrainRenderer.View = view;
         ViewLegend.Draw(view);
