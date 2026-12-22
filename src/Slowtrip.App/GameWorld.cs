@@ -25,7 +25,7 @@ namespace Slowtrip.App;
 /// tools. Created when the player first presses Play; the shell (<see cref="Game"/>) freezes it by
 /// no longer calling <see cref="Update"/>.
 /// </summary>
-public sealed unsafe class GameWorld : IDisposable
+public sealed unsafe partial class GameWorld : IDisposable
 {
     private const double SimStep = 1.0 / 120.0; // Vehicle suspensions and tires need 120 Hz to stay stiff and stable.
 
@@ -54,6 +54,7 @@ public sealed unsafe class GameWorld : IDisposable
     private SimClock _clock = new(SimStep);
     private PlayStats _stats;
     private bool _captureOnResume;
+    private readonly bool _keepQuickMenuOpen;
 
     public GameWorld(SDL_Window* window, GpuContext gpu, FrameRenderer frameRenderer, UiScale uiScale, GameOptions options)
     {
@@ -61,6 +62,7 @@ public sealed unsafe class GameWorld : IDisposable
         _frameRenderer = frameRenderer;
         _seed = options.Seed;
         _startMap = options.Map;
+        _keepQuickMenuOpen = options.ShowQuickMenu;
         _catalog = VehicleCatalog.Load();
         _active = _sessions[(int)_startMap] = new MapSession(_gpu, TerrainSettings.For(_startMap) with { Seed = _seed }, _catalog);
         _debugLines = new DebugLineRenderer(_gpu);
@@ -95,8 +97,10 @@ public sealed unsafe class GameWorld : IDisposable
         _ => _mapCamera,
     };
 
-    /// <summary>True when the camera takes the mouse (captured or dragging): ImGui then ignores it.</summary>
-    public bool CameraOwnsMouse => _cameraMode switch
+    /// <summary>True when the game takes the mouse (quick menu, camera captured or dragging): ImGui then ignores it.</summary>
+    public bool OwnsMouse => _quickMenu.IsOpen || CameraOwnsMouse;
+
+    private bool CameraOwnsMouse => _cameraMode switch
     {
         CameraMode.Player => _player.OwnsMouse,
         CameraMode.Fly => _cameraController.OwnsMouse,
@@ -182,7 +186,7 @@ public sealed unsafe class GameWorld : IDisposable
         var camera = Camera;
         if (hud)
         {
-            if ((_cameraMode == CameraMode.Fly && _cameraController.Captured) || (_cameraMode == CameraMode.Player && _player.OnFoot && _player.Captured))
+            if (!_quickMenu.IsOpen && ((_cameraMode == CameraMode.Fly && _cameraController.Captured) || (_cameraMode == CameraMode.Player && _player.Captured)))
             {
                 Crosshair.Draw();
             }
@@ -201,6 +205,7 @@ public sealed unsafe class GameWorld : IDisposable
             }
 
             DrawPanels(camera.Position);
+            DrawQuickMenu();
         }
 
         _labels.Begin(camera.Position, UiFonts.Bold); // Inside the ImGui frame: may bake glyphs.
@@ -214,6 +219,7 @@ public sealed unsafe class GameWorld : IDisposable
     /// </summary>
     public void Pause()
     {
+        _quickMenu.Cancel();
         _captureOnResume = CursorCaptured;
         _player.ReleaseCursor();
         _cameraController.ReleaseCursor();
@@ -278,6 +284,11 @@ public sealed unsafe class GameWorld : IDisposable
     /// <summary>Game keys and controller input; the shell keeps window, menu and zoom events.</summary>
     public void ProcessEvent(in SDL_Event e)
     {
+        if (HandleQuickMenuEvent(e))
+        {
+            return;
+        }
+
         switch (_cameraMode)
         {
             case CameraMode.Player:

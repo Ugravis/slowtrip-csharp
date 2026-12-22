@@ -15,6 +15,9 @@ public sealed record GameOptions(MapKind Map, ulong Seed)
 
     public bool ShowColliders { get; init; }
 
+    /// <summary>Keeps the quick menu open without holding X (benchmarks, dev).</summary>
+    public bool ShowQuickMenu { get; init; }
+
     public TerrainViewMode View { get; init; }
 
     public bool Contours { get; init; }

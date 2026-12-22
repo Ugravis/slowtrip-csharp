@@ -129,6 +129,18 @@
   "HudPressureRock": "Rock",
   "HudPressureSand": "Sand",
 
+  "QuickTitle": "QUICK ACTIONS",
+  "QuickMechanics": "MECHANICS",
+  "QuickGeneral": "GENERAL",
+  "QuickEngineStart": "Start engine",
+  "QuickEngineStop": "Stop engine",
+  "QuickRecover": "Recover",
+  "QuickExit": "Get out",
+  "QuickFly": "Fly",
+  "QuickNextVehicle": "Next vehicle",
+  "QuickTires": "Tire pressure",
+  "ControlQuickMenu": "Quick actions (hold)",
+
   "StationsPlaceholder": "Stations…",
   "StationRestart": "Restart",
   "StationMountainRoad": "Mountain road",

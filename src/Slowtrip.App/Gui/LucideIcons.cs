@@ -54,6 +54,42 @@ public static unsafe class LucideIcons
     /// <summary>Code brackets (code-xml, "code-2" in this release): dev commands.</summary>
     public static ReadOnlySpan<byte> CodeXml => "\uE206"u8;
 
+    /// <summary>Gear.</summary>
+    public static ReadOnlySpan<byte> Cog => "\uE30B"u8;
+
+    /// <summary>Padlock.</summary>
+    public static ReadOnlySpan<byte> Lock => "\uE10B"u8;
+
+    /// <summary>Turtle: low range.</summary>
+    public static ReadOnlySpan<byte> Turtle => "\uE4F9"u8;
+
+    /// <summary>Arrow into a door (log-in): get in.</summary>
+    public static ReadOnlySpan<byte> LogIn => "\uE10D"u8;
+
+    /// <summary>P in a square (parking-square): parking brake.</summary>
+    public static ReadOnlySpan<byte> ParkingSquare => "\uE3CB"u8;
+
+    /// <summary>Light bulb: headlights.</summary>
+    public static ReadOnlySpan<byte> Lightbulb => "\uE1C2"u8;
+
+    /// <summary>Camera with turning arrows: change view.</summary>
+    public static ReadOnlySpan<byte> SwitchCamera => "\uE17C"u8;
+
+    /// <summary>Plane: fly.</summary>
+    public static ReadOnlySpan<byte> Plane => "\uE1DE"u8;
+
+    /// <summary>Plane landing.</summary>
+    public static ReadOnlySpan<byte> PlaneLanding => "\uE3CD"u8;
+
+    /// <summary>Arrow turning back (undo-2).</summary>
+    public static ReadOnlySpan<byte> Undo => "\uE2A1"u8;
+
+    /// <summary>Opposite arrows: next vehicle.</summary>
+    public static ReadOnlySpan<byte> ArrowRightLeft => "\uE417"u8;
+
+    /// <summary>Gauge: tire pressure.</summary>
+    public static ReadOnlySpan<byte> Gauge => "\uE1BF"u8;
+
     /// <summary>Merges the embedded icon font into the last added font. Call once, at startup.</summary>
     /// <param name="size">Size of the font merged into, in pixels.</param>
     public static void MergeInto(ImFontAtlasPtr atlas, float size)

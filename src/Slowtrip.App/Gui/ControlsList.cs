@@ -16,6 +16,9 @@ public enum ControlsContext
     Map,
 }
 
+/// <summary>Colors of a drawn key cap, ABGR.</summary>
+public readonly record struct KeyCapColors(uint Edge, uint Face, uint Border, uint Text);
+
 /// <summary>
 /// The commands themselves, one per line, grouped, keys drawn as key caps: shared by the controls HUD
 /// and the menus' controls page. Letter keys are bound by position: they are named after the keyboard
@@ -33,8 +36,9 @@ public static unsafe class ControlsList
     private const float CapPadding = 4f;
     private const float CapGap = 2f;
     private const float CapRounding = 3f;
-    private const uint CapEdgeU32 = 0xFF0E0C0B;
     private const float SectionGap = 12f; // Above and below the rule between player and dev commands.
+
+    private static readonly KeyCapColors CapColors = new(0xFF0E0C0B, UiTheme.TrackU32, UiTheme.BorderU32, UiTheme.TextU32);
 
     private static readonly bool Mac = OperatingSystem.IsMacOS();
 
@@ -99,6 +103,11 @@ public static unsafe class ControlsList
         }
 
         Group(TextId.GroupGeneral);
+        if (context != ControlsContext.Map)
+        {
+            Row(Key(keys, SDL_Scancode.SDL_SCANCODE_X), TextId.ControlQuickMenu);
+        }
+
         Row(Join(keys, Mac ? "Cmd"u8 : "Ctrl"u8, "|&|"u8, SDL_Scancode.SDL_SCANCODE_R), TextId.MenuRestart);
         Row(Mac ? "Cmd|&|+|-|0"u8 : "Ctrl|&|+|-|0"u8, TextId.UiZoom);
     }
@@ -192,7 +201,10 @@ public static unsafe class ControlsList
     /// Lays out <paramref name="keys"/> from <paramref name="origin"/> and returns their width. Parts are
     /// separated by '|'; each is a key cap, except "/" (either) and "&amp;" (together, shown as "+").
     /// </summary>
-    public static float Keys(ImDrawListPtr list, ReadOnlySpan<byte> keys, Vector2 origin, bool draw)
+    public static float Keys(ImDrawListPtr list, ReadOnlySpan<byte> keys, Vector2 origin, bool draw) => Keys(list, keys, origin, draw, CapColors);
+
+    /// <inheritdoc cref="Keys(ImDrawListPtr, ReadOnlySpan{byte}, Vector2, bool)"/>
+    public static float Keys(ImDrawListPtr list, ReadOnlySpan<byte> keys, Vector2 origin, bool draw, in KeyCapColors colors)
     {
         var x = 0f;
         var height = CapHeight();
@@ -218,13 +230,13 @@ public static unsafe class ControlsList
                     var face = new Vector2(width, height - depth);
                     if (cap)
                     {
-                        list.AddRectFilled(min, min + new Vector2(width, height), CapEdgeU32, rounding);
-                        list.AddRectFilled(min, min + face, UiTheme.TrackU32, rounding);
-                        list.AddRect(min, min + face, UiTheme.BorderU32, rounding);
+                        list.AddRectFilled(min, min + new Vector2(width, height), colors.Edge, rounding);
+                        list.AddRectFilled(min, min + face, colors.Face, rounding);
+                        list.AddRect(min, min + face, colors.Border, rounding);
                     }
 
                     var at = min + ((face - size) * 0.5f);
-                    list.AddText(new Vector2(MathF.Round(at.X), MathF.Round(at.Y)), cap ? UiTheme.TextU32 : UiTheme.TextDimU32, p, p + key.Length);
+                    list.AddText(new Vector2(MathF.Round(at.X), MathF.Round(at.Y)), cap ? colors.Text : UiTheme.TextDimU32, p, p + key.Length);
                 }
 
                 x += width;
@@ -245,10 +257,10 @@ public static unsafe class ControlsList
         return Terminate(buf, Append(buf, length, SDL_Scancode.SDL_SCANCODE_D));
     }
 
-    private static ReadOnlySpan<byte> Key(Span<byte> buf, SDL_Scancode key) => Terminate(buf, Append(buf, 0, key));
+    internal static ReadOnlySpan<byte> Key(Span<byte> buf, SDL_Scancode key) => Terminate(buf, Append(buf, 0, key));
 
     /// <summary>"<paramref name="prefix"/><paramref name="separator"/>K", e.g. "Shift+F".</summary>
-    private static ReadOnlySpan<byte> Join(Span<byte> buf, ReadOnlySpan<byte> prefix, ReadOnlySpan<byte> separator, SDL_Scancode key)
+    internal static ReadOnlySpan<byte> Join(Span<byte> buf, ReadOnlySpan<byte> prefix, ReadOnlySpan<byte> separator, SDL_Scancode key)
     {
         prefix.CopyTo(buf);
         separator.CopyTo(buf[prefix.Length..]);

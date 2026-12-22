@@ -116,7 +116,7 @@ public sealed unsafe class Game : IDisposable
             }
 
             world?.PrepareScene();
-            _guiPlatform.NewFrame(dt, _screen == Screen.Playing && world!.CameraOwnsMouse);
+            _guiPlatform.NewFrame(dt, _screen == Screen.Playing && world!.OwnsMouse);
             world?.DrawUi(_stats, hud: _screen == Screen.Playing);
             DrawMenus();
             ImGui.Render();
@@ -144,6 +144,7 @@ public sealed unsafe class Game : IDisposable
     public void Dispose()
     {
         _world?.Dispose();
+        _frameRenderer.Dispose();
         _guiRenderer.Dispose();
         _guiPlatform.Dispose();
         _gpu.Dispose();
@@ -244,9 +245,9 @@ public sealed unsafe class Game : IDisposable
         switch (_screen)
         {
             case Screen.Playing:
-                if (_world!.CursorCaptured || ImGui.GetIO().WantTextInput)
+                if (_world!.QuickMenuOpen || _world.CursorCaptured || ImGui.GetIO().WantTextInput)
                 {
-                    return false; // The camera frees the cursor; a text field cancels its edit.
+                    return false; // The quick menu closes; the camera frees the cursor; a text field cancels its edit.
                 }
 
                 Pause();
@@ -270,7 +271,7 @@ public sealed unsafe class Game : IDisposable
         while (SDL_PollEvent(&e))
         {
             var playing = _screen == Screen.Playing;
-            ImGuiPlatform.ProcessEvent(e, playing && _world!.CameraOwnsMouse);
+            ImGuiPlatform.ProcessEvent(e, playing && _world!.OwnsMouse);
             var type = (SDL_EventType)e.type;
             if (type == SDL_EventType.SDL_EVENT_KEY_DOWN && e.key.scancode == SDL_Scancode.SDL_SCANCODE_ESCAPE && !e.key.repeat
                 && HandleEscape())
