@@ -1,5 +1,6 @@
 using System.Numerics;
 using Hexa.NET.ImGui;
+using static SDL.SDL3;
 
 namespace Slowtrip.App.Gui;
 
@@ -15,6 +16,7 @@ public static unsafe class MenuWidgets
 
     private const float ButtonHeight = 34f;
     private const float PanelPadding = 22f;
+    private const uint WhiteU32 = 0xFFFFFFFF;
     private const float IconInset = 12f; // From the button's left edge to its icon.
 
     /// <summary>Darkens the whole screen behind every window, e.g. over a frozen scene.</summary>
@@ -64,6 +66,60 @@ public static unsafe class MenuWidgets
             ImGui.PushStyleColor(ImGuiCol.Text, color);
             ImGui.TextUnformatted(p, p + text.Length);
             ImGui.PopStyleColor();
+        }
+    }
+
+    /// <summary>Two links centred on one line, a middle dot between. URLs are null-terminated UTF-8 ("..."u8 literals).</summary>
+    public static void LinkPair(ReadOnlySpan<byte> first, ReadOnlySpan<byte> firstUrl, ReadOnlySpan<byte> second, ReadOnlySpan<byte> secondUrl)
+    {
+        var gap = UiTheme.Scaled(8f);
+        var dot = "·"u8;
+        var width = TextWidth(first) + TextWidth(dot) + TextWidth(second) + (2f * gap);
+        ImGui.SetCursorPosX(MathF.Max(ImGui.GetCursorPosX(), (ImGui.GetWindowWidth() - width) * 0.5f));
+        Link(first, firstUrl);
+        ImGui.SameLine(0f, gap);
+        ImGui.PushStyleColor(ImGuiCol.Text, UiTheme.TextDimU32);
+        ImGui.TextUnformatted(dot);
+        ImGui.PopStyleColor();
+        ImGui.SameLine(0f, gap);
+        Link(second, secondUrl);
+    }
+
+    private static float TextWidth(ReadOnlySpan<byte> text)
+    {
+        fixed (byte* p = text)
+        {
+            return ImGui.CalcTextSize(p, p + text.Length).X;
+        }
+    }
+
+    /// <summary>Dimmed text, white when hovered, always underlined; a click opens <paramref name="url"/> in the browser.</summary>
+    private static void Link(ReadOnlySpan<byte> text, ReadOnlySpan<byte> url)
+    {
+        var size = new Vector2(TextWidth(text), ImGui.GetTextLineHeight());
+        var clicked = ImGui.InvisibleButton(url, size);
+        var hovered = ImGui.IsItemHovered();
+        var min = ImGui.GetItemRectMin();
+        var max = ImGui.GetItemRectMax();
+        var color = ImGui.GetColorU32(hovered ? WhiteU32 : UiTheme.TextDimU32);
+        var list = ImGui.GetWindowDrawList();
+        fixed (byte* p = text)
+        {
+            list.AddText(min, color, p, p + text.Length);
+        }
+
+        list.AddLine(new Vector2(min.X, max.Y), max, color, 1f);
+        if (hovered)
+        {
+            ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
+        }
+
+        if (clicked)
+        {
+            fixed (byte* p = url)
+            {
+                SDL_OpenURL(p);
+            }
         }
     }
 

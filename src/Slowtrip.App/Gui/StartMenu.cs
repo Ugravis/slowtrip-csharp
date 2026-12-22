@@ -10,7 +10,7 @@ public enum StartMenuAction
     Quit,
 }
 
-/// <summary>Start menu: game name, Play, Settings, Quit (no confirmation) and the version. Allocation-free.</summary>
+/// <summary>Start menu: game name, Play, Settings, Quit (no confirmation) and the credits. Allocation-free.</summary>
 public sealed class StartMenu
 {
     private bool _settings;
@@ -64,8 +64,7 @@ public sealed class StartMenu
             action = StartMenuAction.Quit;
         }
 
-        MenuWidgets.Gap(16f);
-        MenuWidgets.Centered(AppInfo.Version, UiTheme.TextDimU32);
+        Credits.Draw();
         return action;
     }
 }

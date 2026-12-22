@@ -48,6 +48,9 @@ public static unsafe class LucideIcons
     /// <summary>Cross: cancel.</summary>
     public static ReadOnlySpan<byte> X => "\uE1B2"u8;
 
+    /// <summary>Code brackets (code-xml, "code-2" in this release): dev commands.</summary>
+    public static ReadOnlySpan<byte> CodeXml => "\uE206"u8;
+
     /// <summary>Merges the embedded icon font into the last added font. Call once, at startup.</summary>
     /// <param name="size">Size of the font merged into, in pixels.</param>
     public static void MergeInto(ImFontAtlasPtr atlas, float size)
