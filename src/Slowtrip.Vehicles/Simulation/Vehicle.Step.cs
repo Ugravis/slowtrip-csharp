@@ -6,9 +6,7 @@ namespace Slowtrip.Vehicles.Simulation;
 
 public sealed partial class Vehicle
 {
-    private const float SteerRate = 1.2f; // Steering fraction per second towards lock.
-    private const float SteerReturnRate = 2f; // Towards centre.
-    private const float SteerSpeedFade = 8f; // m/s at which the lock halves.
+    private const float Gravity = 9.81f;
     private const float ThrottleRise = 2f;
     private const float ThrottleFall = 5f;
     private const float BrakeRate = 5f;
@@ -327,16 +325,16 @@ public sealed partial class Vehicle
     private void UpdateSteering(float dt)
     {
         var target = Math.Clamp(Controls.Steer, -1f, 1f);
-        var rate = MathF.Abs(target) > MathF.Abs(_steer) && MathF.Sign(target) != -MathF.Sign(_steer) ? SteerRate : SteerReturnRate;
+        var rate = MathF.Abs(target) > MathF.Abs(_steer) && MathF.Sign(target) != -MathF.Sign(_steer) ? Definition.Handling.SteerRate : Definition.Handling.SteerReturnRate;
         _steer = Approach(_steer, target, rate * dt);
 
         // Ackermann about the rearmost axle: the inner wheel turns more.
-        var fade = 1f / (1f + (MathF.Abs(ForwardSpeed) / SteerSpeedFade));
+        var share = _steer * SteerShare();
         var pivot = Definition.Axles[^1].Forward;
         for (var a = 0; a < Definition.Axles.Length; a++)
         {
             var axle = Definition.Axles[a];
-            var center = _steer * fade * axle.MaxSteer * (MathF.PI / 180f);
+            var center = share * axle.MaxSteer * (MathF.PI / 180f);
             var length = axle.Forward - pivot;
             if (MathF.Abs(center) < 1e-4f || length <= 0f)
             {
@@ -352,6 +350,25 @@ public sealed partial class Vehicle
             _wheels[a * 2].Steer = MathF.CopySign(turnRight ? outer : inner, center); // Left wheel.
             _wheels[(a * 2) + 1].Steer = MathF.CopySign(turnRight ? inner : outer, center);
         }
+    }
+
+    /// <summary>
+    /// Share of the steering lock worth using at this speed: the angle that turns as tight as the tires
+    /// hold, or as the vehicle stays upright, plus the slip angle the front tires need for it. More would
+    /// only make them slide.
+    /// </summary>
+    private float SteerShare()
+    {
+        var front = Definition.Axles[0];
+        if (front.MaxSteer <= 0f)
+        {
+            return 1f;
+        }
+
+        var tire = Definition.Tire;
+        var lateral = MathF.Min(tire.Friction, Definition.Handling.SteerTipShare * _tipThreshold); // In g.
+        var turn = MathF.Atan(Definition.Wheelbase * lateral * Gravity / MathF.Max(ForwardSpeed * ForwardSpeed, 1f));
+        return MathF.Min((turn + (lateral / tire.LateralStiffness)) / (front.MaxSteer * (MathF.PI / 180f)), 1f);
     }
 
     /// <summary>Resolves an axle's kinematics, applies its spring forces, sets wheel loads. Returns wheels in contact.</summary>

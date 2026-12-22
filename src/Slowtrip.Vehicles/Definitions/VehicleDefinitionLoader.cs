@@ -63,9 +63,9 @@ public static class VehicleDefinitionLoader
         }
 
         var h = d.Handling;
-        if (h.RollAssist is not (>= 0f and <= 1f))
+        if (h.RollAssist is not (>= 0f and <= 1f) || h.SteerTipShare is not (> 0f and <= 1f) || h.SteerRate <= 0f || h.SteerReturnRate <= 0f)
         {
-            throw new InvalidDataException($"{d.Id}: handling needs 0 <= rollAssist <= 1.");
+            throw new InvalidDataException($"{d.Id}: handling needs 0 <= rollAssist <= 1, 0 < steerTipShare <= 1 and positive steering rates.");
         }
 
         foreach (var axle in d.Axles)

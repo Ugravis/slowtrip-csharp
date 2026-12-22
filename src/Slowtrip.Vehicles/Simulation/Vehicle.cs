@@ -27,6 +27,7 @@ public sealed partial class Vehicle
     private readonly WheelSpin[] _spins;
     private readonly float[] _spinOmega;
     private readonly float[] _spinTorque;
+    private readonly float _tipThreshold; // Side acceleration that lifts the inner wheels of a rigid vehicle, g.
     private readonly float _driveRadius; // Wheel radius of the first always-driven axle.
     private PowertrainState _powertrain;
     private DrivelineState _driveline;
@@ -88,7 +89,8 @@ public sealed partial class Vehicle
             _pitchCenterHeight[a] = AntiPitch * linkHeight; // Tuning the roll leaves squat, dive and climbing alone.
         }
 
-        RollTipAngle = MathF.Atan(halfTrack / comHeight);
+        _tipThreshold = halfTrack / comHeight;
+        RollTipAngle = MathF.Atan(_tipThreshold);
         PitchTipAngle = MathF.Atan(toAxle / comHeight);
         var desc = BodyDesc(definition);
         _colliders = desc.Boxes;

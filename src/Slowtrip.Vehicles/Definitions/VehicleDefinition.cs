@@ -59,6 +59,18 @@ public sealed record HandlingDefinition
     /// their suspension alone does not keep upright. Banks and obstacles get no help.
     /// </summary>
     public float RollAssist { get; set; }
+
+    /// <summary>
+    /// Steering stops short of overturning the vehicle: most side acceleration full lock may ask for, as a
+    /// share of what tips it (half track over centre of mass height). Lower for tall vehicles.
+    /// </summary>
+    public float SteerTipShare { get; set; } = 0.9f;
+
+    /// <summary>Steering speed towards lock, in locks per second.</summary>
+    public float SteerRate { get; set; } = 2.5f;
+
+    /// <summary>Steering speed back to centre, in locks per second.</summary>
+    public float SteerReturnRate { get; set; } = 4f;
 }
 
 /// <summary>Body and frame: collision box, mass distribution, dev visual proportions.</summary>

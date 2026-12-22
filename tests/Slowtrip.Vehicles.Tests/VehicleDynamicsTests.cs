@@ -86,7 +86,7 @@ public class VehicleDynamicsTests
         vehicle.ToggleEngine();
         vehicle.ToggleHandbrake();
         vehicle.Controls = new VehicleControls { Drive = 0.6f, Steer = 1f };
-        world.Run(vehicle, 4f);
+        world.Run(vehicle, 2f); // Any longer and it has made a U-turn.
 
         // Started facing -Z: a right turn swings the heading towards +X.
         var heading = Vector3.Transform(-Vector3.UnitZ, vehicle.Body.Rotation);
