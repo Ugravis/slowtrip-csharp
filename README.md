@@ -6,11 +6,11 @@ Game in C# — SDL3, SDL_GPU, Jolt. Target: stable 60 fps on desktop.
 
 ## Install
 
-Download the archive for your system from the [releases](https://github.com/Ugravis/slowtrip-csharp/releases) and extract it.
+Download the file for your system from the [releases](https://github.com/Ugravis/slowtrip-csharp/releases).
 The builds are not signed, so the first launch needs a confirmation:
 
-- **Windows 11** (x64): run `slowtrip.exe`; on the SmartScreen warning, *More info* > *Run anyway*.
-- **macOS 15+** (Apple silicon): open `slowtrip.app`, dismiss the warning, then *System Settings* > *Privacy & Security* > *Open Anyway*.
+- **Windows 11** (x64): run `slowtrip-…-setup.exe`; on the SmartScreen warning, *More info* > *Run anyway*. `…-portable.zip` runs without installing.
+- **macOS 15+** (Apple silicon): open the `.dmg`, drag slowtrip to Applications and open it; dismiss the warning, then *System Settings* > *Privacy & Security* > *Open Anyway*.
 
 Windows needs a graphics driver with Vulkan support. There is no Linux release yet: build from source.
 

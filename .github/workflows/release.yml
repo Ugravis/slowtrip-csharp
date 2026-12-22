@@ -39,17 +39,30 @@ jobs:
           version="${VERSION_TAG#v}"
           dotnet publish src/Slowtrip.App -c Release -r ${{ matrix.rid }} \
             -p:Version="$version" -o "publish/slowtrip-${{ matrix.rid }}"
-      - name: Archive
-        shell: bash
+      - name: Package (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
         run: |
-          cd publish
-          name="slowtrip-${VERSION_TAG}-${{ matrix.rid }}"
-          if [[ "${{ runner.os }}" == "Windows" ]]; then
-            7z a "../$name.zip" "./slowtrip-${{ matrix.rid }}/*" -xr'!*.pdb'
-          else
-            ../scripts/package-macos.sh "slowtrip-${{ matrix.rid }}" "${VERSION_TAG#v}" .
-            ditto -c -k --keepParent slowtrip.app "../$name.zip"
-          fi
+          ./scripts/package-windows.ps1 -Publish "publish/slowtrip-${{ matrix.rid }}" `
+            -Version $env:VERSION_TAG.Substring(1) -Name "slowtrip-$env:VERSION_TAG-${{ matrix.rid }}" -Output .
+      - name: Check the installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $dir = "$env:RUNNER_TEMP\slowtrip"
+          $setup = (Get-Item slowtrip-*-setup.exe).FullName
+          $p = Start-Process $setup "/VERYSILENT /SUPPRESSMSGBOXES /DIR=`"$dir`"" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Setup failed: $($p.ExitCode)" }
+          foreach ($file in 'slowtrip.exe', 'SDL3.dll', 'joltc.dll', 'cimgui.dll', 'vcruntime140.dll', 'vcruntime140_1.dll', 'licenses/slowtrip.txt') {
+            if (-not (Test-Path "$dir/$file")) { throw "$file is not installed" }
+          }
+          $p = Start-Process "$dir\unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Uninstall failed: $($p.ExitCode)" }
+      - name: Package (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          scripts/package-macos.sh "publish/slowtrip-${{ matrix.rid }}" "${VERSION_TAG#v}" publish
+          scripts/package-dmg.sh publish/slowtrip.app "slowtrip-${VERSION_TAG}-${{ matrix.rid }}.dmg"
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.rid }}
