@@ -23,7 +23,6 @@ jobs:
       matrix:
         # Pinned to the oldest systems supported: native code may not run on older ones than its builder.
         include:
-          - { os: ubuntu-24.04,   rid: linux-x64 }
           - { os: windows-latest, rid: win-x64 }
           - { os: macos-15,       rid: osx-arm64 }
     runs-on: ${{ matrix.os }}
@@ -47,12 +46,9 @@ jobs:
           name="slowtrip-${VERSION_TAG}-${{ matrix.rid }}"
           if [[ "${{ runner.os }}" == "Windows" ]]; then
             7z a "../$name.zip" "./slowtrip-${{ matrix.rid }}/*" -xr'!*.pdb'
-          elif [[ "${{ runner.os }}" == "macOS" ]]; then
+          else
             ../scripts/package-macos.sh "slowtrip-${{ matrix.rid }}" "${VERSION_TAG#v}" .
             ditto -c -k --keepParent slowtrip.app "../$name.zip"
-          else
-            tar --exclude='*.dbg' --exclude='*.pdb' --transform 's|^\.|slowtrip|' \
-              -czf "../$name.tar.gz" -C "slowtrip-${{ matrix.rid }}" .
           fi
       - uses: actions/upload-artifact@v7
         with:
