@@ -31,7 +31,7 @@
       "maxSteer": 31,
       "driven": false,
       "brakeTorque": 4400,
-      "suspension": { "kind": "SolidAxle", "spring": "Coil", "stiffness": 66000, "damping": 5600, "travel": 0.27, "rollCenterHeight": 0.6, "springTrack": 1.24 },
+      "suspension": { "kind": "SolidAxle", "spring": "Coil", "stiffness": 66000, "damping": 5600, "travel": 0.27, "rollCenterHeight": 0.75, "springTrack": 1.24 },
       "wheel": { "radius": 0.46, "width": 0.34, "inertia": 3.6 }
     },
     {
@@ -40,7 +40,7 @@
       "driven": true,
       "brakeTorque": 2600,
       "handbrakeTorque": 2800,
-      "suspension": { "kind": "SolidAxle", "spring": "Coil", "stiffness": 54000, "damping": 4400, "travel": 0.28, "rollCenterHeight": 0.6, "springTrack": 1.24 },
+      "suspension": { "kind": "SolidAxle", "spring": "Coil", "stiffness": 54000, "damping": 4400, "travel": 0.28, "rollCenterHeight": 0.75, "springTrack": 1.24 },
       "wheel": { "radius": 0.46, "width": 0.34, "inertia": 3.6 }
     }
   ],

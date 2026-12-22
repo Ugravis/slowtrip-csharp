@@ -29,7 +29,7 @@
       "maxSteer": 34,
       "driven": false,
       "brakeTorque": 2800,
-      "suspension": { "kind": "Independent", "spring": "Coil", "stiffness": 52000, "damping": 4200, "travel": 0.22, "rollCenterHeight": 0.3, "antiRoll": 15000 },
+      "suspension": { "kind": "Independent", "spring": "Coil", "stiffness": 52000, "damping": 4200, "travel": 0.22, "rollCenterHeight": 0.45, "antiRoll": 15000 },
       "wheel": { "radius": 0.39, "width": 0.265, "inertia": 2.2 }
     },
     {
@@ -38,7 +38,7 @@
       "driven": true,
       "brakeTorque": 1600,
       "handbrakeTorque": 1800,
-      "suspension": { "kind": "Independent", "spring": "Coil", "stiffness": 42000, "damping": 3600, "travel": 0.24, "rollCenterHeight": 0.3, "antiRoll": 6000 },
+      "suspension": { "kind": "Independent", "spring": "Coil", "stiffness": 42000, "damping": 3600, "travel": 0.24, "rollCenterHeight": 0.45, "antiRoll": 6000 },
       "wheel": { "radius": 0.39, "width": 0.265, "inertia": 2.2 }
     }
   ],
