@@ -62,6 +62,12 @@ public static class VehicleDefinitionLoader
             throw new InvalidDataException($"{d.Id}: the driver's eyes must be inside the body (0 <= eyeOffset < width / 2, 0 < eyeHeight < height).");
         }
 
+        var h = d.Handling;
+        if (h.RollAssist is not (>= 0f and <= 1f))
+        {
+            throw new InvalidDataException($"{d.Id}: handling needs 0 <= rollAssist <= 1.");
+        }
+
         foreach (var axle in d.Axles)
         {
             var s = axle.Suspension;

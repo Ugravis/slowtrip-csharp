@@ -23,7 +23,7 @@ public sealed partial class Vehicle
     private const float EmergencyBrake = 0.65f; // Parking brake pulled while moving: share of the service brakes, on every axle.
     private const float EmergencyFrom = 1f; // m/s. Below it only the parking brake's own axle holds...
     private const float EmergencyRise = 0.25f; // ...and the other brakes fade in or out over this many seconds.
-    private const float AntiPitch = 0.6f; // Share of the roll centre height at which drive and brake forces act.
+    private const float AntiPitch = 0.6f; // Share of the axle's link height (wheel centre, or arms) at which drive and brake forces act.
     private const float LaunchGrip = 0.5f; // Extra friction of the driven tires when launching from full revs...
     private const float LaunchTime = 1.5f; // ...fading out over this many seconds.
     private const float LaunchFrom = 1f; // m/s. Only from (nearly) a standstill.
@@ -119,6 +119,7 @@ public sealed partial class Vehicle
             ApplyEdgeStop(i, position, rotation, up, contacts, walls, dt);
         }
 
+        AssistRoll(world.Gravity, forward, right, contacts);
         var speed = velocity.Length();
         if (speed > 0.1f)
         {
@@ -138,6 +139,27 @@ public sealed partial class Vehicle
             _wheelProxy.MoveKinematic(Body.Position, Body.Rotation, dt);
             _wheelProxyMoving = false;
         }
+    }
+
+    /// <summary>
+    /// Takes <see cref="HandlingDefinition.RollAssist"/> of the overturning moment off the body. Only of what
+    /// turns the vehicle: the side force that merely holds it on a bank does not count.
+    /// </summary>
+    private void AssistRoll(Vector3 gravity, Vector3 forward, Vector3 right, int contacts)
+    {
+        var share = Definition.Handling.RollAssist * contacts / _wheels.Length;
+        if (share <= 0f)
+        {
+            return;
+        }
+
+        var turning = Definition.Mass * Vector3.Dot(gravity, right);
+        foreach (var force in _axleSideForce)
+        {
+            turning += force;
+        }
+
+        Body.AddTorque(forward * (share * turning * Definition.Chassis.CenterOfMassHeight));
     }
 
     private bool WantsToMove() =>
@@ -468,9 +490,8 @@ public sealed partial class Vehicle
             var force = (_contactX[i] * forceX) + (_contactY[i] * forceY);
             // Side forces reach the body at the roll centre; drive and brake forces much lower, so the body
             // squats and dives.
-            var height = n * _rollCenterHeight[_layout[i].Axle];
-            Body.AddForce(_contactX[i] * forceX, w.ContactPoint + (height * AntiPitch));
-            Body.AddForce(_contactY[i] * forceY, w.ContactPoint + height);
+            Body.AddForce(_contactX[i] * forceX, w.ContactPoint + (n * _pitchCenterHeight[_layout[i].Axle]));
+            Body.AddForce(_contactY[i] * forceY, w.ContactPoint + (n * _rollCenterHeight[_layout[i].Axle]));
             _tireForce[i] = force;
             _axleSideForce[_layout[i].Axle] += Vector3.Dot(force, right);
         }
