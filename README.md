@@ -4,6 +4,16 @@
 
 Game in C# — SDL3, SDL_GPU, Jolt. Target: stable 60 fps on desktop.
 
+## Install
+
+Download the archive for your system from the [releases](https://github.com/Ugravis/slowtrip-csharp/releases) and extract it.
+The builds are not signed, so the first launch needs a confirmation:
+
+- **Windows 11** (x64): run `slowtrip.exe`; on the SmartScreen warning, *More info* > *Run anyway*.
+- **macOS 15+** (Apple silicon): open `slowtrip.app`, dismiss the warning, then *System Settings* > *Privacy & Security* > *Open Anyway*.
+
+Windows needs a graphics driver with Vulkan support. There is no Linux release yet: build from source.
+
 ## Build
 
 Requires the .NET 10 SDK (see `global.json`).
@@ -54,10 +64,17 @@ brew install glslang spirv-cross   # once
 ./scripts/compile-shaders.sh
 ```
 
+### Icon
+
+The source is `src/Slowtrip.App/Assets/Icon/slowtrip.svg`. After editing it, run `./scripts/build-icons.sh` (macOS)
+and commit the outputs.
+
+### Release builds
+
 Daily builds run on the JIT. NativeAOT is only used for releases:
 
 ```sh
-dotnet publish src/Slowtrip.App -c Release -r <rid>   # linux-x64, win-x64, osx-arm64
+dotnet publish src/Slowtrip.App -c Release -r <rid>   # win-x64, osx-arm64
 ```
 
 ## Layout
@@ -78,7 +95,7 @@ Gitflow + Conventional Commits.
 
 - `feature/*`, `fix/*` → PR into `develop`
 - `release/x.y.z`, `hotfix/*` → PR into `main`, then back into `develop`
-- Tag `vX.Y.Z` on `main` → NativeAOT release (Linux, Windows, macOS)
+- Tag `vX.Y.Z` on `main` → NativeAOT release (Windows, macOS)
 
 CI: Linux on every PR. macOS and Windows on `main` only.
 

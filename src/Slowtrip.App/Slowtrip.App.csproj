@@ -1,6 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
+    <!-- Published Windows builds open no console; daily builds keep it for logs and benchmarks. -->
+    <OutputType Condition="'$(_IsPublishing)' == 'true'">WinExe</OutputType>
+    <!-- Built by scripts/build-icons.sh. -->
+    <ApplicationIcon>Assets/Icon/slowtrip.ico</ApplicationIcon>
     <AssemblyName>slowtrip</AssemblyName>
     <!-- Only affects `dotnet publish`; daily builds stay JIT. Enables AOT analyzers on build. -->
     <PublishAot>true</PublishAot>
@@ -11,10 +15,18 @@
     <!-- JetBrains Mono NL 2.304, OFL license: jetbrains-mono-OFL.txt. -->
     <EmbeddedResource Include="Assets/Fonts/JetBrainsMonoNL-Regular.ttf" LogicalName="Fonts/JetBrainsMonoNL-Regular.ttf" />
     <EmbeddedResource Include="Assets/Fonts/JetBrainsMonoNL-SemiBold.ttf" LogicalName="Fonts/JetBrainsMonoNL-SemiBold.ttf" />
+    <EmbeddedResource Include="Assets/Icon/slowtrip.png" LogicalName="Icon/slowtrip.png" />
     <!-- UI strings, one file per language (see Localization/UiText.cs). -->
     <EmbeddedResource Include="Assets/Locales/*.json" LogicalName="Locales/%(Filename)%(Extension)" />
     <!-- Vehicle definitions (see Vehicles/VehicleCatalog.cs). -->
     <EmbeddedResource Include="Assets/Vehicles/*.json" LogicalName="Vehicles/%(Filename)%(Extension)" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Shipped next to the executable: the game's license and those of everything it embeds. -->
+    <None Include="../../LICENSE" Link="licenses/slowtrip.txt" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="../../THIRD-PARTY-NOTICES.txt" Link="licenses/THIRD-PARTY-NOTICES.txt" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="Assets/Fonts/*.txt" Link="licenses/%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="$(NetCoreRoot)ThirdPartyNotices.txt" Link="licenses/dotnet-third-party-notices.txt" CopyToPublishDirectory="PreserveNewest" Condition="Exists('$(NetCoreRoot)ThirdPartyNotices.txt')" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../Slowtrip.Gameplay/Slowtrip.Gameplay.csproj" />

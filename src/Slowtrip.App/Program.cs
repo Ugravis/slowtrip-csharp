@@ -1,4 +1,5 @@
 using Slowtrip.App;
+using Slowtrip.App.Platform;
 
 using Slowtrip.Sim.Terrain;
 
@@ -57,15 +58,24 @@ var options = new GameOptions(map, seed)
     Contours = args.Contains("--contours"),
 };
 
-using var game = new Game(gpuDebug, options);
-if (benchmarkSeconds > 0)
+try
 {
-    game.SetVSync(false);
+    using var game = new Game(gpuDebug, options);
+    if (benchmarkSeconds > 0)
+    {
+        game.SetVSync(false);
+    }
+
+    game.Run(benchmarkSeconds);
+
+    if (benchmarkSeconds > 0)
+    {
+        Console.WriteLine($"slowtrip benchmark ({benchmarkSeconds:F0} s, seed {seed}): {game.Summary()}");
+    }
+    return 0;
 }
-
-game.Run(benchmarkSeconds);
-
-if (benchmarkSeconds > 0)
+catch (Exception exception)
 {
-    Console.WriteLine($"slowtrip benchmark ({benchmarkSeconds:F0} s, seed {seed}): {game.Summary()}");
+    FatalError.Show(exception);
+    return 1;
 }
