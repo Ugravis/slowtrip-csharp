@@ -30,6 +30,9 @@ public sealed record GameOptions(MapKind Map, ulong Seed)
     /// <summary>Starts at the Lab's supply depot, half loaded, with the cargo panel open (benchmarks, dev).</summary>
     public bool StartAtCargo { get; init; }
 
+    /// <summary>Starts with the ignition on (benchmarks, dev).</summary>
+    public bool StartEngine { get; init; }
+
     public TerrainViewMode View { get; init; }
 
     public bool Contours { get; init; }

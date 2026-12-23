@@ -14,13 +14,13 @@ public sealed class DamageNotice
     private const float DamageTime = 2f; // s, after the impact.
     private const float RepairTime = 2.5f;
     private const float EngineTime = 5f; // Longer to read, and says what to do.
-    private const float Gap = 6f;
-    private const uint DamageU32 = 0xFF7A7AFFu; // Lighter than UiTheme.Danger: read at a glance on the dark panel.
-    private const uint DamageEdgeU32 = 0xFF4444EFu; // UiTheme.DangerHovered, ABGR.
-    private const uint StalledU32 = 0xFF4DC0FFu;
-    private const uint StalledEdgeU32 = 0xFF0B9EF5u; // UiTheme.Warning, ABGR.
-    private const uint RepairU32 = 0xFFFFFFFFu;
-    private const uint RepairEdgeU32 = 0xFF5EC522u;
+    internal const float Gap = 6f;
+    internal const uint DamageU32 = 0xFF7A7AFFu; // Lighter than UiTheme.Danger: read at a glance on the dark panel.
+    internal const uint DamageEdgeU32 = 0xFF4444EFu; // UiTheme.DangerHovered, ABGR.
+    internal const uint StalledU32 = 0xFF4DC0FFu;
+    internal const uint StalledEdgeU32 = 0xFF0B9EF5u; // UiTheme.Warning, ABGR.
+    internal const uint RepairU32 = 0xFFFFFFFFu;
+    internal const uint RepairEdgeU32 = 0xFF5EC522u;
 
     private Vehicle? _vehicle; // Whose damage it follows.
     private float _seen; // Of its TotalDamageTaken.

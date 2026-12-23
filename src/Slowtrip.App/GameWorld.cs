@@ -97,6 +97,11 @@ public sealed unsafe partial class GameWorld : IDisposable
         {
             StartAtCargo();
         }
+
+        if (options.StartEngine)
+        {
+            ActiveVehicle.ToggleIgnition();
+        }
     }
 
     /// <summary>Statistics of the current game.</summary>
@@ -179,6 +184,7 @@ public sealed unsafe partial class GameWorld : IDisposable
     }
 
     private readonly DamageNotice _damageNotice = new();
+    private readonly IgnitionToast _ignitionToast = new();
     private float _frameTime; // s, last shown frame's.
 
     /// <summary>Scene buffers of the frame: vehicles, lights, debug lines. Also while paused.</summary>
@@ -616,7 +622,7 @@ public sealed unsafe partial class GameWorld : IDisposable
     /// <summary>
     /// F: player/fly camera; leaving fly with F drops the player on foot right there (they fall).
     /// Shift+F or Cmd+F (Ctrl+F): back to the player where they were. Tab, shift+Tab: next/previous
-    /// vehicle (not on foot). R: recover (upright, dropped from 1.5 m). At the wheel: I engine,
+    /// vehicle (not on foot). R: recover (upright, dropped from 1.5 m). At the wheel: I engine (W or S start it too),
     /// P parking brake (at speed, brakes every wheel), L headlights, T winches (Shift+T: which ones), 1 four-wheel drive, 2 diff locks, 3 low range (top-row digit
     /// keys, by position), V chase/cockpit view, C get out. On foot: E get in, Space jump. E held uses what is near (<see cref="MapSession.UsableInteractable"/>); pressed at a cargo site, it opens its panel. Flying: E gets in the vehicle faced.
     /// </summary>
@@ -658,7 +664,7 @@ public sealed unsafe partial class GameWorld : IDisposable
                 ToggleCargo();
                 break;
             case SDL_Scancode.SDL_SCANCODE_I when driving:
-                ActiveVehicle.ToggleEngine();
+                ActiveVehicle.ToggleIgnition();
                 break;
             case SDL_Scancode.SDL_SCANCODE_P when driving:
                 ActiveVehicle.ToggleHandbrake();
@@ -706,7 +712,9 @@ public sealed unsafe partial class GameWorld : IDisposable
                 ActiveVehicle.TirePressureTarget = pressure;
             }
             var top = DrawStationHud();
-            _damageNotice.Draw(ActiveVehicle, _active.Repairs, top + HudPanel.Margin);
+            top += HudPanel.Margin;
+            var bottom = _ignitionToast.Draw(ActiveVehicle, top);
+            _damageNotice.Draw(ActiveVehicle, _active.Repairs, bottom > top ? bottom + UiTheme.Scaled(DamageNotice.Gap) : top);
             DrawWinchUi(camera);
         }
     }
@@ -746,7 +754,7 @@ public sealed unsafe partial class GameWorld : IDisposable
     {
         if ((clicked & VehicleHudActions.Engine) != 0)
         {
-            ActiveVehicle.ToggleEngine();
+            ActiveVehicle.ToggleIgnition();
         }
 
         if ((clicked & VehicleHudActions.Handbrake) != 0)

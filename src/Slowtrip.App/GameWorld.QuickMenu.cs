@@ -153,7 +153,7 @@ public sealed unsafe partial class GameWorld
             content.Add(QuickAction.RearSteer, vehicle.RearSteer);
         }
 
-        content.Add(QuickAction.Engine, vehicle.EngineRunning);
+        content.Add(QuickAction.Engine, vehicle.EngineRunning || vehicle.Cranking);
         content.Add(QuickAction.Handbrake, vehicle.HandbrakeEngaged);
         content.Add(QuickAction.Headlights, vehicle.HeadlightsOn);
         if (vehicle.Winches.Length > 0)
