@@ -27,6 +27,12 @@ public static unsafe class LucideIcons
     /// <summary>Play triangle: start or resume a game.</summary>
     public static ReadOnlySpan<byte> Play => "\uE13C"u8;
 
+    /// <summary>Two bars: pause.</summary>
+    public static ReadOnlySpan<byte> Pause => "\uE12E"u8;
+
+    /// <summary>Clapperboard: the film of the blueprints.</summary>
+    public static ReadOnlySpan<byte> Clapperboard => "\uE29B"u8;
+
     /// <summary>Cog: settings.</summary>
     public static ReadOnlySpan<byte> Settings => "\uE154"u8;
 
@@ -47,6 +53,15 @@ public static unsafe class LucideIcons
 
     /// <summary>Left arrow: back.</summary>
     public static ReadOnlySpan<byte> ArrowLeft => "\uE048"u8;
+
+    /// <summary>Funnel ("filter" in this release): filters.</summary>
+    public static ReadOnlySpan<byte> Funnel => "\uE0DC"u8;
+
+    /// <summary>Arrows up and down: sort.</summary>
+    public static ReadOnlySpan<byte> ArrowUpDown => "\uE37D"u8;
+
+    /// <summary>Bin (trash-2): clear.</summary>
+    public static ReadOnlySpan<byte> Trash => "\uE18E"u8;
 
     /// <summary>Cross: cancel.</summary>
     public static ReadOnlySpan<byte> X => "\uE1B2"u8;
@@ -116,6 +131,26 @@ public static unsafe class LucideIcons
 
     /// <summary>Infinity: a stock without limit.</summary>
     public static ReadOnlySpan<byte> Infinity => "\uE1E7"u8;
+
+    /// <summary>Drafting compass: blueprints.</summary>
+    public static ReadOnlySpan<byte> DraftingCompass => "\uE527"u8;
+
+    /// <summary>Corners of a frame (maximize): full screen.</summary>
+    public static ReadOnlySpan<byte> Maximize => "\uE112"u8;
+
+    /// <summary>Corners turned inwards (minimize): out of the full screen.</summary>
+    public static ReadOnlySpan<byte> Minimize => "\uE11A"u8;
+
+    /// <summary>Two columns (columns-2): side by side.</summary>
+    public static ReadOnlySpan<byte> Columns => "\uE098"u8;
+
+    public static ReadOnlySpan<byte> Eye => "\uE0BA"u8;
+
+    public static ReadOnlySpan<byte> EyeOff => "\uE0BB"u8;
+
+    public static ReadOnlySpan<byte> ChevronDown => "\uE06D"u8;
+
+    public static ReadOnlySpan<byte> ChevronRight => "\uE06F"u8;
 
     /// <summary>Merges the embedded icon font into the last added font. Call once, at startup.</summary>
     /// <param name="size">Size of the font merged into, in pixels.</param>

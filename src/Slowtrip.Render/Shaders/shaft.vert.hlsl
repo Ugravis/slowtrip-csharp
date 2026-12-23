@@ -1,4 +1,4 @@
-// One turning shaft, from a unit mesh (ShaftMesh.cs) stretched between its two joints.
+// One turning shaft, from a unit mesh (ShaftMesh.cs) stretched between its two ends.
 // SDL_GPU binding model (SPIR-V): vertex uniform buffers in set 1.
 [[vk::binding(0, 1)]]
 cbuffer Frame : register(b0, space1)
@@ -19,7 +19,7 @@ cbuffer Shaft : register(b1, space1)
 struct Input
 {
     [[vk::location(0)]] float4 Place : TEXCOORD0; // xyz: from the end, in radii. w: which end, 0 or 1.
-    [[vk::location(1)]] float4 Normal : TEXCOORD1; // xyz. w: turns round the axis for the stripes, -1 on the joints.
+    [[vk::location(1)]] float4 Normal : TEXCOORD1; // xyz. w: turns round the axis for the stripes.
 };
 
 struct Output
@@ -28,7 +28,7 @@ struct Output
     [[vk::location(0)]] float3 World : TEXCOORD0;
     [[vk::location(1)]] float3 Normal : TEXCOORD1;
     [[vk::location(2)]] float2 Wind : TEXCOORD2; // x: turns round the axis. y: metres along it.
-    [[vk::location(3)]] nointerpolation float4 Base : TEXCOORD3; // a: how much of the stripes shows, 0 on the joints.
+    [[vk::location(3)]] nointerpolation float4 Base : TEXCOORD3; // a: how much of the stripes shows.
     [[vk::location(4)]] nointerpolation float3 Stripe : TEXCOORD4;
 };
 
@@ -41,7 +41,6 @@ Output main(Input input)
 {
     float s, c;
     sincos(Shape.z, s, c);
-    bool joint = input.Normal.w < -0.5;
     float3 local = Turn(input.Place.xyz * Shape.x, s, c);
     local.z += input.Place.w * Shape.y;
 
@@ -51,7 +50,7 @@ Output main(Input input)
     o.World = world.xyz;
     o.Normal = mul(World, float4(Turn(input.Normal.xyz, s, c), 0.0)).xyz;
     o.Wind = float2(input.Normal.w, local.z);
-    o.Base = joint ? float4(0.40, 0.42, 0.46, 0.0) : float4(Base.rgb, Shape.w);
-    o.Stripe = joint ? o.Base.rgb : Stripe.rgb;
+    o.Base = float4(Base.rgb, Shape.w);
+    o.Stripe = Stripe.rgb;
     return o;
 }

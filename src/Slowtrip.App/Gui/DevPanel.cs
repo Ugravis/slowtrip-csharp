@@ -63,7 +63,7 @@ public sealed unsafe class DevPanel
     /// <summary>Anchors around the driven vehicle's winch, by verdict; also toggled with F8.</summary>
     public bool ShowAnchors { get; set; }
 
-    /// <summary>Vehicles' centre of mass, drawn as a sphere.</summary>
+    /// <summary>Vehicles' centre of mass, marked over the scene (<see cref="CenterOfMassMarkers"/>).</summary>
     public bool ShowCenterOfMass { get; set; } = true;
 
     /// <summary>Regenerates as soon as an edit is committed.</summary>

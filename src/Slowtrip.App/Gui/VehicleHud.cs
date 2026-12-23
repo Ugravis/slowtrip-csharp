@@ -7,7 +7,7 @@ namespace Slowtrip.App.Gui;
 
 /// <summary>
 /// Driving HUD, bottom centre, one compact row: vehicle name | mass | speed | engine, parking-brake
-/// and headlight lights; the first two blink when the driver asks to move but they forbid it. Every
+/// and headlight lights, blueprint button; the first two blink when the driver asks to move but they forbid it. Every
 /// element is centred on the same line, with the same space between neighbours. The lights are
 /// buttons, like their keys. Allocation-free.
 /// </summary>
@@ -55,7 +55,7 @@ public static unsafe class VehicleHud
             var nameWidth = TextWidth(name);
             var massWidth = TextWidth(mass[..massLength]);
             var speedWidth = TextWidth(speedText);
-            var width = nameWidth + massWidth + speedWidth + (3f * chip) + (3f * gap) + (2f * space);
+            var width = nameWidth + massWidth + speedWidth + (4f * chip) + (3f * gap) + (3f * space);
 
             // Lights blink while the driver asks to move but the engine is off or the handbrake on.
             var asking = vehicle.Controls.Drive != 0f;
@@ -80,6 +80,9 @@ public static unsafe class VehicleHud
             actions |= Light("##hud-handbrake"u8, "P"u8, handbrakeLit ? HandbrakeOnU32 : 0u, chip, UiText.Text(TextId.HudHandbrake)) ? VehicleHudActions.Handbrake : 0;
             ImGui.SetCursorScreenPos(new Vector2(x + (2f * (chip + space)), lightY));
             actions |= Light("##hud-headlights"u8, "L"u8, vehicle.HeadlightsOn ? HeadlightsOnU32 : 0u, chip, UiText.Text(TextId.HudHeadlights)) ? VehicleHudActions.Headlights : 0;
+
+            ImGui.SetCursorScreenPos(new Vector2(x + (3f * (chip + space)), lightY));
+            actions |= Light("##hud-blueprints"u8, LucideIcons.DraftingCompass, 0u, chip, UiText.Text(TextId.BlueprintOpenHint)) ? VehicleHudActions.Blueprints : 0;
 
             // Reserves the row, so the window fits it.
             ImGui.SetCursorScreenPos(origin);
@@ -186,4 +189,5 @@ public enum VehicleHudActions
     Engine = 1,
     Handbrake = 2,
     Headlights = 4,
+    Blueprints = 8,
 }

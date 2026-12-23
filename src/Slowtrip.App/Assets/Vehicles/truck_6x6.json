@@ -89,7 +89,7 @@
     "layout": "Longitudinal",
     "block": { "height": 1.28, "forward": 2.3, "length": 1.15, "width": 0.8, "thickness": 0.95 },
     "bay": { "height": 1.27, "forward": 2.6, "length": 1.85, "width": 1.2, "thickness": 1.2 },
-    "radiator": { "height": 1.3, "forward": 3.38, "length": 0.08, "width": 0.95, "thickness": 0.8 },
+    "radiator": { "height": 1.3, "forward": 3.16, "length": 0.08, "width": 0.95, "thickness": 0.8 },
     "battery": { "offset": 0.8, "height": 0.64, "forward": 0.55, "length": 0.55, "width": 0.36, "thickness": 0.32 },
     "transferDrop": 0.48,
     // Up behind the cab on the right.

@@ -67,7 +67,7 @@
     "layout": "Longitudinal",
     "block": { "height": 0.9, "forward": 1.385, "length": 0.75, "width": 0.6, "thickness": 0.7 },
     "bay": { "height": 0.91, "forward": 1.72, "length": 1.55, "width": 1.45, "thickness": 0.76 },
-    "radiator": { "height": 0.88, "forward": 2.3, "length": 0.06, "width": 0.75, "thickness": 0.5 },
+    "radiator": { "height": 0.88, "forward": 2.01, "length": 0.06, "width": 0.75, "thickness": 0.5 },
     "battery": { "offset": 0.5, "height": 0.95, "forward": 2.13, "length": 0.17, "width": 0.25, "thickness": 0.2 },
     "transferDrop": 0.28,
     // Between the rails on the right, away from the tank, out ahead of the rear wheel.

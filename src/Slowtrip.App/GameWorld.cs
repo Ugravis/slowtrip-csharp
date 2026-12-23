@@ -129,6 +129,19 @@ public sealed unsafe partial class GameWorld : IDisposable
 
     private TerrainMap Terrain => _active.Terrain;
 
+    private bool _blueprintsAsked;
+
+    /// <summary>True once after a click on one of the HUD's blueprint buttons: the shell opens them.</summary>
+    public bool TakeBlueprintRequest()
+    {
+        var asked = _blueprintsAsked;
+        _blueprintsAsked = false;
+        return asked;
+    }
+
+    /// <summary>The vehicle driven, or the last one.</summary>
+    public Vehicle PlayerVehicle => ActiveVehicle;
+
     private Vehicle ActiveVehicle => _active.Fleet.Active;
 
     /// <summary>Input, fixed-step simulation and cameras for one frame of <paramref name="dt"/> seconds.</summary>
@@ -172,7 +185,6 @@ public sealed unsafe partial class GameWorld : IDisposable
     public void PrepareScene()
     {
         var alpha = (float)_clock.Alpha;
-        _active.VehicleRenderer.ShowCenterOfMass = _devPanel.ShowCenterOfMass;
         var camera = Camera;
         _active.VehicleRenderer.Build(_active.Fleet.Vehicles, _active.Physics, camera.Position, alpha, _frameTime, ref _frameRenderer.Lights);
         _frameTime = 0f; // Paused, no time passes for them.
@@ -200,6 +212,11 @@ public sealed unsafe partial class GameWorld : IDisposable
     public void DrawUi(FrameStats frameStats, bool hud)
     {
         var camera = Camera;
+        if (_devPanel.ShowCenterOfMass)
+        {
+            CenterOfMassMarkers.Draw(camera, _active.Fleet.Vehicles, (float)_clock.Alpha);
+        }
+
         if (hud)
         {
             if (!_quickMenu.IsOpen && ((_cameraMode == CameraMode.Fly && _cameraController.Captured) || (_cameraMode == CameraMode.Player && _player.Captured && !UsingInteractable)))
@@ -421,7 +438,8 @@ public sealed unsafe partial class GameWorld : IDisposable
     {
         var mode = _cameraMode;
         var map = Terrain.Settings.Kind;
-        var devPanelTop = QuickActionsPanel.Draw(ref mode, ref map, out var fitMap, _devPanel.Width) + 6f;
+        var devPanelTop = QuickActionsPanel.Draw(ref mode, ref map, out var fitMap, out var blueprints, _devPanel.Width) + 6f;
+        _blueprintsAsked |= blueprints;
         SetCameraMode(mode);
         if (map != Terrain.Settings.Kind)
         {
@@ -723,7 +741,7 @@ public sealed unsafe partial class GameWorld : IDisposable
         return bottom;
     }
 
-    /// <summary>HUD lights act like their keys: I, P, L.</summary>
+    /// <summary>HUD lights act like their keys: I, P, L, B.</summary>
     private void HandleHudClicks(VehicleHudActions clicked)
     {
         if ((clicked & VehicleHudActions.Engine) != 0)
@@ -740,6 +758,8 @@ public sealed unsafe partial class GameWorld : IDisposable
         {
             _active.Fleet.ToggleHeadlights(ActiveVehicle);
         }
+
+        _blueprintsAsked |= (clicked & VehicleHudActions.Blueprints) != 0;
     }
 
     /// <summary>Driveline boxes act like their keys: 1, 2, 3, 4.</summary>

@@ -74,7 +74,10 @@ public sealed unsafe class CableRenderer : IDisposable
                 var last = LastBend(winch, alpha);
                 var end = winch.Target.Vehicle != null ? AddLink(ref cables, vehicles, winch, to, last, alpha) : AddStrap(ref cables, slot, winch.Target, last, world);
                 var count = CableShape.Sample(winch.Path, from, end, winch.SlackAt(alpha), radius, world, points);
-                cables.AddTube(points[..count], radius, Sides, CableColor);
+                if (count > 1) // Else reeled in up to its ring.
+                {
+                    cables.AddTube(points[..count], radius, Sides, CableColor);
+                }
             }
         }
 

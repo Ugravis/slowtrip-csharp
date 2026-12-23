@@ -9,12 +9,13 @@ public enum PauseMenuAction
 {
     None,
     Resume,
+    Blueprints,
     Restart,
     QuitToStartMenu,
 }
 
 /// <summary>
-/// Pause menu over the frozen game: Resume, Settings, Controls, Statistics, Restart and Quit, the last
+/// Pause menu over the frozen game: Resume, Blueprints, Settings, Controls, Statistics, Restart and Quit, the last
 /// two behind a confirmation. Allocation-free.
 /// </summary>
 public sealed class PauseMenu
@@ -104,6 +105,11 @@ public sealed class PauseMenu
         if (MenuWidgets.Button(LucideIcons.Play, UiText.Label(TextId.MenuResume), MenuButtonStyle.Primary))
         {
             return PauseMenuAction.Resume;
+        }
+
+        if (MenuWidgets.Button(LucideIcons.DraftingCompass, UiText.Label(TextId.BlueprintTitle)))
+        {
+            return PauseMenuAction.Blueprints;
         }
 
         if (MenuWidgets.Button(LucideIcons.Settings, UiText.Label(TextId.MenuSettings)))

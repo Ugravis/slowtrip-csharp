@@ -241,6 +241,15 @@ public static unsafe class UiWidgets
     /// </summary>
     public static bool Segment(ReadOnlySpan<byte> label, bool active, int index, int count)
     {
+        var width = NextSegment(index, count);
+        return active
+            ? ColoredButton(label, UiTheme.Accent, UiTheme.AccentHovered, UiTheme.AccentActive, width)
+            : ImGui.Button(label, new Vector2(width, 0f));
+    }
+
+    /// <summary>Goes to the place of a button of such a row, for one drawn otherwise. Returns its width.</summary>
+    public static float NextSegment(int index, int count)
+    {
         if (index == 0)
         {
             var spacing = ImGui.GetStyle().ItemSpacing.X;
@@ -251,9 +260,7 @@ public static unsafe class UiWidgets
             ImGui.SameLine();
         }
 
-        return active
-            ? ColoredButton(label, UiTheme.Accent, UiTheme.AccentHovered, UiTheme.AccentActive, _segmentWidth)
-            : ImGui.Button(label, new Vector2(_segmentWidth, 0f));
+        return _segmentWidth;
     }
 
     /// <summary>

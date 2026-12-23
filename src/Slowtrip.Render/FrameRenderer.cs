@@ -4,6 +4,7 @@ using Hexa.NET.ImGui;
 using SDL;
 using Slowtrip.Render.Debug;
 using Slowtrip.Render.Gui;
+using Slowtrip.Render.Holograms;
 using Slowtrip.Render.Lighting;
 using Slowtrip.Render.Props;
 using Slowtrip.Render.Terrain;
@@ -87,6 +88,11 @@ public sealed unsafe class FrameRenderer : IDisposable
 
     private bool SceneShown => DrawScene && _terrain != null;
 
+    /// <summary>Drawn under the UI while visible and no scene is; null for none.</summary>
+    public HologramRenderer? Hologram { get; set; }
+
+    private bool HologramShown => !SceneShown && Hologram is { Visible: true };
+
     /// <summary>
     /// The next frame's scene, blurred, as a texture its UI can draw (id for ImGui), covering the whole
     /// window. Ask again every frame it is shown.
@@ -133,6 +139,11 @@ public sealed unsafe class FrameRenderer : IDisposable
             _labels?.Upload(copy);
         }
 
+        if (HologramShown)
+        {
+            Hologram!.Upload(copy);
+        }
+
         _gui.Upload(copy, drawData);
         SDL_EndGPUCopyPass(copy);
 
@@ -171,6 +182,10 @@ public sealed unsafe class FrameRenderer : IDisposable
         {
             RecordScene(cmd, pass, width, height, camera);
         }
+        else if (HologramShown)
+        {
+            Hologram!.Draw(cmd, pass, width, height);
+        }
 
         _gui.Draw(cmd, pass, drawData);
         SDL_EndGPURenderPass(pass);
@@ -197,7 +212,7 @@ public sealed unsafe class FrameRenderer : IDisposable
     /// <summary>Pass on <paramref name="target"/> with a cleared depth buffer.</summary>
     private SDL_GPURenderPass* BeginPass(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* target, uint width, uint height, SDL_GPULoadOp load)
     {
-        var clear = SceneShown ? FogColor : BackgroundColor;
+        var clear = SceneShown ? FogColor : HologramShown ? HologramRenderer.Background : BackgroundColor;
         var color = new SDL_GPUColorTargetInfo
         {
             texture = target,

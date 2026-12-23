@@ -65,6 +65,7 @@ var options = new GameOptions(map, seed)
     SkipStartMenu = devSkipStartMenu || benchmarkSeconds > 0 || args.Contains("--play"),
     ShowChunks = args.Contains("--chunks"),
     ShowColliders = args.Contains("--colliders"),
+    ShowBlueprints = args.Contains("--blueprints"),
     ShowQuickMenu = args.Contains("--quick-menu"),
     ShowAnchors = args.Contains("--anchors"),
     StartAtWinches = args.Contains("--winch"),
