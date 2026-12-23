@@ -47,7 +47,7 @@ public static unsafe class VehicleHud
             var height = MathF.Max(chip, ImGui.GetTextLineHeight());
             Span<byte> mass = stackalloc byte[16];
             Span<byte> speed = stackalloc byte[16];
-            System.Text.Unicode.Utf8.TryWrite(mass, $"{vehicle.Definition.Mass / 1000f:F1} t", out var massLength);
+            System.Text.Unicode.Utf8.TryWrite(mass, $"{vehicle.Mass / 1000f:F1} t", out var massLength);
             var kmh = MathF.Round(MathF.Abs(vehicle.ForwardSpeed) * 3.6f);
             System.Text.Unicode.Utf8.TryWrite(speed, $"{kmh:F0} km/h", out var speedLength);
             var speedText = speed[..speedLength];

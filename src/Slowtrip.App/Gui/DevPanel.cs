@@ -81,7 +81,7 @@ public sealed unsafe class DevPanel
         return requested;
     }
 
-    /// <param name="vehicle">The active vehicle, whose fuel and damage the panel sets.</param>
+    /// <param name="vehicle">The active vehicle, whose fuel, damage and cargo the panel sets.</param>
     /// <param name="view">Terrain view settings, edited in place.</param>
     /// <param name="cameraSpeed">Camera base speed, edited in place.</param>
     /// <param name="top">Y of the panel's top edge, in display coordinates.</param>
@@ -238,6 +238,12 @@ public sealed unsafe class DevPanel
         if ((UiWidgets.Slider(UiText.Label(TextId.VehicleDamage), ref damage, 0f, vehicle.Definition.Durability, "F0") & SliderResult.Changed) != 0)
         {
             vehicle.SetDamage(damage);
+        }
+
+        var cargo = vehicle.Cargo.Level * 100f;
+        if ((UiWidgets.Slider(UiText.Label(TextId.VehicleCargo), ref cargo, 0f, 100f, "F0") & SliderResult.Changed) != 0)
+        {
+            vehicle.Cargo.FillTo(cargo / 100f);
         }
 
         UiWidgets.EndSection();

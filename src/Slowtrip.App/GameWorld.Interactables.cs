@@ -13,7 +13,7 @@ public sealed unsafe partial class GameWorld
     private const float PromptFallbackY = 0.7f; // Of the screen's height, for what is out of view.
 
     /// <summary>Its progress takes the middle of the screen.</summary>
-    private bool UsingInteractable => _active.UseHeld && _active.UsableInteractable() >= 0;
+    private bool UsingInteractable => _active.UseHeld && _active.UsableInteractable() is >= 0 and var index && _active.CargoSiteOf(index) == null;
 
     /// <summary>
     /// At the wheel, on what is in range, or low on the screen when it is out of view. While in use, its progress instead,
@@ -27,7 +27,12 @@ public sealed unsafe partial class GameWorld
             return;
         }
 
-        if (_active.UseHeld)
+        if (_exchange.IsOpen)
+        {
+            return;
+        }
+
+        if (UsingInteractable)
         {
             switch (_active.Interactables[index].Kind)
             {
@@ -53,6 +58,9 @@ public sealed unsafe partial class GameWorld
                 break;
             case InteractableKind.RepairStation:
                 InteractionPrompt.Draw(screen, "E"u8, UiText.Text(TextId.RepairVehicle));
+                break;
+            case InteractableKind.SupplyDepot or InteractableKind.BaseCamp:
+                InteractionPrompt.Draw(screen, "E"u8, UiText.Text(SlowEnoughToLoad ? TextId.CargoOpen : TextId.CargoStopFirst));
                 break;
         }
     }

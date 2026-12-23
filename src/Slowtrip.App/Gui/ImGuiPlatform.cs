@@ -5,7 +5,7 @@ using static SDL.SDL3;
 
 namespace Slowtrip.App.Gui;
 
-/// <summary>Feeds SDL window and mouse state to Dear ImGui. Keyboard input is not wired yet.</summary>
+/// <summary>Feeds SDL window and mouse state to Dear ImGui, and the keyboard while a text field is edited: the rest of the time, keys are the game's.</summary>
 public sealed unsafe class ImGuiPlatform : IDisposable
 {
     private readonly SDL_Window* _window;
@@ -58,6 +58,20 @@ public sealed unsafe class ImGuiPlatform : IDisposable
             case SDL_EventType.SDL_EVENT_MOUSE_WHEEL:
                 io.AddMouseWheelEvent(e.wheel.x, e.wheel.y);
                 break;
+            case SDL_EventType.SDL_EVENT_TEXT_INPUT when io.WantTextInput:
+                io.AddInputCharactersUTF8(e.text.text);
+                break;
+            case SDL_EventType.SDL_EVENT_KEY_DOWN when io.WantTextInput:
+            case SDL_EventType.SDL_EVENT_KEY_UP: // Always: a key ImGui saw pressed never stays stuck down.
+                io.AddKeyEvent(ImGuiKey.ModCtrl, (e.key.mod & SDL_Keymod.SDL_KMOD_CTRL) != 0);
+                io.AddKeyEvent(ImGuiKey.ModShift, (e.key.mod & SDL_Keymod.SDL_KMOD_SHIFT) != 0);
+                io.AddKeyEvent(ImGuiKey.ModSuper, (e.key.mod & SDL_Keymod.SDL_KMOD_GUI) != 0);
+                if (EditingKey(e.key.scancode) is var key and not ImGuiKey.None)
+                {
+                    io.AddKeyEvent(key, e.key.down);
+                }
+
+                break;
             case SDL_EventType.SDL_EVENT_WINDOW_FOCUS_GAINED:
                 io.AddFocusEvent(true);
                 break;
@@ -83,7 +97,33 @@ public sealed unsafe class ImGuiPlatform : IDisposable
         }
 
         ImGui.NewFrame();
+        if (io.WantTextInput != SDL_TextInputActive(_window))
+        {
+            if (io.WantTextInput)
+            {
+                SDL_StartTextInput(_window);
+            }
+            else
+            {
+                SDL_StopTextInput(_window);
+            }
+        }
     }
+
+    /// <summary>The keys a text field knows, besides characters.</summary>
+    private static ImGuiKey EditingKey(SDL_Scancode key) => key switch
+    {
+        SDL_Scancode.SDL_SCANCODE_RETURN => ImGuiKey.Enter,
+        SDL_Scancode.SDL_SCANCODE_KP_ENTER => ImGuiKey.KeypadEnter,
+        SDL_Scancode.SDL_SCANCODE_ESCAPE => ImGuiKey.Escape,
+        SDL_Scancode.SDL_SCANCODE_BACKSPACE => ImGuiKey.Backspace,
+        SDL_Scancode.SDL_SCANCODE_DELETE => ImGuiKey.Delete,
+        SDL_Scancode.SDL_SCANCODE_LEFT => ImGuiKey.LeftArrow,
+        SDL_Scancode.SDL_SCANCODE_RIGHT => ImGuiKey.RightArrow,
+        SDL_Scancode.SDL_SCANCODE_HOME => ImGuiKey.Home,
+        SDL_Scancode.SDL_SCANCODE_END => ImGuiKey.End,
+        _ => ImGuiKey.None,
+    };
 
     public void Dispose() => ImGui.DestroyContext(_context);
 }

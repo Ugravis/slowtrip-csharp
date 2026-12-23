@@ -14,6 +14,7 @@ using Slowtrip.Render.Text;
 using Slowtrip.Render.Vehicles;
 using Slowtrip.Sim;
 using Slowtrip.Sim.Anchors;
+using Slowtrip.Sim.Cargo;
 using Slowtrip.Sim.Courses;
 using Slowtrip.Sim.Interactables;
 using Slowtrip.Sim.Terrain;
@@ -57,6 +58,9 @@ public sealed class MapSession : IDisposable
     /// <summary>Repair station, past the fuel pump on the way to the lanes: its bay carries on from the pump's near lane.</summary>
     private static readonly Vector2 RepairOffset = new(-70f, 8f);
 
+    /// <summary>The Lab's supply depot and base camp, and the road between them; null elsewhere.</summary>
+    private readonly SupplyRoute? _supplyRoute;
+
     private const int LongestText = 64; // Bytes of a localized ground text.
 
     private static readonly (FuelStationText Place, TextId Words)[] StationTexts =
@@ -75,6 +79,8 @@ public sealed class MapSession : IDisposable
     private readonly int[] _boxOwners; // Fleet index, for each of the vehicles'.
     private readonly int _vehicleBoxCount;
     private readonly Interactable[] _interactables = []; // Lab map only: the World holds nothing but the spawn.
+    private readonly CargoSite?[] _cargoSites = []; // Per interactable: its goods, null for those without.
+    private readonly CourseMesh? _roadPaint;
     private readonly int[] _interactableBox = []; // First of each interactable's in _boxes.
     private readonly CourseMesh[] _stationPaint = [];
     private readonly Func<float, float, float> _groundHeight; // Cached: a method group allocates a delegate per use.
@@ -111,9 +117,18 @@ public sealed class MapSession : IDisposable
             }
 
             Cones = new PropBodies(Physics, ConeBody, homes);
-            _interactables = [FuelStation.Create(OnLab(PumpOffset), Vector2.UnitX), RepairStation.Create(OnLab(RepairOffset), Vector2.UnitX)]; // Used from the spawn's side.
+            _supplyRoute = new SupplyRoute(OnLab(SupplyRoute.LabOffset), -Vector2.UnitX);
+            _interactables = [FuelStation.Create(OnLab(PumpOffset), Vector2.UnitX), RepairStation.Create(OnLab(RepairOffset), Vector2.UnitX), // Used from the spawn's side.
+                _supplyRoute.Depot, _supplyRoute.Camp];
+            _cargoSites = Array.ConvertAll(_interactables, s => s.Kind switch
+            {
+                InteractableKind.SupplyDepot => new CargoSite(CargoSiteDefinition.Depot),
+                InteractableKind.BaseCamp => new CargoSite(CargoSiteDefinition.Camp),
+                _ => null,
+            });
             _interactableBox = new int[_interactables.Length];
             _stationPaint = Array.ConvertAll(_interactables, s => InteractableShape.BuildPaint(s, grid: true));
+            _roadPaint = _supplyRoute.BuildPaint(grid: true);
         }
 
         BuildStatics();
@@ -151,7 +166,7 @@ public sealed class MapSession : IDisposable
 
         TerrainRenderer = new TerrainRenderer(gpu, Map.Terrain);
         var coneVertices = (Cones?.Bodies.Length ?? 0) * PropMeshBuilder.ConeVertexCount(ConeSegments);
-        PropRenderer = new PropRenderer(gpu, MannequinMesh.VertexCount + ((definitions.Length + 3) * PropMeshBuilder.BoxVertexCount) + _interactables.Sum(s => InteractableMesh.SolidVertices(s.Kind)) + _stationPaint.Sum(p => p.Indices.Length) + coneVertices);
+        PropRenderer = new PropRenderer(gpu, MannequinMesh.VertexCount + ((definitions.Length + 3) * PropMeshBuilder.BoxVertexCount) + _interactables.Sum(s => InteractableMesh.SolidVertices(s.Kind)) + _stationPaint.Sum(p => p.Indices.Length) + (_roadPaint?.Indices.Length ?? 0) + coneVertices);
         if (_interactables.Length > 0)
         {
             ShellRenderer = new PropRenderer(gpu, _interactables.Sum(s => InteractableMesh.ShellVertices(s.Kind)), translucent: true);
@@ -192,6 +207,9 @@ public sealed class MapSession : IDisposable
 
     /// <summary>What the player can use on the map (Lab map only); empty elsewhere.</summary>
     public ReadOnlySpan<Interactable> Interactables => _interactables;
+
+    /// <summary>Goods at one of the <see cref="Interactables"/>; null where there are none to load or deliver.</summary>
+    public CargoSite? CargoSiteOf(int index) => _cargoSites[index];
 
     /// <summary>Repairs made at a station so far.</summary>
     public int Repairs { get; private set; }
@@ -340,7 +358,7 @@ public sealed class MapSession : IDisposable
     }
 
     /// <summary>
-    /// Back to the starting state: vehicles parked, engines and lights off, the player at the wheel
+    /// Back to the starting state: vehicles parked and empty, engines and lights off, sites with their own goods, the player at the wheel
     /// of the start vehicle. The terrain stays.
     /// </summary>
     public void Reset()
@@ -348,6 +366,11 @@ public sealed class MapSession : IDisposable
         Fleet.Reset(StartVehicleIndex);
         Fleet.Enter();
         OnFoot = false;
+        foreach (var site in _cargoSites)
+        {
+            site?.Reset();
+        }
+
         ResetCones();
     }
 
@@ -413,6 +436,12 @@ public sealed class MapSession : IDisposable
             if (station.Kind == InteractableKind.RepairStation)
             {
                 PaintLabel(RepairStation.Label(station), UiText.Text(TextId.RepairStation));
+                continue;
+            }
+
+            if (station.Kind is InteractableKind.SupplyDepot or InteractableKind.BaseCamp)
+            {
+                PaintLabel(CargoBay.Label(station), UiText.Text(station.Kind == InteractableKind.BaseCamp ? TextId.BaseCamp : TextId.SupplyDepot));
                 continue;
             }
 
@@ -532,6 +561,11 @@ public sealed class MapSession : IDisposable
             {
                 _boxes[b++] = new OrientedBox(station.ToWorld(box.Center), box.HalfExtents, station.Rotation);
             }
+        }
+
+        if (_roadPaint != null)
+        {
+            builder.AddCourseMesh(_roadPaint);
         }
 
         ShellRenderer?.EndMesh(shell);

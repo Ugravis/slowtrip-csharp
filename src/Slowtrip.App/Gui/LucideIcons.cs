@@ -105,6 +105,18 @@ public static unsafe class LucideIcons
     /// <summary>Crossed-out power symbol: engine stalled.</summary>
     public static ReadOnlySpan<byte> PowerOff => "\uE209"u8;
 
+    /// <summary>Check mark: confirm.</summary>
+    public static ReadOnlySpan<byte> Check => "\uE06C"u8;
+
+    /// <summary>Truck: goods of the vehicle.</summary>
+    public static ReadOnlySpan<byte> Truck => "\uE194"u8;
+
+    /// <summary>Warehouse: goods of a site.</summary>
+    public static ReadOnlySpan<byte> Warehouse => "\uE3E6"u8;
+
+    /// <summary>Infinity: a stock without limit.</summary>
+    public static ReadOnlySpan<byte> Infinity => "\uE1E7"u8;
+
     /// <summary>Merges the embedded icon font into the last added font. Call once, at startup.</summary>
     /// <param name="size">Size of the font merged into, in pixels.</param>
     public static void MergeInto(ImFontAtlasPtr atlas, float size)

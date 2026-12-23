@@ -4,7 +4,7 @@ using Slowtrip.App.Platform;
 
 using Slowtrip.Sim.Terrain;
 
-// Usage: slowtrip [--play] [--map lab|world] [--benchmark <seconds>] [--seed <n>] [--chunks] [--colliders] [--quick-menu] [--winch] [--anchors]
+// Usage: slowtrip [--play] [--map lab|world] [--benchmark <seconds>] [--seed <n>] [--chunks] [--colliders] [--quick-menu] [--winch] [--cargo] [--anchors]
 //   --play:      starts in game, skipping the start menu (implied by --benchmark; Debug: see DevSettings).
 //   --map:       map a game starts on: lab (flat grey grid, default) or world (procedural relief).
 //   --benchmark: runs uncapped (no VSync) for N seconds, then prints frame statistics.
@@ -14,6 +14,7 @@ using Slowtrip.Sim.Terrain;
 //   --colliders: starts with collision shapes visible (same as F7).
 //   --quick-menu: keeps the quick menu open, as if X were held (to measure or tune it).
 //   --winch:     starts at the Lab's winching station with the winch panel open.
+//   --cargo:     starts at the Lab's supply depot, half loaded, with the cargo panel open.
 //   --anchors:   starts with the winch anchors' verdicts visible (same as F8).
 //   --view:      starts in a terrain view: normal, biomes, altitude or slope (same as F4).
 //   --contours:  starts with contour lines (same as F5).
@@ -67,6 +68,7 @@ var options = new GameOptions(map, seed)
     ShowQuickMenu = args.Contains("--quick-menu"),
     ShowAnchors = args.Contains("--anchors"),
     StartAtWinches = args.Contains("--winch"),
+    StartAtCargo = args.Contains("--cargo"),
     View = view,
     Contours = args.Contains("--contours"),
 };

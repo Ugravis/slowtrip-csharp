@@ -17,6 +17,7 @@ internal static class HudPanel
 
     private const float Gap = 6f;
     private const float ScrollbarWidth = 6f;
+    private const float ScrollbarTime = 1f; // Seconds it stays after its last use, fading over the second half.
     private const float BackgroundAlpha = 0.72f;
 
     private const ImGuiWindowFlags ColumnFlags = ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoMove
@@ -25,6 +26,10 @@ internal static class HudPanel
 
     private const ImGuiTreeNodeFlags HeaderFlags = ImGuiTreeNodeFlags.DefaultOpen | ImGuiTreeNodeFlags.NoTreePushOnOpen
         | ImGuiTreeNodeFlags.SpanAvailWidth;
+
+    private static bool _atBottom = true; // The column stays scrolled to its end, until the player scrolls up.
+    private static float _scroll; // Last frame.
+    private static float _scrollbar; // Seconds the scrollbar still shows for: out of sight unless in use.
 
     /// <summary>Opens the column below <paramref name="top"/> (screen pixels). Always pair with <see cref="EndColumn"/>.</summary>
     public static void BeginColumn(float top)
@@ -35,7 +40,49 @@ internal static class HudPanel
         ImGui.SetNextWindowSizeConstraints(Vector2.Zero, new Vector2(float.MaxValue, height));
         ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, Vector2.Zero);
         ImGui.PushStyleVar(ImGuiStyleVar.ScrollbarSize, UiTheme.Scaled(ScrollbarWidth));
-        ImGui.Begin("hud-left-column"u8, ColumnFlags);
+        var shown = MathF.Min(2f * _scrollbar / ScrollbarTime, 1f);
+        PushFaded(ImGuiCol.ScrollbarBg, shown);
+        PushFaded(ImGuiCol.ScrollbarGrab, shown);
+        PushFaded(ImGuiCol.ScrollbarGrabHovered, shown);
+        PushFaded(ImGuiCol.ScrollbarGrabActive, shown);
+        ImGui.Begin("hud-left-column"u8, ColumnFlags); // Draws its scrollbar here.
+        ImGui.PopStyleColor(4);
+        TrackScrollbar();
+        KeepAtBottom();
+    }
+
+    private static void PushFaded(ImGuiCol color, float alpha)
+    {
+        var faded = ImGui.GetStyle().Colors[(int)color];
+        faded.W *= alpha;
+        ImGui.PushStyleColor(color, faded);
+    }
+
+    /// <summary>In use: the wheel turns over the column, or the mouse is on the bar, or drags it. Its place stays kept.</summary>
+    private static void TrackScrollbar()
+    {
+        var io = ImGui.GetIO();
+        var hovered = ImGui.IsWindowHovered(ImGuiHoveredFlags.ChildWindows | ImGuiHoveredFlags.AllowWhenBlockedByActiveItem);
+        var onBar = io.MousePos.X >= ImGui.GetWindowPos().X + ImGui.GetWindowWidth() - ImGui.GetStyle().ScrollbarSize;
+        var dragged = _scrollbar > 0f && ImGui.IsMouseDown(ImGuiMouseButton.Left) && MathF.Abs(ImGui.GetScrollY() - _scroll) > 0f;
+        var used = dragged || (hovered && (onBar || io.MouseWheel != 0f));
+        _scrollbar = used ? ScrollbarTime : MathF.Max(_scrollbar - io.DeltaTime, 0f);
+    }
+
+    /// <summary>
+    /// Too tall for the screen, the column shows its end by default, and as panels grow or unfold. Scrolling up releases it;
+    /// back down to the end, it holds again.
+    /// </summary>
+    private static void KeepAtBottom()
+    {
+        var scroll = ImGui.GetScrollY();
+        var end = ImGui.GetScrollMaxY();
+        _atBottom = ImGui.IsWindowAppearing() || scroll >= end - 1f || (_atBottom && scroll >= _scroll - 1f);
+        _scroll = scroll;
+        if (_atBottom && scroll < end)
+        {
+            ImGui.SetScrollY(end);
+        }
     }
 
     public static void EndColumn()

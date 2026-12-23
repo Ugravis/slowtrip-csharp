@@ -239,7 +239,7 @@ public sealed unsafe class Game : IDisposable
 
     /// <summary>
     /// Escape: in game, the first press frees a captured cursor (the camera handles it), the next one
-    /// pauses; in a menu, back one step, and from the pause menu's main page, resume.
+    /// closes the cargo panel, or pauses; in a menu, back one step, and from the pause menu's main page, resume.
     /// </summary>
     private bool HandleEscape()
     {
@@ -249,6 +249,11 @@ public sealed unsafe class Game : IDisposable
                 if (_world!.QuickMenuOpen || _world.CursorCaptured || ImGui.GetIO().WantTextInput)
                 {
                     return false; // The quick menu closes; the camera frees the cursor; a text field cancels its edit.
+                }
+
+                if (_world.CloseCargo())
+                {
+                    return true;
                 }
 
                 Pause();

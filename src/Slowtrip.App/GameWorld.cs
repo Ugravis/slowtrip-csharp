@@ -92,6 +92,11 @@ public sealed unsafe partial class GameWorld : IDisposable
         {
             StartAtWinches();
         }
+
+        if (options.StartAtCargo)
+        {
+            StartAtCargo();
+        }
     }
 
     /// <summary>Statistics of the current game.</summary>
@@ -132,7 +137,7 @@ public sealed unsafe partial class GameWorld : IDisposable
     {
         if (_cameraMode == CameraMode.Player)
         {
-            _player.ReadInput(keyboardFree);
+            _player.ReadInput(keyboardFree && !_exchange.IsOpen);
         }
         else
         {
@@ -216,6 +221,7 @@ public sealed unsafe partial class GameWorld : IDisposable
             }
 
             DrawPanels(camera.Position);
+            DrawCargoPanel();
             DrawQuickMenu();
         }
 
@@ -250,6 +256,11 @@ public sealed unsafe partial class GameWorld : IDisposable
     /// <summary>The first-person cameras (player, fly) take the cursor; the map camera leaves it free.</summary>
     public void CaptureCursor()
     {
+        if (_exchange.IsOpen)
+        {
+            return; // The cargo panel needs it free.
+        }
+
         if (_cameraMode == CameraMode.Player)
         {
             _player.Capture();
@@ -518,6 +529,7 @@ public sealed unsafe partial class GameWorld : IDisposable
     private void ResetMap()
     {
         CloseWinchPanel();
+        CloseCargo();
         _active.Reset();
         SetCameraMode(CameraMode.Player);
         _player.OnVehicleChanged();
@@ -587,7 +599,7 @@ public sealed unsafe partial class GameWorld : IDisposable
     /// Shift+F or Cmd+F (Ctrl+F): back to the player where they were. Tab, shift+Tab: next/previous
     /// vehicle (not on foot). R: recover (upright, dropped from 1.5 m). At the wheel: I engine,
     /// P parking brake (at speed, brakes every wheel), L headlights, T winches (Shift+T: which ones), 1 four-wheel drive, 2 diff locks, 3 low range (top-row digit
-    /// keys, by position), V chase/cockpit view, C get out. On foot: E get in, Space jump. E held uses what is near (<see cref="MapSession.UsableInteractable"/>). Flying: E gets in the vehicle faced.
+    /// keys, by position), V chase/cockpit view, C get out. On foot: E get in, Space jump. E held uses what is near (<see cref="MapSession.UsableInteractable"/>); pressed at a cargo site, it opens its panel. Flying: E gets in the vehicle faced.
     /// </summary>
     private void HandleGameKey(SDL_Scancode key, SDL_Keymod mod)
     {
@@ -622,6 +634,9 @@ public sealed unsafe partial class GameWorld : IDisposable
             case SDL_Scancode.SDL_SCANCODE_TAB when !_active.OnFoot:
                 _active.Fleet.SelectNext((mod & SDL_Keymod.SDL_KMOD_SHIFT) != 0 ? -1 : 1);
                 _player.OnVehicleChanged();
+                break;
+            case SDL_Scancode.SDL_SCANCODE_E when driving:
+                ToggleCargo();
                 break;
             case SDL_Scancode.SDL_SCANCODE_I when driving:
                 ActiveVehicle.ToggleEngine();
@@ -664,6 +679,7 @@ public sealed unsafe partial class GameWorld : IDisposable
             var driveline = DrivelineHud.Draw(ActiveVehicle);
             var pressurePicked = TirePressureHud.Draw(ActiveVehicle, out var pressure);
             ConditionHud.Draw(ActiveVehicle);
+            CargoHud.Draw(ActiveVehicle.Cargo);
             HudPanel.EndColumn();
             HandleDrivelineClicks(driveline);
             if (pressurePicked)
