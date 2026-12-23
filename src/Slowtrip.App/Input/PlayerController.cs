@@ -64,6 +64,9 @@ public sealed unsafe class PlayerController
     /// <summary>The view the player sees now.</summary>
     public Camera Camera => OnFoot ? _footCamera : View == VehicleView.Cockpit ? _cockpitCamera : _chaseCamera;
 
+    /// <summary>Seen from the driver's eyes, inside the vehicle.</summary>
+    public bool InCockpit => !OnFoot && View == VehicleView.Cockpit;
+
     /// <inheritdoc cref="FreeCameraLogic.Captured"/>
     public bool Captured => _mouse.Captured;
 

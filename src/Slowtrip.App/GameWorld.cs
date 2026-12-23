@@ -192,7 +192,9 @@ public sealed unsafe partial class GameWorld : IDisposable
     {
         var alpha = (float)_clock.Alpha;
         var camera = Camera;
-        _active.VehicleRenderer.Build(_active.Fleet.Vehicles, _active.Physics, camera.Position, alpha, _frameTime, ref _frameRenderer.Lights);
+        var fleet = _active.Fleet;
+        var driver = new DrivenVehicle(fleet.Driving ? fleet.ActiveIndex : -1, _cameraMode == CameraMode.Player && _player.InCockpit);
+        _active.VehicleRenderer.Build(fleet.Vehicles, driver, _active.Physics, camera.Position, alpha, _frameTime, ref _frameRenderer.Lights);
         _frameTime = 0f; // Paused, no time passes for them.
         _active.UpdateProps();
         PrepareCables(alpha);
