@@ -96,6 +96,15 @@ public static unsafe class LucideIcons
     /// <summary>Gauge: tire pressure.</summary>
     public static ReadOnlySpan<byte> Gauge => "\uE1BF"u8;
 
+    /// <summary>Exclamation mark in a triangle (triangle-alert): damage.</summary>
+    public static ReadOnlySpan<byte> TriangleAlert => "\uE193"u8;
+
+    /// <summary>Wrench: repaired.</summary>
+    public static ReadOnlySpan<byte> Wrench => "\uE1B1"u8;
+
+    /// <summary>Crossed-out power symbol: engine stalled.</summary>
+    public static ReadOnlySpan<byte> PowerOff => "\uE209"u8;
+
     /// <summary>Merges the embedded icon font into the last added font. Call once, at startup.</summary>
     /// <param name="size">Size of the font merged into, in pixels.</param>
     public static void MergeInto(ImFontAtlasPtr atlas, float size)

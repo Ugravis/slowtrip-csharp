@@ -89,6 +89,9 @@ public sealed class PhysicsBody
         return v;
     }
 
+    /// <summary>Sum of the forces added since the last physics step, N.</summary>
+    public Vector3 AccumulatedForce => _body.GetAccumulatedForce();
+
     /// <summary>World-space inverse inertia tensor (row-vector convention: w = L * M).</summary>
     public Matrix4x4 InverseInertia
     {

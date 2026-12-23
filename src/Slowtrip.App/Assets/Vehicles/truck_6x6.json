@@ -3,6 +3,7 @@
   "id": "truck_6x6",
   "nameKey": "VehicleTruck6x6",
   "mass": 8800,
+  "durability": 1500,
   "towDrag": 0.04,
   "chassis": {
     "length": 7.2,

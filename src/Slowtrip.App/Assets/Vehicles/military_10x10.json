@@ -3,6 +3,7 @@
   "id": "military_10x10",
   "nameKey": "VehicleMilitary10x10",
   "mass": 21500,
+  "durability": 2000,
   "towDrag": 0.09,
   "chassis": {
     "length": 10.6,

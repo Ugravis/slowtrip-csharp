@@ -35,6 +35,9 @@ public sealed record VehicleDefinition
 
     public required FuelDefinition Fuel { get; init; }
 
+    /// <summary>Damage points the vehicle takes before its engine breaks. A given hit costs the same points to all: the sturdier, the more.</summary>
+    public required float Durability { get; init; }
+
     /// <summary>Driver-selectable driveline options; none fitted by default.</summary>
     public DrivelineDefinition Driveline { get; set; } = new();
 

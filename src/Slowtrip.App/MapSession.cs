@@ -54,6 +54,9 @@ public sealed class MapSession : IDisposable
     /// <summary>Fuel pump of the Lab map, from the spawn's centre: far on the right (-X) of the parked vehicles, clear of the lanes and skid pad.</summary>
     private static readonly Vector2 PumpOffset = new(-70f, -15f);
 
+    /// <summary>Repair station, past the fuel pump on the way to the lanes: its bay carries on from the pump's near lane.</summary>
+    private static readonly Vector2 RepairOffset = new(-70f, 8f);
+
     private const int LongestText = 64; // Bytes of a localized ground text.
 
     private static readonly (FuelStationText Place, TextId Words)[] StationTexts =
@@ -68,10 +71,11 @@ public sealed class MapSession : IDisposable
     private readonly VehicleCatalog _catalog;
     private readonly Vector3[] _labelAnchors;
     private readonly float _labelLift;
-    private readonly OrientedBox[] _boxes; // The vehicles', then the pump and the tank of each interactable.
+    private readonly OrientedBox[] _boxes; // The vehicles', then those of each interactable.
     private readonly int[] _boxOwners; // Fleet index, for each of the vehicles'.
     private readonly int _vehicleBoxCount;
     private readonly Interactable[] _interactables = []; // Lab map only: the World holds nothing but the spawn.
+    private readonly int[] _interactableBox = []; // First of each interactable's in _boxes.
     private readonly CourseMesh[] _stationPaint = [];
     private readonly Func<float, float, float> _groundHeight; // Cached: a method group allocates a delegate per use.
     private int _fixedVertices; // Prop vertices before the cones.
@@ -107,9 +111,9 @@ public sealed class MapSession : IDisposable
             }
 
             Cones = new PropBodies(Physics, ConeBody, homes);
-            var pump = Map.Spawn.Center + PumpOffset; // Its hose towards the spawn, its tank away from it.
-            _interactables = [FuelStation.Create(new Vector3(pump.X, TerrainSettings.LabGroundHeight, pump.Y), Vector2.UnitX)];
-            _stationPaint = Array.ConvertAll(_interactables, s => FuelStation.BuildPaint(s, grid: true));
+            _interactables = [FuelStation.Create(OnLab(PumpOffset), Vector2.UnitX), RepairStation.Create(OnLab(RepairOffset), Vector2.UnitX)]; // Used from the spawn's side.
+            _interactableBox = new int[_interactables.Length];
+            _stationPaint = Array.ConvertAll(_interactables, s => InteractableShape.BuildPaint(s, grid: true));
         }
 
         BuildStatics();
@@ -128,7 +132,13 @@ public sealed class MapSession : IDisposable
 
         _vehicleBoxCount = boxCount;
         _boxOwners = new int[boxCount];
-        _boxes = new OrientedBox[boxCount + (2 * _interactables.Length)];
+        for (var i = 0; i < _interactables.Length; i++)
+        {
+            _interactableBox[i] = boxCount;
+            boxCount += InteractableShape.Boxes(_interactables[i].Kind).Length;
+        }
+
+        _boxes = new OrientedBox[boxCount];
         for (int v = 0, b = 0; v < Fleet.Vehicles.Length; v++)
         {
             for (var c = 0; c < Fleet.Vehicles[v].Colliders.Length; c++)
@@ -141,10 +151,10 @@ public sealed class MapSession : IDisposable
 
         TerrainRenderer = new TerrainRenderer(gpu, Map.Terrain);
         var coneVertices = (Cones?.Bodies.Length ?? 0) * PropMeshBuilder.ConeVertexCount(ConeSegments);
-        PropRenderer = new PropRenderer(gpu, MannequinMesh.VertexCount + ((definitions.Length + 3) * PropMeshBuilder.BoxVertexCount) + (_interactables.Length * FuelStationMesh.SolidVertices) + _stationPaint.Sum(p => p.Indices.Length) + coneVertices);
+        PropRenderer = new PropRenderer(gpu, MannequinMesh.VertexCount + ((definitions.Length + 3) * PropMeshBuilder.BoxVertexCount) + _interactables.Sum(s => InteractableMesh.SolidVertices(s.Kind)) + _stationPaint.Sum(p => p.Indices.Length) + coneVertices);
         if (_interactables.Length > 0)
         {
-            ShellRenderer = new PropRenderer(gpu, _interactables.Length * FuelStationMesh.ShellVertices, translucent: true);
+            ShellRenderer = new PropRenderer(gpu, _interactables.Sum(s => InteractableMesh.ShellVertices(s.Kind)), translucent: true);
         }
 
         if (Course != null)
@@ -183,6 +193,9 @@ public sealed class MapSession : IDisposable
     /// <summary>What the player can use on the map (Lab map only); empty elsewhere.</summary>
     public ReadOnlySpan<Interactable> Interactables => _interactables;
 
+    /// <summary>Repairs made at a station so far.</summary>
+    public int Repairs { get; private set; }
+
     /// <summary>The player holds the use key: <see cref="UsableInteractable"/> works.</summary>
     public bool UseHeld { get; set; }
 
@@ -193,7 +206,7 @@ public sealed class MapSession : IDisposable
     public Vector3 VehicleAnchor(int vehicle) => _boxes[_boxOwners.AsSpan().IndexOf(vehicle)].Center;
 
     /// <summary>Fixed point on an interactable, for its prompt.</summary>
-    public Vector3 InteractableAnchor(int index) => _boxes[_vehicleBoxCount + (2 * index)].Center;
+    public Vector3 InteractableAnchor(int index) => _boxes[_interactableBox[index]].Center;
 
     /// <summary>Vehicle active when the map starts or is reset.</summary>
     public int StartVehicleIndex { get; }
@@ -241,12 +254,14 @@ public sealed class MapSession : IDisposable
         }
     }
 
-    /// <summary>Index of what the use key acts on now: the interactable in range of the driven vehicle, or -1. Nothing on foot.</summary>
+    /// <summary>Index of what the use key acts on now: the interactable in range of the driven vehicle (one with damage, for repairs), or -1. Nothing on foot.</summary>
     public int UsableInteractable()
     {
         for (var i = 0; i < _interactables.Length && !OnFoot && Fleet.Driving; i++)
         {
-            if (FuelPump.Reaches(Fleet.Active, _interactables[i].Position, _interactables[i].Range))
+            ref readonly var station = ref _interactables[i];
+            var useful = station.Kind != InteractableKind.RepairStation || Fleet.Active.Damage > 0f;
+            if (useful && Fleet.Active.IsWithin(station.Range, station.Position))
             {
                 return i;
             }
@@ -266,6 +281,10 @@ public sealed class MapSession : IDisposable
         {
             case InteractableKind.FuelPump:
                 FuelPump.Fill(Fleet.Active, dt);
+                break;
+            case InteractableKind.RepairStation:
+                Fleet.Active.Repair();
+                Repairs++;
                 break;
         }
     }
@@ -371,7 +390,7 @@ public sealed class MapSession : IDisposable
     }
 
     /// <summary>
-    /// Paints the ground text of the course and of the fuel station with <paramref name="font"/> in the current language, when
+    /// Paints the ground text of the course and of the interactables with <paramref name="font"/> in the current language, when
     /// it is not painted yet, the language changed or the font atlas moved. Inside the ImGui frame.
     /// </summary>
     public void PaintGroundText(ImFontPtr font)
@@ -391,6 +410,12 @@ public sealed class MapSession : IDisposable
 
         foreach (var station in _interactables)
         {
+            if (station.Kind == InteractableKind.RepairStation)
+            {
+                PaintLabel(RepairStation.Label(station), UiText.Text(TextId.RepairStation));
+                continue;
+            }
+
             foreach (var (place, words) in StationTexts)
             {
                 PaintLabel(FuelStation.Label(station, place), UiText.Text(words));
@@ -448,7 +473,7 @@ public sealed class MapSession : IDisposable
 
         if (_interactables.Length > 0)
         {
-            CourseCollider.Build(Physics, Array.ConvertAll(_interactables, s => FuelStation.BuildSolid(s)), _ => SurfaceKind.Hard);
+            CourseCollider.Build(Physics, Array.ConvertAll(_interactables, s => InteractableShape.BuildSolid(s)), _ => SurfaceKind.Hard);
         }
     }
 
@@ -458,6 +483,9 @@ public sealed class MapSession : IDisposable
         var needed = new Vector2(_parkingSize.X + (2f * SpawnBorder), _parkingSize.Y + SpawnBorder + MannequinSpace);
         return settings with { SpawnSize = Vector2.Max(settings.SpawnSize, needed) };
     }
+
+    /// <summary>Point of the Lab's flat ground, from the spawn's centre.</summary>
+    private Vector3 OnLab(Vector2 offset) => new(Map.Spawn.Center.X + offset.X, TerrainSettings.LabGroundHeight, Map.Spawn.Center.Y + offset.Y);
 
     /// <summary>Row centred in X, against the back (-Z) of the spawn.</summary>
     private Vector2 ParkingCenter()
@@ -497,10 +525,13 @@ public sealed class MapSession : IDisposable
         for (var i = 0; i < _interactables.Length; i++)
         {
             var station = _interactables[i];
-            FuelStationMesh.Build(ref builder, ref shell, station);
+            InteractableMesh.Build(ref builder, ref shell, station);
             builder.AddCourseMesh(_stationPaint[i]);
-            _boxes[_vehicleBoxCount + (2 * i)] = new OrientedBox(station.ToWorld(FuelStation.PumpCenter), FuelStation.PumpHalfExtents, station.Rotation);
-            _boxes[_vehicleBoxCount + (2 * i) + 1] = new OrientedBox(station.ToWorld(FuelStation.TankBoxCenter), FuelStation.TankBoxHalfExtents, station.Rotation);
+            var b = _interactableBox[i];
+            foreach (var box in InteractableShape.Boxes(station.Kind))
+            {
+                _boxes[b++] = new OrientedBox(station.ToWorld(box.Center), box.HalfExtents, station.Rotation);
+            }
         }
 
         ShellRenderer?.EndMesh(shell);

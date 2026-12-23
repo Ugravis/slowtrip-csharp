@@ -1,4 +1,5 @@
 using System.Numerics;
+using Slowtrip.Sim.Courses;
 
 namespace Slowtrip.Sim.Interactables;
 
@@ -7,6 +8,9 @@ public enum InteractableKind
 {
     /// <summary>Fills the tank of a vehicle in range while used: see <see cref="FuelStation"/>.</summary>
     FuelPump,
+
+    /// <summary>Repairs a vehicle in range at once: see <see cref="RepairStation"/>.</summary>
+    RepairStation,
 }
 
 /// <summary>Something fixed on a map the player uses from nearby, at the wheel.</summary>
@@ -20,4 +24,7 @@ public readonly record struct Interactable(InteractableKind Kind, Vector3 Positi
 
     /// <summary>World position of a point of its own space.</summary>
     public Vector3 ToWorld(Vector3 local) => Position + Vector3.Transform(local, Rotation);
+
+    /// <summary>Ground frame along its lanes as they are driven: origin at its foot, the side it faces on the left.</summary>
+    internal CourseFrame Along() => new(new Vector2(Position.X, Position.Z), new Vector2(-Heading.Y, Heading.X), Position.Y);
 }

@@ -3,6 +3,7 @@
   "id": "pickup_ifs",
   "nameKey": "VehiclePickupIfs",
   "mass": 2100,
+  "durability": 900,
   "chassis": {
     "length": 5.37,
     "width": 1.92,

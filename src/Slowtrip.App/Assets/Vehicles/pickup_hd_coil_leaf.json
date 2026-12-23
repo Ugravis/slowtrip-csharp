@@ -3,6 +3,7 @@
   "id": "pickup_hd_coil_leaf",
   "nameKey": "VehiclePickupHdCoilLeaf",
   "mass": 2820,
+  "durability": 1000,
   "chassis": {
     "length": 6.97,
     "width": 2.14,
