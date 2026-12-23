@@ -39,6 +39,10 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
     private const int ShellVerticesPerVehicle = 8000;
 
     private const float FrameAlpha = 0.14f;
+    private const float TankAlpha = 0.08f;
+    private const float FlapHalfDepth = 0.012f;
+    private const int MaxTanksPerVehicle = 4;
+    private const int TankSegments = 16;
     private const float RailHeight = 0.11f;
     private const float RailInner = 0.40f;
     private const float RailOuter = UnderbodyPart.FrameHalfWidth;
@@ -59,10 +63,14 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
     private static readonly Vector3 HeadlightColor = new(1f, 0.95f, 0.85f);
     private const float CenterOfMassRadius = 0.08f;
     private static readonly uint EdgeColor = DebugLineRenderer.Rgba(235, 240, 248);
+    private static readonly Vector3 BodyColor = new(0.92f, 0.94f, 0.97f); // EdgeColor, for faces.
+    private static readonly Vector3 FlapColor = FuelMesh.Color;
+    private static readonly uint NeckColor = DebugLineRenderer.Rgba(165, 171, 182); // Flap to tank: discreet. Lines are not blended.
     private static readonly uint FrameEdgeColor = DebugLineRenderer.Rgba(95, 100, 110, 150);
 
     private readonly PropRenderer _solid;
     private readonly PropRenderer _shell;
+    private readonly PropRenderer _fuel; // Rebuilt every frame: its level changes in vehicles at rest too.
     private readonly DebugLineRenderer _lines;
     private readonly WheelRenderer _wheelRenderer;
     private readonly WheelInstance[] _wheelInstances; // MaxWheelsPerVehicle per vehicle index: a resting vehicle's stay as they are.
@@ -84,6 +92,7 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
     {
         _solid = new PropRenderer(gpu, maxVehicles * SolidVerticesPerVehicle);
         _shell = new PropRenderer(gpu, maxVehicles * ShellVerticesPerVehicle, translucent: true);
+        _fuel = new PropRenderer(gpu, maxVehicles * MaxTanksPerVehicle * FuelMesh.CylinderVertexCount(TankSegments), translucent: true);
         _lines = new DebugLineRenderer(gpu, maxVehicles * 1500);
         _wheelRenderer = new WheelRenderer(gpu);
         _wheelInstances = new WheelInstance[maxVehicles * MaxWheelsPerVehicle];
@@ -101,7 +110,7 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
                 wheels += count;
             }
 
-            return _solid.Triangles + _shell.Triangles + (wheels * _wheelRenderer.TrianglesPerWheel);
+            return _solid.Triangles + _shell.Triangles + _fuel.Triangles + (wheels * _wheelRenderer.TrianglesPerWheel);
         }
     }
 
@@ -174,6 +183,13 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
 
         _solid.EndMesh(solid);
         _shell.EndMesh(shell);
+        var fuel = _fuel.BeginMesh();
+        foreach (var vehicle in vehicles)
+        {
+            AddFuel(ref fuel, vehicle, alpha);
+        }
+
+        _fuel.EndMesh(fuel);
 
         lights.Clear();
         foreach (var vehicle in vehicles)
@@ -190,6 +206,7 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
     {
         _solid.Upload(copyPass);
         _shell.Upload(copyPass);
+        _fuel.Upload(copyPass);
         _lines.Upload(copyPass);
         _wheelRenderer.Upload(copyPass);
     }
@@ -208,6 +225,7 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
     /// <summary>Translucent frame, then the body and frame edges on top. Draw after all opaque geometry.</summary>
     public void DrawTranslucent(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, in Matrix4x4 viewProjection, in TerrainLighting lighting, in SceneLights lights)
     {
+        _fuel.Draw(cmd, pass, viewProjection, lighting, lights); // Seen through the walls around it.
         _shell.Draw(cmd, pass, viewProjection, lighting, lights);
         _lines.Draw(cmd, pass, viewProjection);
     }
@@ -216,6 +234,7 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
     {
         _solid.Dispose();
         _shell.Dispose();
+        _fuel.Dispose();
         _lines.Dispose();
         _wheelRenderer.Dispose();
     }
@@ -307,6 +326,8 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
             }
         }
 
+        AddFuelSystem(ref solid, ref shell, d, world);
+
         AddLamps(ref solid, vehicle, world);
         foreach (var winch in d.Winches)
         {
@@ -323,6 +344,61 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
             solid.AddSphere(Vector3.Transform(d.Chassis.CenterOfMass, world), CenterOfMassRadius, SphereRings, SphereSegments, MannequinMesh.DefaultColor);
         }
     }
+
+    /// <summary>Tanks barely visible around their fuel, the opaque flap on the body, and a line from it to the nearest tank.</summary>
+    private void AddFuelSystem(ref PropMeshBuilder solid, ref PropMeshBuilder shell, VehicleDefinition d, in Matrix4x4 world)
+    {
+        shell.Alpha = TankAlpha;
+        foreach (var tank in d.Fuel.Tanks)
+        {
+            var half = tank.HalfExtents;
+            if (tank.Shape == FuelTankShape.Cylinder)
+            {
+                shell.AddCylinder(LyingAlong(tank.Position) * world, half.X, half.Z, TankSegments, BodyColor, BodyColor, BodyColor);
+            }
+            else
+            {
+                shell.AddBox(Matrix4x4.CreateTranslation(tank.Position) * world, half, BodyColor);
+            }
+        }
+
+        shell.Alpha = FrameAlpha;
+        const float Half = FuelFillerDefinition.Size * 0.5f;
+        var flap = d.Fuel.Filler;
+        var flapHalf = flap.IsOnTop(d.Chassis) ? new Vector3(Half, FlapHalfDepth, Half) : new Vector3(FlapHalfDepth, Half, Half);
+        solid.AddBox(Matrix4x4.CreateTranslation(flap.Position) * world, flapHalf, FlapColor);
+        _lines.AddLine(Vector3.Transform(flap.Position, world), Vector3.Transform(d.Fuel.NeckEnd, world), NeckColor);
+    }
+
+    /// <summary>Fuel in every tank, as full as the vehicle.</summary>
+    private void AddFuel(ref PropMeshBuilder fuel, Vehicle vehicle, float alpha)
+    {
+        var d = vehicle.Definition.Fuel;
+        if (vehicle.FuelEmpty || fuel.Count + (d.Tanks.Length * FuelMesh.CylinderVertexCount(TankSegments)) > _fuel.Capacity)
+        {
+            return;
+        }
+
+        vehicle.InterpolateBody(alpha, out var position, out var rotation);
+        var world = Matrix4x4.CreateFromQuaternion(rotation) * Matrix4x4.CreateTranslation(position);
+        var share = vehicle.Fuel / d.ShapeVolume;
+        foreach (var tank in d.Tanks)
+        {
+            var half = tank.HalfExtents;
+            var height = tank.FuelHeight(share);
+            if (tank.Shape == FuelTankShape.Cylinder)
+            {
+                FuelMesh.AddCylinder(ref fuel, LyingAlong(tank.Position) * world, half.X, half.Z, height, TankSegments);
+            }
+            else
+            {
+                FuelMesh.AddBox(ref fuel, Matrix4x4.CreateTranslation(tank.Position) * world, half, height);
+            }
+        }
+    }
+
+    /// <summary>Local X onto the vehicle's length, at <paramref name="center"/>.</summary>
+    private static Matrix4x4 LyingAlong(Vector3 center) => Matrix4x4.CreateRotationY(MathF.PI * 0.5f) * Matrix4x4.CreateTranslation(center);
 
     /// <summary>Lamp faces: head and tail lamps glow while the headlights are on.</summary>
     private static void AddLamps(ref PropMeshBuilder solid, Vehicle vehicle, in Matrix4x4 world)
