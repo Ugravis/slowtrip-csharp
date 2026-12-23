@@ -71,6 +71,26 @@
     "converterStallRatio": 1.3,
     "stallRpm": 3800
   },
+  // Flat six, wide and low, between the driver and the rear axle; transaxle behind the differential.
+  "engine": {
+    "layout": "Mid",
+    "block": { "height": 0.447, "forward": -0.6, "length": 0.65, "width": 0.85, "thickness": 0.5 },
+    "bay": { "height": 0.42, "forward": -1.15, "length": 1.8, "width": 1.2, "thickness": 0.62 },
+    "radiator": { "height": 0.36, "forward": 2.1, "length": 0.05, "width": 0.8, "thickness": 0.36 },
+    "battery": { "height": 0.24, "forward": 1.82, "length": 0.17, "width": 0.25, "thickness": 0.18 },
+    // One per bank of cylinders, under the half-shafts, out of the diffuser.
+    "exhaust": {
+      "radius": 0.035, "mufflerAfter": 2, "mufflerLength": 0.35, "mufflerRadius": 0.07, "mirrored": true,
+      "path": [
+        { "offset": 0.4, "height": 0.3, "forward": -0.7 },
+        { "offset": 0.5, "height": 0.22, "forward": -0.95 },
+        { "offset": 0.3, "height": 0.2, "forward": -1.15 },
+        { "offset": 0.3, "height": 0.2, "forward": -1.85 },
+        { "offset": 0.22, "height": 0.28, "forward": -2.0 },
+        { "offset": 0.22, "height": 0.28, "forward": -2.29 }
+      ]
+    }
+  },
   // Safety cell at the front, between the wheels' arms: a race car burns a lot, even idling.
   "fuel": {
     "capacity": 120,
@@ -82,7 +102,7 @@
     ]
   },
   "handling": { "steerRate": 3.2, "steerReturnRate": 5 },
-  // Passenger side, in place of the seat: a bag or two.
-  "cargo": { "maxWeight": 90, "length": 0.7, "width": 0.5, "bottom": 0.3, "top": 0.73, "forward": -0.25, "offset": 0.38 },
+  // Passenger side, in place of the seat, ahead of the engine: a bag or two.
+  "cargo": { "maxWeight": 90, "length": 0.7, "width": 0.5, "bottom": 0.3, "top": 0.73, "forward": 0.1, "offset": 0.38 },
   "tire": { "friction": 1.6, "lateralStiffness": 36, "longitudinalStiffness": 14, "ratedDeflection": 0.015, "treadDepth": 0.003 }
 }

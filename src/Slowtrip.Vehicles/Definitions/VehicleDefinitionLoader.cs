@@ -83,6 +83,7 @@ public static class VehicleDefinitionLoader
             throw new InvalidDataException($"{d.Id}: durability must be positive.");
         }
 
+        ValidateEngine(d);
         ValidateFuel(d);
         ValidateCargo(d);
         ValidateTowing(d);
@@ -147,6 +148,40 @@ public static class VehicleDefinitionLoader
             || MathF.Abs(cargo.Forward - c.BodyForward) + (cargo.Length * 0.5f) > (c.Length * 0.5f) + Tolerance)
         {
             throw new InvalidDataException($"{d.Id}: the cargo box must stay within the vehicle.");
+        }
+    }
+
+    /// <summary>Parts within the body's length and width, the engine and gearbox where their layout can drive an axle.</summary>
+    private static void ValidateEngine(VehicleDefinition d)
+    {
+        var engine = d.Engine;
+        foreach (var part in (ReadOnlySpan<PartBoxDefinition>)[engine.Block, engine.Bay, engine.Radiator, engine.Battery])
+        {
+            var half = part.HalfExtents;
+            if (half.X <= 0f || half.Y <= 0f || half.Z <= 0f || part.Height - half.Y <= 0f
+                || MathF.Abs(part.Offset) + half.X > d.Chassis.Width * 0.5f
+                || MathF.Abs(part.Forward - d.Chassis.BodyForward) + half.Z > d.Chassis.Length * 0.5f)
+            {
+                throw new InvalidDataException($"{d.Id}: engine parts need positive sizes, above the ground and within the body's length and width.");
+            }
+        }
+
+        var exhaust = engine.Exhaust;
+        if (exhaust.Path.Length < 2 || exhaust.Radius <= 0f || exhaust.MufflerRadius <= 0f || exhaust.MufflerLength <= 0f
+            || exhaust.MufflerAfter < 0 || exhaust.MufflerAfter > exhaust.Path.Length - 2)
+        {
+            throw new InvalidDataException($"{d.Id}: the exhaust needs a path of two points or more, positive sizes, and mufflerAfter on one of its stretches.");
+        }
+
+        if (engine.TransferDrop < 0f)
+        {
+            throw new InvalidDataException($"{d.Id}: engine.transferDrop cannot be negative.");
+        }
+
+        if (engine.Layout != EngineLayout.Longitudinal && (d.Driveline.FourWheelDrive || Array.FindAll(d.Axles, a => a.Driven).Length != 1
+            || Array.Find(d.Axles, a => a.Driven)!.Suspension.IsBeam))
+        {
+            throw new InvalidDataException($"{d.Id}: a transverse or mid engine drives one axle, with independent suspension.");
         }
     }
 
