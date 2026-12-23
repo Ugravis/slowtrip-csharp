@@ -74,7 +74,7 @@ public sealed unsafe partial class GameWorld : IDisposable
         _terrainColliderLines = new DebugLineRenderer(_gpu, 8_192);
         _colliderDebug = new ColliderDebugView(_terrainColliderLines, _colliderLines);
         _frameRenderer.BindOverlays([_debugLines, _terrainColliderLines, _colliderLines], _labels);
-        _frameRenderer.Bind(_active.TerrainRenderer, _active.PropRenderer, _active.VehicleRenderer, _active.CourseRenderer, _active.GroundText);
+        _frameRenderer.Bind(_active.TerrainRenderer, _active.PropRenderer, _active.VehicleRenderer, _active.CourseRenderer, _active.GroundText, _active.ShellRenderer);
         _cameraController = new FreeCameraController(window);
         _player = new PlayerController(window, _active);
         _cameraController.ReleaseCursor(); // Starts in the vehicle: its camera owns the cursor.
@@ -195,7 +195,7 @@ public sealed unsafe partial class GameWorld : IDisposable
         var camera = Camera;
         if (hud)
         {
-            if (!_quickMenu.IsOpen && ((_cameraMode == CameraMode.Fly && _cameraController.Captured) || (_cameraMode == CameraMode.Player && _player.Captured)))
+            if (!_quickMenu.IsOpen && ((_cameraMode == CameraMode.Fly && _cameraController.Captured) || (_cameraMode == CameraMode.Player && _player.Captured && !UsingInteractable)))
             {
                 Crosshair.Draw();
             }
@@ -206,6 +206,7 @@ public sealed unsafe partial class GameWorld : IDisposable
             if (_cameraMode == CameraMode.Player)
             {
                 DrawPlayerUi(camera);
+                DrawInteractablePrompt(camera);
             }
 
             if (_cameraMode == CameraMode.Fly || (_cameraMode == CameraMode.Player && _player.OnFoot))
@@ -437,7 +438,7 @@ public sealed unsafe partial class GameWorld : IDisposable
         var column = ImGui.GetIO().DisplaySize.Y - devPanelTop - 10f;
         var devShare = _devPanel.Visible ? MathF.Min(_devPanel.WantedHeight, column * 0.5f) : 0f;
         var devPanelBottom = _controlsHud.Draw(context, captured, column - devShare - 6f) - 6f;
-        _devPanel.Draw(Terrain, cameraPosition, ref view, ref speed, devPanelTop, devPanelBottom);
+        _devPanel.Draw(Terrain, ActiveVehicle, cameraPosition, ref view, ref speed, devPanelTop, devPanelBottom);
         _cameraController.Speed = speed;
         _active.TerrainRenderer.View = view;
         ViewLegend.Draw(view);
@@ -466,7 +467,7 @@ public sealed unsafe partial class GameWorld : IDisposable
         // View mode and contours are a global preference; the rest of the view is per map.
         var view = previous.TerrainRenderer.View;
         _active.TerrainRenderer.View = _active.TerrainRenderer.View with { Mode = view.Mode, Contours = view.Contours };
-        _frameRenderer.Bind(_active.TerrainRenderer, _active.PropRenderer, _active.VehicleRenderer, _active.CourseRenderer, _active.GroundText);
+        _frameRenderer.Bind(_active.TerrainRenderer, _active.PropRenderer, _active.VehicleRenderer, _active.CourseRenderer, _active.GroundText, _active.ShellRenderer);
         _chunkDebug.Bind(Terrain);
         _mapCameraController.GroundHeight = Terrain.SampleHeight;
         _player.Bind(_active);
@@ -585,7 +586,7 @@ public sealed unsafe partial class GameWorld : IDisposable
     /// Shift+F or Cmd+F (Ctrl+F): back to the player where they were. Tab, shift+Tab: next/previous
     /// vehicle (not on foot). R: recover (upright, dropped from 1.5 m). At the wheel: I engine,
     /// P parking brake (at speed, brakes every wheel), L headlights, T winches (Shift+T: which ones), 1 four-wheel drive, 2 diff locks, 3 low range (top-row digit
-    /// keys, by position), V chase/cockpit view, C get out. On foot: E get in, Space jump. Flying: E gets in the vehicle faced.
+    /// keys, by position), V chase/cockpit view, C get out. On foot: E get in, Space jump. E held uses what is near (<see cref="MapSession.UsableInteractable"/>). Flying: E gets in the vehicle faced.
     /// </summary>
     private void HandleGameKey(SDL_Scancode key, SDL_Keymod mod)
     {
@@ -661,6 +662,7 @@ public sealed unsafe partial class GameWorld : IDisposable
             VehicleTelemetryHud.Draw(ActiveVehicle);
             var driveline = DrivelineHud.Draw(ActiveVehicle);
             var pressurePicked = TirePressureHud.Draw(ActiveVehicle, out var pressure);
+            FuelHud.Draw(ActiveVehicle);
             HudPanel.EndColumn();
             HandleDrivelineClicks(driveline);
             if (pressurePicked)

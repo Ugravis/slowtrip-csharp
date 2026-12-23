@@ -5,6 +5,7 @@ using Slowtrip.Render.Lighting;
 using Slowtrip.App.Localization;
 using Slowtrip.Render.Terrain;
 using Slowtrip.Sim.Terrain;
+using Slowtrip.Vehicles.Simulation;
 
 namespace Slowtrip.App.Gui;
 
@@ -80,10 +81,11 @@ public sealed unsafe class DevPanel
         return requested;
     }
 
+    /// <param name="vehicle">The active vehicle, whose fuel the panel sets.</param>
     /// <param name="view">Terrain view settings, edited in place.</param>
     /// <param name="cameraSpeed">Camera base speed, edited in place.</param>
     /// <param name="top">Y of the panel's top edge, in display coordinates.</param>
-    public void Draw(TerrainMap map, Vector3 cameraPosition, ref TerrainView view, ref float cameraSpeed, float top, float bottom)
+    public void Draw(TerrainMap map, Vehicle vehicle, Vector3 cameraPosition, ref TerrainView view, ref float cameraSpeed, float top, float bottom)
     {
         if (!Visible)
         {
@@ -106,7 +108,7 @@ public sealed unsafe class DevPanel
                 DrawInterface();
                 DrawView(ref view);
                 DrawLighting();
-                DrawDebug();
+                DrawDebug(vehicle);
                 DrawMap(buf, map);
                 DrawRelief();
                 DrawBiomes();
@@ -184,7 +186,7 @@ public sealed unsafe class DevPanel
         UiWidgets.EndSection();
     }
 
-    private void DrawDebug()
+    private void DrawDebug(Vehicle vehicle)
     {
         if (!UiWidgets.BeginSection(UiText.Label(TextId.SectionDebug)))
         {
@@ -224,6 +226,12 @@ public sealed unsafe class DevPanel
         if (UiWidgets.Checkbox("##centerOfMass"u8, ref centerOfMass))
         {
             ShowCenterOfMass = centerOfMass;
+        }
+
+        var fuel = vehicle.Fuel;
+        if ((UiWidgets.Slider(UiText.Label(TextId.VehicleFuel), ref fuel, 0f, vehicle.Definition.Fuel.Capacity, "F1") & SliderResult.Changed) != 0)
+        {
+            vehicle.SetFuel(fuel);
         }
 
         UiWidgets.EndSection();

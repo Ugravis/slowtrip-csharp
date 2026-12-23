@@ -12,13 +12,13 @@ public static unsafe class InteractionPrompt
     private const float Padding = 6f;
     private const float Gap = 8f;
     private const float KeyDepth = 2f; // Darker bottom edge: reads as a key, not a badge.
-    private const float Rounding = 6f;
+    internal const float Rounding = 6f;
 
-    private static readonly uint PanelU32 = Rgba(0x17, 0x1A, 0x1E, 0x99); // Parking signs' panel colour, at 60 %.
+    internal static readonly uint PanelU32 = Rgba(0x17, 0x1A, 0x1E, 0x99); // Parking signs' panel colour, at 60 %.
     private static readonly uint KeyFaceU32 = Rgba(0xF2, 0xF3, 0xF5, 0xFF);
     private static readonly uint KeyEdgeU32 = Rgba(0x9A, 0x9F, 0xA8, 0xFF);
     private static readonly uint KeyTextU32 = Rgba(0x17, 0x1A, 0x1E, 0xFF);
-    private static readonly uint LabelU32 = Rgba(0xFF, 0xFF, 0xFF, 0xF2);
+    internal static readonly uint LabelU32 = Rgba(0xFF, 0xFF, 0xFF, 0xF2);
 
     /// <param name="center">Screen point, in ImGui display units.</param>
     /// <param name="key">Key name, e.g. "E".</param>
@@ -47,7 +47,7 @@ public static unsafe class InteractionPrompt
         ImGui.PopFont();
     }
 
-    private static Vector2 TextSize(ReadOnlySpan<byte> text)
+    internal static Vector2 TextSize(ReadOnlySpan<byte> text)
     {
         fixed (byte* p = text)
         {
@@ -55,7 +55,7 @@ public static unsafe class InteractionPrompt
         }
     }
 
-    private static void AddText(ImDrawListPtr draw, Vector2 position, uint color, ReadOnlySpan<byte> text)
+    internal static void AddText(ImDrawListPtr draw, Vector2 position, uint color, ReadOnlySpan<byte> text)
     {
         fixed (byte* p = text)
         {
@@ -63,7 +63,7 @@ public static unsafe class InteractionPrompt
         }
     }
 
-    private static Vector2 Round(Vector2 v) => new(MathF.Round(v.X), MathF.Round(v.Y));
+    internal static Vector2 Round(Vector2 v) => new(MathF.Round(v.X), MathF.Round(v.Y));
 
     private static uint Rgba(uint r, uint g, uint b, uint a) => (a << 24) | (b << 16) | (g << 8) | r;
 }
