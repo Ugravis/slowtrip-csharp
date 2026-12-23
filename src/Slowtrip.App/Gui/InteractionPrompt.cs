@@ -35,7 +35,9 @@ public static unsafe class InteractionPrompt
         var cap = MathF.Max(keySize.X + (padding * 1.4f), keySize.Y + (padding * 0.6f)); // Square at least.
         var height = cap + (padding * 2f);
         var width = padding + cap + (Gap * scale) + labelSize.X + (padding * 2f);
-        var min = Round(center - new Vector2(width, height) * 0.5f);
+        var exact = center - (new Vector2(width, height) * 0.5f);
+        var min = new Vector2(MathF.Floor(exact.X), MathF.Floor(exact.Y));
+        var first = draw.VtxBuffer.Size;
         draw.AddRectFilled(min, min + new Vector2(width, height), PanelU32, Rounding * scale);
 
         var capMin = min + new Vector2(padding);
@@ -45,6 +47,14 @@ public static unsafe class InteractionPrompt
         AddText(draw, Round(capMin + (new Vector2(cap, cap - (KeyDepth * scale)) - keySize) * 0.5f), KeyTextU32, key);
         AddText(draw, Round(new Vector2(capMin.X + cap + (Gap * scale), min.Y + ((height - labelSize.Y) * 0.5f))), LabelU32, label);
         ImGui.PopFont();
+
+        // Laid out on whole pixels, then moved as one by what is left: it follows its point smoothly. ImGui would
+        // round the text alone, and rounding it all makes the prompt step along as the view moves.
+        var rest = exact - min;
+        for (var i = first; i < draw.VtxBuffer.Size; i++)
+        {
+            draw.VtxBuffer.Data[i].Pos += rest;
+        }
     }
 
     internal static Vector2 TextSize(ReadOnlySpan<byte> text)
