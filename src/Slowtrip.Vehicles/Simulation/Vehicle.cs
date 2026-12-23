@@ -303,24 +303,21 @@ public sealed partial class Vehicle
         return Vector3.DistanceSquared(local, Vector3.Clamp(local, -body.HalfExtents, body.HalfExtents)) <= range * range;
     }
 
-    /// <summary>Starts or stops the engine; it does not start without fuel, nor broken.</summary>
+    /// <summary>
+    /// Starts or stops the engine at once, without the starter (the driver's way is <see cref="ToggleIgnition"/>);
+    /// it does not start without fuel, nor broken.
+    /// </summary>
     public void ToggleEngine()
     {
-        if (!_powertrain.Running && (FuelEmpty || EngineBroken))
-        {
-            return;
-        }
-
-        _powertrain.Running = !_powertrain.Running;
-        _powertrain.Gear = _powertrain.Running ? 1 : PowertrainState.Neutral;
-        _powertrain.ShiftTimer = 0f;
         if (_powertrain.Running)
         {
-            _powertrain.EngineRpm = Definition.Powertrain.IdleRpm;
-            Stalled = false;
+            StopEngine();
+            Body.Wake();
         }
-
-        Body.Wake();
+        else if (CanRun)
+        {
+            StartEngine();
+        }
     }
 
     /// <summary>The driver leaves: handbrake on, engine off, inputs released. Lights stay as they are.</summary>
@@ -338,6 +335,7 @@ public sealed partial class Vehicle
         }
 
         HandbrakeEngaged = true;
+        Cranking = false;
         StopEngine();
         Frozen = true;
         Body.Wake(); // Settles under the handbrake, then Jolt puts it to sleep.
@@ -351,6 +349,7 @@ public sealed partial class Vehicle
     {
         Controls = VehicleControls.None;
         HandbrakeEngaged = true;
+        Cranking = false;
         StopEngine();
         _powertrain.EngineRpm = 0f;
         _fuel = Definition.Fuel.Capacity;

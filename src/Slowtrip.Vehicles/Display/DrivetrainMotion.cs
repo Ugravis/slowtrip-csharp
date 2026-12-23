@@ -18,10 +18,13 @@ public sealed class DrivetrainMotion
     private const float FanIdle = 4f; // rad/s, engine at rest...
     private const float FanRange = 12f; // ...and added at its rev limiter.
 
+    private const float FanResponse = 3f; // 1/s: it winds up with the starter and runs down with the engine.
+
     private readonly DrivetrainLayout _layout;
     private readonly float[] _angles;
     private readonly float[] _spins; // Of each wheel, last frame.
     private bool _started;
+    private float _fanSpeed; // rad/s
 
     public DrivetrainMotion(DrivetrainLayout layout, int wheels)
     {
@@ -67,10 +70,11 @@ public sealed class DrivetrainMotion
 
         Turn(_layout.InputShaft, input / Math.Max(driven, 1) * RangeRatio(vehicle));
         _started = true;
-        if (vehicle.EngineRunning)
-        {
-            FanAngle = Wrap(FanAngle + (dt * (FanIdle + (FanRange * vehicle.EngineRpm / d.Powertrain.MaxRpm))));
-        }
+        var fan = vehicle.EngineRunning ? FanIdle + (FanRange * vehicle.EngineRpm / d.Powertrain.MaxRpm)
+            : vehicle.Cranking ? FanIdle * vehicle.IgnitionProgress
+            : 0f;
+        _fanSpeed += (fan - _fanSpeed) * MathF.Min(1f, dt * FanResponse);
+        FanAngle = Wrap(FanAngle + (dt * _fanSpeed));
     }
 
     /// <summary>Speed of a shaft, rad/s.</summary>
