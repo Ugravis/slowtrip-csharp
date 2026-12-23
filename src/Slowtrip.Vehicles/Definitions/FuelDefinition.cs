@@ -147,6 +147,8 @@ public sealed record FuelFillerDefinition
     /// <summary>Edge of the square flap.</summary>
     public const float Size = 0.17f;
 
+    private const float HalfDepth = 0.012f;
+
     /// <summary>How far a flap may lie from the body's surface.</summary>
     private const float Tolerance = 0.011f;
 
@@ -161,6 +163,11 @@ public sealed record FuelFillerDefinition
 
     /// <summary>Lies flat on top of the lower body (a bonnet); else upright on a side.</summary>
     public bool IsOnTop(ChassisDefinition chassis) => MathF.Abs(Height - chassis.BeltHeight) < Tolerance;
+
+    /// <summary>Half sizes of the flap, thin across the face of the body it lies on.</summary>
+    public Vector3 HalfExtents(ChassisDefinition chassis) => IsOnTop(chassis)
+        ? new Vector3(Size * 0.5f, HalfDepth, Size * 0.5f)
+        : new Vector3(HalfDepth, Size * 0.5f, Size * 0.5f);
 
     /// <summary>Upright on a side.</summary>
     public bool IsOnSide(ChassisDefinition chassis) => MathF.Abs(MathF.Abs(Offset) - (chassis.Width * 0.5f)) < Tolerance;

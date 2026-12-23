@@ -48,11 +48,14 @@ public sealed class DrivetrainLayout
 
     private const float InputShaftLength = 0.15f; // Gearbox to transfer case.
     private const float PropshaftRadius = 0.035f; // For a wheel of a car or a pickup, as are the ones below.
-    private const float HalfShaftRadius = 0.025f;
+    internal const float HalfShaftRadius = 0.025f;
     private const float PinionLength = 0.07f; // Off the differential's ball.
 
     /// <summary>The shaft between the axles of a bogie runs this far below them: clear of the tube its springs pivot on.</summary>
     private const float ThroughShaftDrop = 0.1f;
+
+    private const float FanGap = 0.05f; // From the radiator to the middle of the fan.
+    private const float FanHalfDepth = 0.03f;
 
     private const float Gap = 0.015f; // Between parts that only just miss each other.
     private const int NoSource = -2;
@@ -71,6 +74,9 @@ public sealed class DrivetrainLayout
         Array.Fill(_sources, NoSource);
         var block = definition.Engine.Block;
         Engine = new PartBox(block.Position, block.HalfExtents);
+        var radiator = definition.Engine.Radiator;
+        var fan = MathF.Min(radiator.HalfExtents.X, radiator.HalfExtents.Y) * 0.9f;
+        Fan = new PartBox(radiator.Position + new Vector3(0f, 0f, radiator.HalfExtents.Z + FanGap), new Vector3(fan, fan, FanHalfDepth));
         var crank = Engine.Min.Y + (block.Thickness * CrankHeight);
         switch (definition.Engine.Layout)
         {
@@ -113,6 +119,9 @@ public sealed class DrivetrainLayout
 
     /// <summary>The deep part of the sump, under the engine's rear; longitudinal engines only.</summary>
     public PartBox? Sump { get; }
+
+    /// <summary>Behind the radiator, drawing the air through it; turns about its length.</summary>
+    public PartBox Fan { get; }
 
     public PartBox Gearbox { get; }
 

@@ -52,6 +52,90 @@ public class VehicleBlueprintTests
         Assert.Equal(blueprint.Definition.Chassis.LadderFrame ? AllLayers : AllLayers & ~frame, layers);
     }
 
+    [Fact]
+    public void OnlyTheBodyworkIsPointedAtAsAWhole()
+    {
+        for (var i = 0; i < VehicleBlueprint.KindCount; i++)
+        {
+            var kind = (BlueprintPartKind)i;
+            var body = BlueprintPart.LayerOf(kind) == BlueprintLayer.Body;
+            Assert.Equal(body ? VehicleBlueprint.MaskOf(BlueprintLayer.Body) : VehicleBlueprint.MaskOf(kind), VehicleBlueprint.PointedWith(kind));
+        }
+    }
+
+    [Fact]
+    public void EveryKindIsInExactlyOneLayer()
+    {
+        var kinds = 0u;
+        for (var i = 0; i < VehicleBlueprint.LayerCount; i++)
+        {
+            var layer = VehicleBlueprint.MaskOf((BlueprintLayer)i);
+            Assert.NotEqual(0u, layer);
+            Assert.Equal(0u, kinds & layer);
+            kinds |= layer;
+        }
+
+        Assert.Equal(VehicleBlueprint.AllKinds, kinds);
+    }
+
+    [Theory]
+    [MemberData(nameof(Models))]
+    public void KindsAndCountsFollowTheParts(string model)
+    {
+        var blueprint = Load(model);
+        var total = 0;
+        for (var i = 0; i < VehicleBlueprint.KindCount; i++)
+        {
+            var kind = (BlueprintPartKind)i;
+            total += blueprint.CountOf(kind);
+            Assert.Equal(blueprint.CountOf(kind) > 0, (blueprint.Kinds & VehicleBlueprint.MaskOf(kind)) != 0);
+        }
+
+        Assert.Equal(blueprint.Parts.Length, total);
+        Assert.Equal(blueprint.Definition.WheelCount, blueprint.CountOf(BlueprintPartKind.Wheel));
+        Assert.Equal(blueprint.Definition.WheelCount, blueprint.CountOf(BlueprintPartKind.Tire));
+        Assert.Equal(1, blueprint.CountOf(BlueprintPartKind.FuelFiller));
+        Assert.InRange(total, 1, 93); // HologramRenderer.MaxParts, with the floor and the beams.
+        Assert.Equal(1, blueprint.CountOf(BlueprintPartKind.CenterOfMass));
+    }
+
+    [Theory]
+    [MemberData(nameof(Models))]
+    public void TheFanTurnsAboutTheLengthOfTheVehicle(string model)
+    {
+        var blueprint = Load(model);
+        var fan = blueprint.Parts[Find(blueprint, BlueprintPartKind.Fan)];
+        Assert.Equal(Vector3.UnitZ, fan.Axis);
+        Assert.True(fan.Ratio > 0f);
+    }
+
+    [Theory]
+    [MemberData(nameof(Models))]
+    public void AShaftReachesEveryDrivableWheel(string model)
+    {
+        var blueprint = Load(model);
+        var d = blueprint.Definition;
+        for (var i = 0; i < d.WheelCount; i++)
+        {
+            Assert.Equal(d.HasDifferential(i / 2), Find(blueprint, BlueprintPartKind.HalfShaft, i) >= 0);
+            if (d.HasDifferential(i / 2))
+            {
+                var shaft = blueprint.Shafts[blueprint.Layout.HalfShaft(i)];
+                var hub = blueprint.Wheels[i].Center;
+                var wheel = d.Axles[i / 2].Wheel;
+                Assert.True(MathF.Min(Vector3.Distance(shaft.Start, hub), Vector3.Distance(shaft.End, hub)) <= wheel.Width, $"wheel {i}");
+            }
+        }
+    }
+
+    [Fact]
+    public void TheGoodsOfTheSuvStayInsideItsBody()
+    {
+        var d = Load("suv_compact").Definition;
+        Assert.True(d.Cargo.Top < d.Chassis.BeltHeight);
+        Assert.True(d.Cargo.Width < d.Chassis.Width);
+    }
+
     [Theory]
     [MemberData(nameof(Models))]
     public void OneWheelPerWheelAndOneDifferentialPerDrivableAxle(string model)
@@ -101,39 +185,42 @@ public class VehicleBlueprintTests
 
     [Theory]
     [MemberData(nameof(Models))]
-    public void PointingAtAWheelPicksIt(string model)
+    public void PointingAtAWheelPicksTheNearestOne(string model)
     {
         var blueprint = Load(model);
-        var index = Find(blueprint, BlueprintPartKind.Wheel, 1); // Front right, seen from the right.
-        var part = blueprint.Parts[index];
-        var rim = part.Center + new Vector3(0f, part.HalfExtents.Y * 0.7f, 0f);
-        var picked = blueprint.Pick(rim + new Vector3(20f, 0f, 0f), -Vector3.UnitX, 1u << (int)BlueprintLayer.RunningGear, 0f);
-        Assert.Equal(BlueprintPartKind.Wheel, blueprint.Parts[picked].Kind);
+        for (var i = 0; i < 2; i++) // Front left seen from the left, then front right from the right.
+        {
+            var side = i == 0 ? -1f : 1f;
+            var part = blueprint.Parts[Find(blueprint, BlueprintPartKind.Wheel, i)];
+            var rim = part.Center + new Vector3(0f, part.HalfExtents.Y * 0.7f, 0f);
+            var picked = blueprint.Pick(rim + new Vector3(side * 20f, 0f, 0f), new Vector3(-side, 0f, 0f), VehicleBlueprint.MaskOf(BlueprintPartKind.Wheel) | VehicleBlueprint.MaskOf(BlueprintPartKind.Tire), 0f, blueprint.Definition.Chassis.CenterOfMass);
+            Assert.True(blueprint.Parts[picked] is { Kind: BlueprintPartKind.Wheel or BlueprintPartKind.Tire } && blueprint.Parts[picked].Index == i);
+        }
     }
 
     [Fact]
-    public void PickingFollowsLayersAndTheExplodedView()
+    public void PickingFollowsTheKindsShownAndTheExplodedView()
     {
         var blueprint = Load("pickup_ifs");
         var engine = blueprint.Parts[Find(blueprint, BlueprintPartKind.Engine)];
         var from = engine.Center + new Vector3(0f, 0f, -20f);
-        var layer = 1u << (int)BlueprintLayer.Engine;
-        Assert.NotEqual(-1, blueprint.Pick(from, Vector3.UnitZ, layer, 0f));
-        Assert.Equal(-1, blueprint.Pick(from, Vector3.UnitZ, 0u, 0f));
-        Assert.Equal(-1, blueprint.Pick(from, Vector3.UnitZ, layer, 1f)); // Moved up.
-        Assert.NotEqual(-1, blueprint.Pick(from + engine.Explode, Vector3.UnitZ, layer, 1f));
-        Assert.Equal(-1, blueprint.Pick(from, -Vector3.UnitZ, AllLayers, 0f)); // Behind.
+        var layer = VehicleBlueprint.MaskOf(BlueprintLayer.Engine);
+        Assert.NotEqual(-1, blueprint.Pick(from, Vector3.UnitZ, layer, 0f, blueprint.Definition.Chassis.CenterOfMass));
+        Assert.Equal(-1, blueprint.Pick(from, Vector3.UnitZ, 0u, 0f, blueprint.Definition.Chassis.CenterOfMass));
+        Assert.Equal(-1, blueprint.Pick(from, Vector3.UnitZ, layer, 1f, blueprint.Definition.Chassis.CenterOfMass)); // Moved up.
+        Assert.NotEqual(-1, blueprint.Pick(from + engine.Explode, Vector3.UnitZ, layer, 1f, blueprint.Definition.Chassis.CenterOfMass));
+        Assert.Equal(-1, blueprint.Pick(from, -Vector3.UnitZ, VehicleBlueprint.AllKinds, 0f, blueprint.Definition.Chassis.CenterOfMass)); // Behind.
     }
 
     [Fact]
     public void PickingDoesNotAllocate()
     {
         var blueprint = Load("military_10x10");
-        blueprint.Pick(new Vector3(0f, 1f, -20f), Vector3.UnitZ, AllLayers, 0.5f);
+        blueprint.Pick(new Vector3(0f, 1f, -20f), Vector3.UnitZ, VehicleBlueprint.AllKinds, 0.5f, blueprint.Definition.Chassis.CenterOfMass);
         var before = GC.GetAllocatedBytesForCurrentThread();
         for (var i = 0; i < 100; i++)
         {
-            blueprint.Pick(new Vector3(0f, 1f, -20f), Vector3.UnitZ, AllLayers, 0.5f);
+            blueprint.Pick(new Vector3(0f, 1f, -20f), Vector3.UnitZ, VehicleBlueprint.AllKinds, 0.5f, blueprint.Definition.Chassis.CenterOfMass);
         }
 
         Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
