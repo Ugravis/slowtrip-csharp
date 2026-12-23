@@ -160,6 +160,7 @@ public sealed unsafe partial class GameWorld : IDisposable
         }
     }
 
+    private readonly DamageNotice _damageNotice = new();
     private float _frameTime; // s, last shown frame's.
 
     /// <summary>Scene buffers of the frame: vehicles, lights, debug lines. Also while paused.</summary>
@@ -662,14 +663,15 @@ public sealed unsafe partial class GameWorld : IDisposable
             VehicleTelemetryHud.Draw(ActiveVehicle);
             var driveline = DrivelineHud.Draw(ActiveVehicle);
             var pressurePicked = TirePressureHud.Draw(ActiveVehicle, out var pressure);
-            FuelHud.Draw(ActiveVehicle);
+            ConditionHud.Draw(ActiveVehicle);
             HudPanel.EndColumn();
             HandleDrivelineClicks(driveline);
             if (pressurePicked)
             {
                 ActiveVehicle.TirePressureTarget = pressure;
             }
-            DrawStationHud();
+            var top = DrawStationHud();
+            _damageNotice.Draw(ActiveVehicle, _active.Repairs, top + HudPanel.Margin);
             DrawWinchUi(camera);
         }
     }
@@ -684,21 +686,24 @@ public sealed unsafe partial class GameWorld : IDisposable
     }
 
     /// <summary>Station menu and Restart, on maps with stations: both put the vehicle at a station's start.</summary>
-    private void DrawStationHud()
+    /// <returns>Bottom of the bar, screen pixels; 0 without one.</returns>
+    private float DrawStationHud()
     {
         if (_active.Course == null)
         {
-            return;
+            return 0f;
         }
 
         var current = _active.StationAt(ActiveVehicle.Body.Position);
-        var picked = StationHud.Draw(_active.Course.Stations, current, out var restart);
+        var picked = StationHud.Draw(_active.Course.Stations, current, out var restart, out var bottom);
         var target = picked >= 0 ? picked : restart ? current : -1;
         if (target >= 0)
         {
             _active.SendToStation(target);
             _player.OnVehicleChanged(); // Cameras jump with the vehicle.
         }
+
+        return bottom;
     }
 
     /// <summary>HUD lights act like their keys: I, P, L.</summary>

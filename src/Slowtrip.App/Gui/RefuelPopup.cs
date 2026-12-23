@@ -43,7 +43,7 @@ public static class RefuelPopup
         y += messageSize.Y + gap;
         var barMin = InteractionPrompt.Round(new Vector2(min.X + padding, y));
         draw.AddRectFilled(barMin, barMin + bar, UiTheme.FrameU32, bar.Y * 0.5f);
-        draw.AddRectFilled(barMin, barMin + new Vector2(MathF.Round(bar.X * level), bar.Y), FuelHud.FuelU32, bar.Y * 0.5f);
+        draw.AddRectFilled(barMin, barMin + new Vector2(MathF.Round(bar.X * level), bar.Y), ConditionHud.FuelU32, bar.Y * 0.5f);
         InteractionPrompt.AddText(draw, Centered(litresSize.X, y + bar.Y + gap), InteractionPrompt.LabelU32, litres);
         ImGui.PopFont();
 

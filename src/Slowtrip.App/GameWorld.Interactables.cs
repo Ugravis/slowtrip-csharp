@@ -51,6 +51,9 @@ public sealed unsafe partial class GameWorld
             case InteractableKind.FuelPump:
                 InteractionPrompt.Draw(screen, "E"u8, UiText.Text(TextId.FuelPumpFill));
                 break;
+            case InteractableKind.RepairStation:
+                InteractionPrompt.Draw(screen, "E"u8, UiText.Text(TextId.RepairVehicle));
+                break;
         }
     }
 }

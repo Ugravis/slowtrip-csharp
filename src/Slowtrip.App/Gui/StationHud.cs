@@ -21,8 +21,9 @@ public static unsafe class StationHud
 
     /// <param name="current">Index of the station the vehicle is in, or -1.</param>
     /// <param name="restart">True when Restart was clicked this frame.</param>
+    /// <param name="bottom">Bottom of the bar, screen pixels.</param>
     /// <returns>Index of the station picked in the menu this frame, or -1.</returns>
-    public static int Draw(ReadOnlySpan<Station> stations, int current, out bool restart)
+    public static int Draw(ReadOnlySpan<Station> stations, int current, out bool restart, out float bottom)
     {
         restart = false;
         var picked = -1;
@@ -60,6 +61,7 @@ public static unsafe class StationHud
             }
         }
 
+        bottom = ImGui.GetWindowPos().Y + ImGui.GetWindowSize().Y;
         ImGui.End();
         ImGui.PopStyleVar(2);
         return picked;
