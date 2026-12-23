@@ -157,7 +157,7 @@ public static unsafe class MenuWidgets
     public static void Gap(float height) => ImGui.Dummy(new Vector2(0f, UiTheme.Scaled(height)));
 
     /// <summary>Label on the left, value right-aligned, on one row.</summary>
-    public static void ValueRow(ReadOnlySpan<byte> label, ReadOnlySpan<byte> value)
+    public static void ValueRow(ReadOnlySpan<byte> label, ReadOnlySpan<byte> value, uint valueColor = 0u)
     {
         fixed (byte* l = label)
         fixed (byte* v = value)
@@ -168,7 +168,9 @@ public static unsafe class MenuWidgets
             ImGui.PopStyleColor();
             var width = ImGui.CalcTextSize(v, v + value.Length).X;
             ImGui.SameLine(right - width);
+            ImGui.PushStyleColor(ImGuiCol.Text, valueColor != 0u ? valueColor : UiTheme.TextU32);
             ImGui.TextUnformatted(v, v + value.Length);
+            ImGui.PopStyleColor();
         }
     }
 

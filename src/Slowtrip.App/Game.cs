@@ -128,6 +128,11 @@ public sealed unsafe class Game : IDisposable
             _guiPlatform.NewFrame(dt, _screen == Screen.Playing && world!.OwnsMouse);
             world?.DrawUi(_stats, hud: _screen == Screen.Playing);
             DrawMenus(dt);
+            if (_screen == Screen.Playing && world?.TakeBlueprintRequest() == true) // Null: a menu has just started or resumed the game.
+            {
+                OpenBlueprints(); // From the next frame on.
+            }
+
             ImGui.Render();
             var updateMs = Stopwatch.GetElapsedTime(updateStart).TotalMilliseconds;
 
@@ -261,8 +266,7 @@ public sealed unsafe class Game : IDisposable
                 _world!.Pause();
             }
 
-            var vehicle = _world!.PlayerVehicle;
-            _blueprints.Open(vehicle.Definition.Id, vehicle.FourWheelDrive);
+            _blueprints.Open(_world!.PlayerVehicle);
         }
 
         _screen = Screen.Blueprints;
@@ -360,7 +364,11 @@ public sealed unsafe class Game : IDisposable
                     return false;
                 }
 
-                CloseBlueprints();
+                if (!_blueprints!.Back())
+                {
+                    CloseBlueprints();
+                }
+
                 return true;
             default:
                 _startMenu.Back();

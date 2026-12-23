@@ -1,3 +1,4 @@
+using Slowtrip.App.Gui;
 using Slowtrip.Render.Terrain;
 using Slowtrip.Sim.Anchors;
 using Slowtrip.Sim.Cargo;
@@ -48,6 +49,7 @@ public static class UiNames
         LayerKind.Drivetrain => TextId.BlueprintLayerDrivetrain,
         LayerKind.RunningGear => TextId.BlueprintLayerRunningGear,
         LayerKind.Storage => TextId.BlueprintLayerStorage,
+        LayerKind.Balance => TextId.BlueprintCenterOfMass,
         _ => TextId.BlueprintLayerEquipment,
     };
 
@@ -59,6 +61,7 @@ public static class UiNames
         BlueprintPartKind.EngineBay => TextId.BlueprintPartEngineBay,
         BlueprintPartKind.Engine => TextId.BlueprintPartEngine,
         BlueprintPartKind.Radiator => TextId.BlueprintPartRadiator,
+        BlueprintPartKind.Fan => TextId.BlueprintPartFan,
         BlueprintPartKind.Battery => TextId.BlueprintPartBattery,
         BlueprintPartKind.Exhaust => TextId.BlueprintPartExhaust,
         BlueprintPartKind.Gearbox => TextId.BlueprintPartGearbox,
@@ -67,13 +70,17 @@ public static class UiNames
         BlueprintPartKind.Propshaft => TextId.BlueprintPartPropshaft,
         BlueprintPartKind.HalfShaft => TextId.BlueprintPartHalfShaft,
         BlueprintPartKind.Differential => TextId.BlueprintPartDifferential,
+        BlueprintPartKind.AxleBeam => TextId.BlueprintPartAxleBeam,
         BlueprintPartKind.Suspension => TextId.BlueprintPartSuspension,
         BlueprintPartKind.Wheel => TextId.BlueprintPartWheel,
+        BlueprintPartKind.Tire => TextId.BlueprintPartTire,
+        BlueprintPartKind.FuelFiller => TextId.BlueprintPartFuelFiller,
         BlueprintPartKind.FuelTank => TextId.BlueprintPartFuelTank,
         BlueprintPartKind.Cargo => TextId.BlueprintPartCargo,
         BlueprintPartKind.Headlamps => TextId.BlueprintPartHeadlamps,
         BlueprintPartKind.TailLamps => TextId.BlueprintPartTailLamps,
         BlueprintPartKind.Winch => TextId.BlueprintPartWinch,
+        BlueprintPartKind.CenterOfMass => TextId.BlueprintCenterOfMass,
         _ => TextId.BlueprintPartTowPoint,
     };
 
@@ -105,5 +112,28 @@ public static class UiNames
         StationId.SkidPad => TextId.StationSkidPad,
         StationId.Winching => TextId.StationWinching,
         _ => TextId.StationStraight,
+    };
+
+    /// <summary>For those that are told by a word: weights and numbers of axles need none.</summary>
+    internal static TextId BlueprintTrait(BlueprintTraits trait) => trait switch
+    {
+        BlueprintTraits.Car => TextId.BlueprintCar,
+        BlueprintTraits.OffRoad => TextId.BlueprintOffRoad,
+        BlueprintTraits.Truck => TextId.BlueprintTruck,
+        BlueprintTraits.TwoWheel => TextId.BlueprintTwoWheel,
+        BlueprintTraits.FourWheel => TextId.HudFourWheelDrive,
+        BlueprintTraits.DiffLock => TextId.HudDiffLock,
+        BlueprintTraits.LowRange => TextId.HudLowRange,
+        BlueprintTraits.Independent => TextId.BlueprintIndependent,
+        BlueprintTraits.SolidAxle => TextId.BlueprintSolidAxle,
+        BlueprintTraits.Bogie => TextId.BlueprintBogie,
+        BlueprintTraits.Longitudinal => TextId.BlueprintLongitudinal,
+        BlueprintTraits.Transverse => TextId.BlueprintTransverse,
+        BlueprintTraits.Mid => TextId.BlueprintMid,
+        BlueprintTraits.Unibody => TextId.BlueprintUnibody,
+        BlueprintTraits.Ladder => TextId.BlueprintPartFrame,
+        BlueprintTraits.Winch => TextId.BlueprintPartWinch,
+        BlueprintTraits.RearSteer => TextId.HudRearSteer,
+        _ => throw new ArgumentOutOfRangeException(nameof(trait)),
     };
 }

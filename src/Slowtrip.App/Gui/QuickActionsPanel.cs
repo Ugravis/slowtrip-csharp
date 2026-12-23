@@ -23,11 +23,12 @@ public static class QuickActionsPanel
     /// <param name="mode">Edited in place.</param>
     /// <param name="map">Edited in place.</param>
     /// <param name="fitMap">True when "Fit map" was pressed (Map mode only).</param>
+    /// <param name="blueprints">True when the blueprints are asked for.</param>
     /// <param name="width">Panel width, to match the panel below; 0 to fit the contents.</param>
     /// <returns>Y of the panel's bottom edge, in display coordinates: where the next panel may start.</returns>
-    public static float Draw(ref CameraMode mode, ref MapKind map, out bool fitMap, float width)
+    public static float Draw(ref CameraMode mode, ref MapKind map, out bool fitMap, out bool blueprints, float width)
     {
-        fitMap = false;
+        fitMap = blueprints = false;
         var display = ImGui.GetIO().DisplaySize;
         ImGui.SetNextWindowPos(new Vector2(display.X - Margin, Margin), ImGuiCond.Always, new Vector2(1f, 0f));
         if (width > 0f)
@@ -44,6 +45,8 @@ public static class QuickActionsPanel
             DrawMap(ref map);
             UiWidgets.RowLabel(UiText.Text(TextId.QuickCamera));
             DrawCameraMode(ref mode, ref fitMap);
+            UiWidgets.RowLabel(UiText.Text(TextId.BlueprintTitle));
+            blueprints = UiWidgets.Segment(UiText.Label(TextId.BlueprintOpen), false, 0, 1);
             bottom = ImGui.GetWindowPos().Y + ImGui.GetWindowSize().Y;
         }
 

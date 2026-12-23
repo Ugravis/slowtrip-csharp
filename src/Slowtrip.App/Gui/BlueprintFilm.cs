@@ -1,0 +1,324 @@
+using System.Numerics;
+using Slowtrip.Render.Holograms;
+using Slowtrip.Vehicles.Display;
+
+namespace Slowtrip.App.Gui;
+
+/// <summary>
+/// The film of a vehicle, in a loop of two laps of a <see cref="BlueprintRide"/>: it puts itself together on the move,
+/// crosses moguls, jumps over the camera, winches itself up a hill if it can, then jumps again in slow motion while it
+/// bursts into its parts, and is blown away at the end. Everything follows from the place on the track, so any moment can
+/// be gone to at once. Allocates only when started.
+/// </summary>
+internal sealed class BlueprintFilm(Hologram ground)
+{
+    private const float GatherTime = 3.6f; // s.
+    private const float ScatterFrom = 109f; // On the last lap, units of the track.
+    private const float WaveSpeed = 26f; // Units per second.
+    private const float WaveTime = 1.6f; // s.
+    private const float ShakeTime = 0.7f; // s.
+    private const float HillShots = 98f; // Cuts of the winching, on the first lap, units of the track.
+    private const float CableShot = 103.2f;
+    private const float AlongShot = 105.6f;
+    private const float SideShot = 109f;
+    private const float AnchorShot = 113.6f;
+    private const float TipShot = 119f;
+    private const float CrestShot = 129f;
+    private const float GroundClearance = 0.22f; // m, of the camera.
+
+    private const float LightsFrom = 23f; // On the first lap: they flicker on, once it is whole...
+    private const float LightsTo = 27f;
+
+    private static readonly uint Everything = VehicleBlueprint.AllKinds & ~VehicleBlueprint.MaskOf(BlueprintPartKind.CenterOfMass);
+    private static readonly uint Chassis = VehicleBlueprint.MaskOf(BlueprintLayer.Drivetrain) | VehicleBlueprint.MaskOf(BlueprintLayer.RunningGear)
+        | VehicleBlueprint.MaskOf(BlueprintPartKind.Engine);
+
+    private readonly HologramMesh _mesh = new();
+    private VehicleBlueprint? _blueprint;
+    private BlueprintRide? _ride;
+
+    /// <summary>It is on, paused or not.</summary>
+    public bool Playing { get; private set; }
+
+    public bool Paused { get; set; }
+
+    /// <summary>Its time bar is held: it waits.</summary>
+    public bool Held { get; set; }
+
+    /// <summary>Since its start, s.</summary>
+    public float Time => _ride?.Time ?? 0f;
+
+    /// <summary>s.</summary>
+    public float Duration => _ride?.Duration ?? 1f;
+
+    /// <summary>How bright the lamps are now, 0 to 1.</summary>
+    public float Lights { get; private set; }
+
+    /// <summary>Null when it is not playing.</summary>
+    public BlueprintRide? Ride => Playing ? _ride : null;
+
+    /// <summary>What shows now, instead of the user's choices.</summary>
+    public BlueprintOptions Options { get; private set; }
+
+    public void Start(VehicleBlueprint blueprint)
+    {
+        if (_blueprint != blueprint)
+        {
+            _blueprint = blueprint;
+            _ride = new BlueprintRide(blueprint);
+            TrackHologram.Build(_ride, _mesh);
+            ground.SetMesh(_mesh);
+        }
+
+        Playing = ground.Visible = true;
+        Paused = Held = false;
+        _ride!.Restart();
+    }
+
+    public void Stop() => Playing = ground.Visible = false;
+
+    /// <summary>Goes to a moment, s; clamped to the film.</summary>
+    public void Seek(float time) => _ride!.Seek(time);
+
+    /// <summary>One frame on: the ride, the ground and the camera.</summary>
+    /// <param name="center">Of the free part of the window.</param>
+    public void Update(float dt, HologramView view, Vector2 center, Vector2 window)
+    {
+        var ride = _ride!;
+        if (!Paused && !Held)
+        {
+            if (ride.Laps >= 2)
+            {
+                ride.Restart();
+            }
+
+            ride.Advance(dt);
+        }
+
+        var gathered = ride.Laps == 0
+            ? Math.Clamp(ride.Time / GatherTime, 0f, 1f)
+            : ride.Laps == 1 ? 1f - Math.Clamp((ride.Place - ScatterFrom) / (RideTrack.Lap - ScatterFrom), 0f, 1f) : 0f;
+        ride.Arrange(gathered);
+        Shoot(ride, view, center, window);
+        ref var frame = ref ground.Frame;
+        frame.ViewProjection = view.ViewProjection;
+        frame.EyeTime = new Vector4(view.Eye, ride.Time);
+        frame.Source = new Vector4(ride.Anchor, 1f); // Pulses run down the cable to the winch.
+        frame.Screen.Z = BlueprintStage.LineWidth;
+        frame.Screen.W = float.MaxValue;
+        var landed = MathF.Min(ride.SinceLanding, WaveTime);
+        TrackHologram.Place(ride, ground.Parts, BlueprintColors.Floor * 1.5f, BlueprintColors.Of(BlueprintPartKind.Winch), landed * WaveSpeed, 1f - (landed / WaveTime));
+    }
+
+    private void Shoot(BlueprintRide ride, HologramView view, Vector2 center, Vector2 window)
+    {
+        var shown = BlueprintOptions.Initial;
+        shown.Running = true;
+        shown.Turning = false;
+        shown.Kinds = Everything;
+        shown.FourWheel = _blueprint!.Definition.Driveline.FourWheelDrive;
+        var size = _blueprint.Size;
+        var middle = _blueprint.Middle + new Vector3(0f, size.Y * 0.45f, 0f);
+        var nose = middle.Z - (size.Z * 0.5f);
+        var place = ride.Place;
+        var lift = new Vector3(0f, ride.Height, 0f); // The camera rides a cart: it follows the hills, not every bump.
+        var (eye, target, roll, fov) = (middle, middle, 0f, 0.7f);
+        var free = false; // May go under the ground.
+        Lights = 0f;
+        if (ride.Laps == 0)
+        {
+            if (place < 28f) // The parts fly in and find their place; the camera comes round and down.
+            {
+                var t = Ease(place / 28f);
+                eye = middle + Around(float.Lerp(-0.5f, 2.5f, t), float.Lerp(0.75f, 0.14f, t), size.Z * float.Lerp(2.3f, 1.35f, t));
+                roll = (1f - t) * 0.25f;
+                Lights = Flicker((place - LightsFrom) / (LightsTo - LightsFrom));
+            }
+            else if (place < 40f) // Behind the front wheel, on the moguls.
+            {
+                var wheel = _blueprint.Wheels[0].Center;
+                var t = (place - 28f) / 12f;
+                eye = wheel + new Vector3(-size.X * 0.55f, wheel.Y * 0.25f, size.Z * float.Lerp(0.34f, 0.2f, t));
+                target = wheel + new Vector3(size.X * 0.12f, 0f, -size.Z * 0.02f);
+                fov = 0.95f;
+                roll = -0.06f;
+            }
+            else if (place < 57f) // Under the ground, from the engine to the last axle.
+            {
+                var t = Ease((place - 40f) / 17f);
+                var z = float.Lerp(nose + (size.Z * 0.1f), nose + (size.Z * 0.95f), t);
+                eye = new Vector3(MathF.Sin(t * MathF.Tau) * size.X * 0.7f, -size.Y * 0.65f, z + (size.Z * 0.18f));
+                target = new Vector3(0f, size.Y * 0.35f, z);
+                fov = 0.95f;
+                shown.Kinds = Chassis;
+                shown.Ghost = 0.4f;
+                free = true;
+            }
+            else if (place < ride.Landing + 2.5f) // On the track past the ramp: it flies over.
+            {
+                var spot = (RideTrack.Lip + ((ride.Landing - RideTrack.Lip) * 0.62f) - place) * ride.Track.Scale;
+                eye = new Vector3(size.X * 0.3f, 0f, -spot);
+                eye.Y = ride.GroundAt(eye.X, eye.Z) + (0.35f * _blueprint.Wheels[0].Center.Y);
+                target = middle + lift;
+                fov = 1.05f;
+                lift = Vector3.Zero;
+                Lights = 1f;
+            }
+            else if (ride.Track.HasHill && place is >= HillShots and < CrestShot)
+            {
+                ShootWinch(ride, place, out eye, out target, out roll, out fov);
+                lift = Vector3.Zero;
+                if (place is >= CableShot and < AlongShot)
+                {
+                    shown.Kinds = VehicleBlueprint.MaskOf(BlueprintPartKind.Winch) | VehicleBlueprint.MaskOf(BlueprintPartKind.Headlamps);
+                    shown.Ghost = 0.45f;
+                }
+
+                Lights = place < CableShot ? Flicker((place - HillShots) / 1.5f) : 1f;
+            }
+            else // From above, going round and away.
+            {
+                var (from, to) = !ride.Track.HasHill || place < HillShots ? (ride.Landing + 2.5f, ride.Track.HasHill ? HillShots + 8f : RideTrack.Lap) : (CrestShot, ride.Track.FirstLap);
+                var t = Ease((place - from) / (to - from));
+                Lights = place >= CrestShot && ride.Track.HasHill ? 1f : 0f;
+                eye = middle + Around(float.Lerp(0.2f, 2.8f, t), float.Lerp(1.5f, 0.6f, t), size.Z * float.Lerp(1.3f, 2.4f, t));
+                roll = (1f - t) * 0.5f;
+            }
+        }
+        else if (place < 22f) // Through it, from the grille to the tail.
+        {
+            var t = place / 22f;
+            var engine = _blueprint.Layout.Engine.Center;
+            var z = float.Lerp(nose - (size.Z * 0.55f), nose + (size.Z * 0.92f), t);
+            eye = new Vector3(MathF.Sin(t * MathF.PI) * size.X * 0.12f, float.Lerp(engine.Y, size.Y * 0.62f, t), z);
+            target = eye + new Vector3(0f, -0.04f, 1f);
+            fov = 1.25f;
+            roll = MathF.Sin(t * MathF.PI) * 0.35f;
+        }
+        else if (place < 38f) // Head on, from far: the axles cross.
+        {
+            eye = middle + new Vector3(size.X * 0.25f, size.Y * 0.15f, -size.Z * float.Lerp(5.2f, 4.2f, (place - 22f) / 16f));
+            fov = 0.24f;
+            Lights = 1f;
+        }
+        else if (place < 58f) // From the engine along the power to the wheels, the rest a ghost.
+        {
+            var t = Ease((place - 38f) / 20f);
+            var engine = _blueprint.Layout.Engine.Center;
+            var last = _blueprint.Wheels[^1].Center;
+            target = Vector3.Lerp(engine, last with { X = 0f }, t);
+            eye = target + Around(float.Lerp(3.9f, 5.6f, t), 0.45f, size.Z * 0.62f);
+            shown.Kinds = Chassis;
+            shown.Ghost = 0.22f;
+        }
+        else if (place < ride.Landing + 4f) // Half a turn round it in the air, in slow motion, as it comes apart.
+        {
+            var flight = ride.Flight;
+            shown.Explode = 0.75f * Ease((flight - 0.04f) / 0.38f) * (1f - Ease((flight - 0.58f) / 0.36f));
+            var approach = Math.Clamp((place - 58f) / (ride.TakeOff - 58f), 0f, 1f);
+            eye = middle + Around(2.2f + (approach * 0.5f) + (Ease(flight) * 2.9f), float.Lerp(0.1f, 0.24f, flight), size.Z * (1.45f + (0.55f * MathF.Sin(flight * MathF.PI))));
+            target = middle + new Vector3(0f, size.Y * 0.7f * shown.Explode, 0f);
+            roll = MathF.Sin(flight * MathF.PI) * -0.12f;
+        }
+        else if (place < 98f) // Side on, from far.
+        {
+            eye = middle + new Vector3(-size.Z * 4.6f, size.Y * 0.35f, size.Z * float.Lerp(-0.9f, 0.9f, (place - ride.Landing) / (98f - ride.Landing)));
+            fov = 0.27f;
+            free = true; // Seen through the bank.
+        }
+        else // Low behind it, until the wind takes it, parts and all.
+        {
+            var t = (place - 98f) / (RideTrack.Lap - 98f);
+            eye = middle + new Vector3(size.X * float.Lerp(0.9f, 0.2f, t), size.Y * float.Lerp(0f, 0.5f, t), size.Z * float.Lerp(1.15f, 1.9f, t));
+            fov = 0.85f;
+            Lights = 1f;
+        }
+
+        eye += lift;
+        target += lift;
+        var shake = MathF.Pow(1f - (MathF.Min(ride.SinceLanding, ShakeTime) / ShakeTime), 2f) * size.Y * 0.05f;
+        eye += new Vector3(MathF.Sin(ride.Time * 71f), MathF.Sin(ride.Time * 89f), 0f) * shake;
+        if (!free)
+        {
+            eye.Y = MathF.Max(eye.Y, ride.GroundAt(eye.X, eye.Z) + GroundClearance);
+        }
+
+        Options = shown;
+        view.Shoot(eye, target, roll, fov, center, window);
+    }
+
+    /// <summary>The hill: the cable shoots out to its anchor, the drum reels it in, the vehicle climbs, then tips over the crest.</summary>
+    private void ShootWinch(BlueprintRide ride, float place, out Vector3 eye, out Vector3 target, out float roll, out float fov)
+    {
+        var size = _blueprint!.Size;
+        var scale = ride.Track.Scale;
+        var middle = Vector3.Transform(_blueprint.Middle + new Vector3(0f, size.Y * 0.45f, 0f), ride.Body);
+        var drum = ride.CableStart;
+        roll = 0f;
+        if (place < CableShot) // Low behind it, before the wall.
+        {
+            var t = (place - HillShots) / (CableShot - HillShots);
+            eye = middle + new Vector3(size.X * float.Lerp(1.5f, 1.1f, t), size.Y * -0.1f, size.Z * float.Lerp(1.35f, 1.1f, t));
+            target = middle + new Vector3(0f, size.Y * 0.55f, -size.Z * 0.6f);
+            roll = -0.08f;
+            fov = 0.95f;
+        }
+        else if (place < AlongShot) // The drum, as the cable flies off.
+        {
+            var t = Ease((place - CableShot) / (AlongShot - CableShot));
+            eye = drum + new Vector3(size.X * float.Lerp(0.36f, 0.22f, t), size.Y * float.Lerp(0.12f, 0.2f, t), -size.Z * float.Lerp(0.2f, 0.15f, t));
+            target = drum;
+            roll = 0.1f;
+            fov = 0.75f;
+        }
+        else if (place < SideShot) // Down the taut cable, to the vehicle.
+        {
+            var t = Ease((place - AlongShot) / (SideShot - AlongShot));
+            eye = Vector3.Lerp(ride.CableEnd, drum, float.Lerp(0.02f, 0.62f, t)) + new Vector3(0.22f * scale, 0.28f * scale, 0f);
+            target = Vector3.Lerp(drum, middle, 0.4f);
+            roll = -0.12f;
+            fov = 0.7f;
+        }
+        else if (place < AnchorShot) // From the side, the slope steeper than it is.
+        {
+            var t = (place - SideShot) / (AnchorShot - SideShot);
+            eye = middle + new Vector3(size.Z * float.Lerp(1.75f, 1.5f, t), size.Y * 0.05f, size.Z * float.Lerp(0.35f, -0.25f, t));
+            target = middle + new Vector3(0f, 0f, -size.Z * 0.2f);
+            roll = 0.14f;
+            fov = 0.65f;
+        }
+        else if (place < TipShot) // Beside the anchor: it comes up, lamps first.
+        {
+            var t = Ease((place - AnchorShot) / (TipShot - AnchorShot));
+            eye = ride.Anchor + (new Vector3(float.Lerp(1.3f, 1.6f, t), float.Lerp(0.7f, 1f, t), -6f) * scale);
+            target = Vector3.Lerp(drum, middle, 0.5f);
+            fov = float.Lerp(0.65f, 0.85f, t);
+        }
+        else // From the plateau: it tips over the crest and goes by.
+        {
+            var z = -(132f - place) * scale;
+            var x = (size.X * 0.5f) + (0.9f * scale);
+            eye = new Vector3(x, ride.GroundAt(x, z) + (0.3f * scale), z);
+            target = middle;
+            roll = 0.06f;
+            fov = 0.8f;
+        }
+    }
+
+    /// <summary>Lamps being switched on: off at 0, steady from 1.</summary>
+    private static float Flicker(float t) => t <= 0f ? 0f : t >= 1f ? 1f : MathF.Sin(t * 43f) + MathF.Sin(t * 17f) > 0.6f - (1.8f * t) ? 1f : 0.08f;
+
+    private static float Ease(float t)
+    {
+        t = Math.Clamp(t, 0f, 1f);
+        return t * t * (3f - (2f * t));
+    }
+
+    /// <summary>From a middle to an eye: <paramref name="yaw"/> 0 behind, half a turn ahead, <paramref name="up"/> over the horizon.</summary>
+    private static Vector3 Around(float yaw, float up, float distance)
+    {
+        var (sin, cos) = MathF.SinCos(yaw);
+        var (sinUp, cosUp) = MathF.SinCos(up);
+        return new Vector3(-sin * cosUp, sinUp, cos * cosUp) * distance;
+    }
+}

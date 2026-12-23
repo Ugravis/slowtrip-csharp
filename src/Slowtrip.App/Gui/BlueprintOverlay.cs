@@ -8,7 +8,7 @@ using Slowtrip.Vehicles.Display;
 
 namespace Slowtrip.App.Gui;
 
-/// <summary>Over the hologram, under the panels: its dimensions, and the name of the part pointed at. Allocation-free.</summary>
+/// <summary>Over a hologram, under the panels: its dimensions, the names of its parts, the one pointed at. Allocation-free.</summary>
 internal static unsafe class BlueprintOverlay
 {
     private const float Near = 0.35f; // m from the vehicle to the first row of dimensions...
@@ -17,18 +17,35 @@ internal static unsafe class BlueprintOverlay
     /// <summary>Room the dimensions take round the vehicle, m, both sides together.</summary>
     public const float DimensionRoom = 2f * Far;
 
-    public static void Draw(VehicleBlueprint blueprint, HologramView view, in BlueprintOptions options, float explode, int part, bool formed, Vector2 min, Vector2 max)
+    /// <param name="name">Of the vehicle, over its hologram; null for none.</param>
+    public static void Draw(BlueprintStage stage, in BlueprintOptions options, float explode, TextId? name, Vector4 nameColor)
     {
         var list = ImGui.GetBackgroundDrawList();
+        var (min, max) = (stage.Min, stage.Max);
         list.PushClipRect(min, max);
-        if (options.Dimensions && formed)
+        if (options.Dimensions && stage.Formed)
         {
-            DrawDimensions(list, blueprint, view, 1f - Math.Clamp(explode * 4f, 0f, 1f)); // They measure it assembled.
+            DrawDimensions(list, stage.Blueprint, stage.View, 1f - Math.Clamp(explode * 4f, 0f, 1f)); // They measure it assembled.
         }
 
-        if (part >= 0)
+        if (options.Labels && stage.Formed)
         {
-            DrawCallout(list, blueprint, view, blueprint.Parts[part], explode, min, max);
+            stage.Labels.Draw(list, stage, options.Kinds, explode);
+        }
+
+        if (stage.Hovered >= 0)
+        {
+            DrawCallout(list, stage, stage.Blueprint.Parts[stage.Hovered], explode);
+        }
+
+        if (name is { } title)
+        {
+            var text = UiText.Text(title);
+            fixed (byte* p = text)
+            {
+                var width = ImGui.CalcTextSize(p, p + text.Length).X;
+                list.AddText(new Vector2(MathF.Round(stage.Center.X - (width * 0.5f)), min.Y + UiTheme.Scaled(6f)), ImGui.GetColorU32(nameColor), p, p + text.Length);
+            }
         }
 
         list.PopClipRect();
@@ -116,16 +133,17 @@ internal static unsafe class BlueprintOverlay
     }
 
     /// <summary>A line from the part to its name and what is worth knowing of it.</summary>
-    private static void DrawCallout(ImDrawListPtr list, VehicleBlueprint blueprint, HologramView view, in BlueprintPart part, float explode, Vector2 min, Vector2 max)
+    private static void DrawCallout(ImDrawListPtr list, BlueprintStage stage, in BlueprintPart part, float explode)
     {
-        if (!view.Project(part.Center + (part.Explode * explode), out var anchor))
+        var (min, max) = (stage.Min, stage.Max);
+        if (!stage.View.Project(stage.CenterOf(part, explode), out var anchor))
         {
             return;
         }
 
         Span<byte> buf = stackalloc byte[96];
-        var detail = buf[..Detail(buf, blueprint, part)];
-        var name = UiText.Text(UiNames.BlueprintPart(part.Kind));
+        var detail = buf[..Detail(buf, stage, part)];
+        var name = UiText.Text(BlueprintPart.LayerOf(part.Kind) == BlueprintLayer.Body ? UiNames.BlueprintLayer(BlueprintLayer.Body) : UiNames.BlueprintPart(part.Kind));
         var pad = new Vector2(UiTheme.Scaled(10f), UiTheme.Scaled(7f));
         fixed (byte* n = name)
         fixed (byte* t = buf)
@@ -135,7 +153,7 @@ internal static unsafe class BlueprintOverlay
             var size = new Vector2(MathF.Max(nameSize.X, detailSize.X), nameSize.Y + (detail.IsEmpty ? 0f : detailSize.Y + UiTheme.Scaled(3f))) + (2f * pad);
 
             // Away from the middle, so that it hides little of the vehicle.
-            var right = anchor.X >= (min.X + max.X) * 0.5f;
+            var right = anchor.X >= stage.Center.X;
             var reach = new Vector2(UiTheme.Scaled(70f), -UiTheme.Scaled(80f));
             var at = anchor + new Vector2(right ? reach.X : -reach.X - size.X, reach.Y - size.Y);
             var room = Vector2.Max(min, max - size);
@@ -156,8 +174,9 @@ internal static unsafe class BlueprintOverlay
     }
 
     /// <summary>Writes a part's figures; returns their length, 0 for none.</summary>
-    private static int Detail(Span<byte> buf, VehicleBlueprint blueprint, in BlueprintPart part)
+    private static int Detail(Span<byte> buf, BlueprintStage stage, in BlueprintPart part)
     {
+        var blueprint = stage.Blueprint;
         var d = blueprint.Definition;
         var p = d.Powertrain;
         var written = 0;
@@ -180,6 +199,15 @@ internal static unsafe class BlueprintOverlay
                 Utf8.TryWrite(buf, $"{Vector3.Distance(shaft.Start, shaft.End):F2} m", out written);
                 break;
             case BlueprintPartKind.Wheel:
+                Utf8.TryWrite(buf, $"Ø {d.Axles[part.Index / 2].Wheel.RimFlangeRadius * 200f:F0} cm", out written);
+                break;
+            case BlueprintPartKind.HalfShaft:
+                Utf8.TryWrite(buf, $"{part.HalfExtents.X * 2f:F2} m", out written);
+                break;
+            case BlueprintPartKind.AxleBeam:
+                Utf8.TryWrite(buf, $"{d.Axles[part.Index].Track:F2} m", out written);
+                break;
+            case BlueprintPartKind.Tire:
                 var wheel = d.Axles[part.Index / 2].Wheel;
                 Utf8.TryWrite(buf, $"Ø {wheel.Radius * 200f:F0} × {wheel.Width * 100f:F0} cm", out written);
                 break;
@@ -209,6 +237,9 @@ internal static unsafe class BlueprintOverlay
             case BlueprintPartKind.Winch:
                 var winch = d.Winches[part.Index];
                 Utf8.TryWrite(buf, $"{winch.Pull / 1000f:F0} kN · {winch.CableLength:F0} m", out written);
+                break;
+            case BlueprintPartKind.CenterOfMass:
+                Utf8.TryWrite(buf, $"{stage.CenterOfMass.Y:F2} m", out written);
                 break;
         }
 
