@@ -30,7 +30,7 @@ Each launch uses a random terrain seed (shown in the dev panel); pass `--seed <n
 Driving: the game starts in a vehicle (the heavy pickup, coil axle at the front, leaf axle at the rear), parked with the others
 on the spawn, lightest on the left. WASD (ZQSD on AZERTY) or the arrows drive: forward/back are
 throttle or brake depending on the direction of travel (automatic gearbox, reverse engaged at
-standstill), left/right steer, Shift (held) drifts. I starts or stops the engine, P toggles the parking brake
+standstill), left/right steer, Shift (held) drifts. I starts or stops the engine (either throttle starts it too), P toggles the parking brake
 (throttle under it revs the engine, clutch open: release it to launch), Tab /
 Shift+Tab switch to the next / previous vehicle. The camera follows behind; drag to orbit, wheel to
 zoom. V switches between this chase view and the driver's eyes (first person: look around the cab
@@ -91,6 +91,11 @@ was delivered there since the game started. Each site has its own goods and
 takes only some (`CargoSiteDefinition`: so many units of a good, or `Unlimited` as all are for now): the camp refuses spare parts, and has rock samples to bring back. Volume and weight of each kind
 are in `CargoCatalog`. The dev panel fills the active vehicle to a given level; a restart empties the vehicles and restocks the sites.
 `--cargo` starts at the depot, half loaded, with the panel open.
+
+Ignition: the starter turns for 0.6 s (GT3) to 2 s (10x10), from the vehicle's mass (`Vehicle.Ignition.cs`), while the engine and the
+edge of a toast crackle in green, faster towards the end. A broken engine crackles in red and gets stuck part of the way, for as long as I is held; so does an empty tank, in amber. The exhaust then
+smokes (`ExhaustSmoke.cs`): a burst as the engine catches, more with revs and load, darker when worn or with `soot` in the vehicle's
+JSON (diesels). `--engine` starts with the ignition on.
 
 Engine and drivetrain: every vehicle shows its engine (green running, red broken), gearbox, transfer case, shafts, radiator and fan,
 battery and exhaust. Looks only: they neither collide nor change how it drives. `engine` in the vehicle's JSON places the engine; the
