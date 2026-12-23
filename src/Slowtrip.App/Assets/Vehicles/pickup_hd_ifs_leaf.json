@@ -18,8 +18,11 @@
     "beltHeight": 1.58,
     "dragArea": 1.95
   },
-  // Left-hand drive. Eyes about 0.85 m behind the windscreen base (cab front at 1.62 m), 0.3 m under the roof.
-  "driver": { "eyeOffset": 0.42, "eyeHeight": 1.9, "eyeForward": 0.77 },
+  // Left-hand drive, upright on a high seat. Eyes 1 m behind the windscreen's base (cab front at 1.62 m), at 1.86 m.
+  "driver": {
+    "offset": 0.42, "seatHeight": 1.17, "seatForward": 0.72, "recline": 22, "floorHeight": 0.8, "pedalForward": 1.42,
+    "wheel": { "height": 1.51, "forward": 1.07, "radius": 0.2, "thickness": 0.038, "tilt": 28, "lockAngle": 280 }
+  },
   "lights": {
     // Front and rear faces of the body: bodyForward -0.065 +/- length 6.97 / 2.
     "head": { "offset": 0.78, "height": 1.22, "forward": 3.42 },

@@ -65,12 +65,7 @@ public static class VehicleDefinitionLoader
             }
         }
 
-        var driver = d.Driver;
-        if (driver.EyeOffset < 0f || driver.EyeOffset >= d.Chassis.Width * 0.5f || driver.EyeHeight <= 0f || driver.EyeHeight >= d.Chassis.Height)
-        {
-            throw new InvalidDataException($"{d.Id}: the driver's eyes must be inside the body (0 <= eyeOffset < width / 2, 0 < eyeHeight < height).");
-        }
-
+        ValidateDriver(d);
         var h = d.Handling;
         if (h.RollAssist is not (>= 0f and <= 1f) || h.SteerTipShare is not (> 0f and <= 1f) || h.SteerRate <= 0f || h.SteerReturnRate <= 0f
             || h.DriftAngle is not (>= 0f and <= 60f) || h.DriftGrip is not (> 0f and <= 1f))
@@ -152,6 +147,26 @@ public static class VehicleDefinitionLoader
     }
 
     /// <summary>Parts within the body's length and width, the engine and gearbox where their layout can drive an axle.</summary>
+    private static void ValidateDriver(VehicleDefinition d)
+    {
+        var driver = d.Driver;
+        var wheel = driver.Wheel;
+        if (driver.Offset < 0f || driver.Offset >= d.CabHalfWidth || driver.TorsoTop.Y + SeatedBody.HeadRise + SeatedBody.HeadRadius >= d.Chassis.Height)
+        {
+            throw new InvalidDataException($"{d.Id}: the driver must fit in the cab (0 <= offset < half its width, head under the roof).");
+        }
+
+        if (driver.Recline is not (>= 0f and <= 60f) || driver.FloorHeight < 0f || driver.FloorHeight >= driver.SeatHeight || driver.PedalForward <= driver.SeatForward)
+        {
+            throw new InvalidDataException($"{d.Id}: the driver's seat needs 0 <= recline <= 60, 0 <= floorHeight < seatHeight and pedals ahead of it.");
+        }
+
+        if (wheel.Radius <= 0f || wheel.Thickness <= 0f || wheel.LockAngle <= 0f || wheel.Tilt is not (>= 0f and <= 80f) || wheel.Forward <= driver.SeatForward)
+        {
+            throw new InvalidDataException($"{d.Id}: the steering wheel needs a positive radius, thickness and lockAngle, 0 <= tilt <= 80, ahead of the seat.");
+        }
+    }
+
     private static void ValidateEngine(VehicleDefinition d)
     {
         var engine = d.Engine;

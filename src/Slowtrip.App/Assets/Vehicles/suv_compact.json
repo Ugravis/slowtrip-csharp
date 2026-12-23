@@ -19,7 +19,11 @@
     "ladderFrame": false,
     "dragArea": 0.8
   },
-  "driver": { "eyeOffset": 0.37, "eyeHeight": 1.33, "eyeForward": 0.2 },
+  // Left-hand drive. Eyes at 1.4 m, 0.2 m under the roof.
+  "driver": {
+    "offset": 0.37, "seatHeight": 0.71, "seatForward": 0.1, "recline": 22, "floorHeight": 0.41, "pedalForward": 0.81,
+    "wheel": { "height": 1.05, "forward": 0.45, "radius": 0.185, "thickness": 0.036, "tilt": 25, "lockAngle": 270 }
+  },
   "lights": {
     // Front and rear faces of the body: bodyForward -0.02 +/- length 4.4 / 2.
     "head": { "offset": 0.68, "height": 0.76, "forward": 2.185, "width": 0.3 },

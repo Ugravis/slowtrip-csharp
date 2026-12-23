@@ -68,6 +68,9 @@ public sealed record VehicleDefinition
     /// <summary>Bottom of the bodywork as it looks: on its frame, or down to <see cref="ChassisDefinition.CollisionBottom"/> without one.</summary>
     public float BodyBottom => Chassis.LadderFrame ? FrameTop : Chassis.CollisionBottom;
 
+    /// <summary>Distance from the centreline to the cab's side windows.</summary>
+    public float CabHalfWidth => (Chassis.Width * 0.5f) - Chassis.CabInset;
+
     /// <summary>Distance between the frontmost and the rearmost axle.</summary>
     public float Wheelbase => Axles[0].Forward - Axles[^1].Forward;
 
@@ -122,7 +125,7 @@ public sealed record VehicleDefinition
     /// door, <paramref name="clearance"/> meters from the body's side.
     /// </summary>
     public System.Numerics.Vector3 DriverExitPoint(float clearance) =>
-        new(-((Chassis.Width * 0.5f) + clearance), 0f, -Driver.EyeForward);
+        new(-((Chassis.Width * 0.5f) + clearance), 0f, -Driver.SeatForward);
 }
 
 /// <summary>Driving aids, on top of the physics: how forgiving the vehicle is.</summary>
@@ -511,25 +514,6 @@ public sealed record LightsDefinition
 
     /// <summary>Light intensity, relative to the sun's (1).</summary>
     public float HeadIntensity { get; set; } = 1.6f;
-}
-
-/// <summary>
-/// Driver's seat, left-hand drive: the eye point of a seated adult, used by the first-person camera.
-/// Defaults suit a pickup.
-/// </summary>
-public sealed record DriverDefinition
-{
-    /// <summary>Lateral distance of the driver's eyes from the centreline, to the left.</summary>
-    public float EyeOffset { get; set; } = 0.37f;
-
-    /// <summary>Eye height above the ground.</summary>
-    public float EyeHeight { get; set; } = 1.55f;
-
-    /// <summary>Distance of the eyes ahead of the origin (negative behind).</summary>
-    public float EyeForward { get; set; }
-
-    /// <summary>Eye point in vehicle space (X right, Y up, -Z forward).</summary>
-    public System.Numerics.Vector3 EyePosition => new(-EyeOffset, EyeHeight, -EyeForward);
 }
 
 /// <summary>A pair of lamps: the right one at <see cref="Offset"/>, the left one mirrored.</summary>

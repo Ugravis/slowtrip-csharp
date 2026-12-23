@@ -21,7 +21,11 @@
     // Mission module.
     "boxes": [{ "length": 6.6, "width": 2.5, "bottom": 2.0, "top": 3.6, "forward": -1.55 }]
   },
-  "driver": { "eyeOffset": 0.76, "eyeHeight": 3.0, "eyeForward": 4.4 },
+  // Ahead of the front axle, upright, a large flat wheel. Eyes at 2.77 m.
+  "driver": {
+    "offset": 0.76, "seatHeight": 2.05, "seatForward": 4.36, "recline": 12, "floorHeight": 1.63, "pedalForward": 4.98,
+    "wheel": { "height": 2.38, "forward": 4.77, "radius": 0.235, "thickness": 0.042, "tilt": 42, "lockAngle": 360 }
+  },
   "lights": {
     // Front and rear faces of the body: bodyForward 0.05 +/- length 10.6 / 2.
     "head": { "offset": 1.0, "height": 1.4, "forward": 5.355 },

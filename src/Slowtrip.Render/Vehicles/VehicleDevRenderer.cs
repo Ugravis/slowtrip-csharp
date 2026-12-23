@@ -11,10 +11,16 @@ using Slowtrip.Vehicles.Simulation;
 
 namespace Slowtrip.Render.Vehicles;
 
+/// <summary>The vehicle somebody drives, for <see cref="VehicleDevRenderer.Build"/>.</summary>
+/// <param name="Index">Among the vehicles to build; -1 for none.</param>
+/// <param name="FromInside">Seen from the driver's eyes: their head is not drawn.</param>
+public readonly record struct DrivenVehicle(int Index, bool FromInside);
+
 /// <summary>
 /// Dev look of vehicles: the body as edges only, the frame as a faint translucent ladder under it,
 /// arms and leaf springs in the same faint style, and wheels, axles and coil springs as shaded
-/// solids, the engine and drivetrain (<see cref="DrivetrainMesh"/>), plus head and tail lamps. Rebuilt every frame from poses interpolated between the last
+/// solids, the engine and drivetrain (<see cref="DrivetrainMesh"/>), the driver's seat, steering wheel
+/// and driver (<see cref="CockpitMesh"/>), plus head and tail lamps. Rebuilt every frame from poses interpolated between the last
 /// two simulation steps, except vehicles at rest (<see cref="Vehicle.AtRest"/>): built once, at the
 /// start of the buffers, and kept while the set of resting vehicles stays the same. Fixed capacity,
 /// no allocation after construction.
@@ -30,7 +36,7 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
     private const int SphereSegments = 14;
     private const int LeafSegments = 8;
 
-    /// <summary>Upper bound of solid vertices for one vehicle: beams, coil springs, mounts, winches and tow points. Wheels have their own renderer.</summary>
+    /// <summary>Upper bound of solid vertices for one vehicle: beams, coil springs, mounts, winches, tow points and cockpit. Wheels have their own renderer.</summary>
     private const int SolidVerticesPerVehicle = 32000;
 
     private const float DetailedTireDistance = 30f; // m from the camera: closer, tires wrap rocks and edges.
@@ -93,6 +99,8 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
     private readonly ExhaustSmoke _smoke;
     private readonly SmokeRenderer _smokeRenderer;
     private int _vehicleCount;
+    private DrivenVehicle _driven = new(-1, false);
+    private SteeringMotion _steering; // Of the driven vehicle.
     private readonly WheelPose[] _wheels = new WheelPose[MaxWheelsPerVehicle];
 
     // Prefix of the buffers holding the vehicles at rest, and what it was built from.
@@ -143,10 +151,12 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
     /// <summary>
     /// Builds every vehicle at <paramref name="alpha"/> between the last two steps, and fills
     /// <paramref name="lights"/> with the headlamps that are on (two spots per vehicle, while the budget lasts).
+    /// A driver sits in the <paramref name="driven"/> one, which is never at rest.
     /// Tires near <paramref name="eye"/> are shaped by rays in <paramref name="world"/>; <paramref name="dt"/>, the frame's duration, eases them.
     /// </summary>
-    public void Build(ReadOnlySpan<Vehicle> vehicles, PhysicsWorld world, Vector3 eye, float alpha, float dt, ref SceneLights lights)
+    public void Build(ReadOnlySpan<Vehicle> vehicles, DrivenVehicle driven, PhysicsWorld world, Vector3 eye, float alpha, float dt, ref SceneLights lights)
     {
+        UpdateSteering(vehicles, driven, alpha, dt);
         BuildWheels(vehicles, world, eye, alpha, dt);
         ulong rest = 0, lit = 0, fourWheel = 0, locked = 0;
         var count = Math.Min(vehicles.Length, 64);
@@ -222,6 +232,27 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
             }
         }
     }
+
+    private void UpdateSteering(ReadOnlySpan<Vehicle> vehicles, DrivenVehicle driven, float alpha, float dt)
+    {
+        if (driven.Index >= 0)
+        {
+            var vehicle = vehicles[driven.Index];
+            var target = WheelAngle(vehicle, alpha);
+            if (driven.Index != _driven.Index)
+            {
+                _steering.Reset(target);
+            }
+
+            _steering.Update(target, vehicle.Controls.Steer != 0f, dt);
+        }
+
+        _driven = driven;
+    }
+
+    /// <summary>Turn of the steering wheel the front wheels ask for, radians.</summary>
+    private static float WheelAngle(Vehicle vehicle, float alpha) =>
+        vehicle.InterpolateSteering(alpha) * vehicle.Definition.Driver.Wheel.LockAngle * (MathF.PI / 180f);
 
     public void Upload(SDL_GPUCopyPass* copyPass)
     {
@@ -365,6 +396,14 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
         }
 
         AddLamps(ref solid, vehicle, world);
+        var wheelAngle = index == _driven.Index ? _steering.WheelAngle : WheelAngle(vehicle, alpha);
+        CockpitMesh.AddSeat(ref solid, d.Driver, world);
+        CockpitMesh.AddSteeringWheel(ref solid, d.Driver, wheelAngle, world);
+        if (index == _driven.Index)
+        {
+            SeatedMannequinMesh.Add(ref solid, DriverPose.Place(d.Driver, wheelAngle, _steering.Left, _steering.Right), world, MannequinMesh.DefaultColor, fromInside: _driven.FromInside);
+        }
+
         foreach (var winch in d.Winches)
         {
             TowingMesh.AddWinch(ref solid, winch, world);
