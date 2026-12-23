@@ -32,24 +32,22 @@ struct main0_in
     float4 input_Normal [[attribute(1)]];
 };
 
-vertex main0_out main0(main0_in in [[stage_in]], constant Frame& _120 [[buffer(0)]], constant Shaft& _56 [[buffer(1)]])
+vertex main0_out main0(main0_in in [[stage_in]], constant Frame& _113 [[buffer(0)]], constant Shaft& _56 [[buffer(1)]])
 {
     main0_out out = {};
-    float _240 = sin(_56.Shape.z);
-    float _243 = cos(_56.Shape.z);
-    bool _246 = in.input_Normal.w < (-0.5);
-    float3 _228 = in.input_Place.xyz * _56.Shape.x;
-    float3 _227 = float3((_228.x * _243) - (_228.y * _240), (_228.x * _240) + (_228.y * _243), _228.z);
-    _227.z += (in.input_Place.w * _56.Shape.y);
-    float4 _272 = _56.World * float4(_227, 1.0);
-    float3 _233 = in.input_Normal.xyz;
-    float4 _318 = select(float4(_56.Base.xyz, _56.Shape.w), float4(0.4000000059604644775390625, 0.4199999868869781494140625, 0.4600000083446502685546875, 0.0), bool4(_246));
-    out.gl_Position = _120.ViewProj * float4(_272.xyz, 1.0);
-    out._entryPointOutput_World = _272.xyz;
-    out._entryPointOutput_Normal = (_56.World * float4((_233.x * _243) - (_233.y * _240), (_233.x * _240) + (_233.y * _243), _233.z, 0.0)).xyz;
-    out._entryPointOutput_Wind = float2(in.input_Normal.w, _227.z);
-    out._entryPointOutput_Base = _318;
-    out._entryPointOutput_Stripe = select(_56.Stripe.xyz, _318.xyz, bool3(_246));
+    float _217 = sin(_56.Shape.z);
+    float _220 = cos(_56.Shape.z);
+    float3 _205 = in.input_Place.xyz * _56.Shape.x;
+    float3 _204 = float3((_205.x * _220) - (_205.y * _217), (_205.x * _217) + (_205.y * _220), _205.z);
+    _204.z += (in.input_Place.w * _56.Shape.y);
+    float4 _246 = _56.World * float4(_204, 1.0);
+    float3 _210 = in.input_Normal.xyz;
+    out.gl_Position = _113.ViewProj * float4(_246.xyz, 1.0);
+    out._entryPointOutput_World = _246.xyz;
+    out._entryPointOutput_Normal = (_56.World * float4((_210.x * _220) - (_210.y * _217), (_210.x * _217) + (_210.y * _220), _210.z, 0.0)).xyz;
+    out._entryPointOutput_Wind = float2(in.input_Normal.w, _204.z);
+    out._entryPointOutput_Base = float4(_56.Base.xyz, _56.Shape.w);
+    out._entryPointOutput_Stripe = _56.Stripe.xyz;
     return out;
 }
 

@@ -40,7 +40,6 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
 
     private const float FrameAlpha = 0.14f;
     private const float TankAlpha = 0.08f;
-    private const float FlapHalfDepth = 0.012f;
     private const int MaxTanksPerVehicle = 4;
     internal const int TankSegments = 16;
     private const float RailHeight = 0.11f;
@@ -53,7 +52,7 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
 
     private static readonly Vector3 FrameColor = new(0.25f, 0.27f, 0.30f);
     private static readonly Vector3 RimColor = new(0.38f, 0.39f, 0.41f);
-    private static readonly Vector3 AxleColor = new(0.40f, 0.42f, 0.46f);
+    internal static readonly Vector3 AxleColor = new(0.40f, 0.42f, 0.46f);
     private static readonly Vector3 SpringColor = new(0.95f, 0.76f, 0.16f);
     private static readonly Vector3 LeafColor = new(0.92f, 0.56f, 0.16f);
     private static readonly Vector3 MountColor = new(0.30f, 0.31f, 0.34f);
@@ -62,18 +61,18 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
     private static readonly Vector3 TailLensColor = new(0.55f, 0.05f, 0.04f);
     private static readonly Vector3 TailGlowColor = new(1f, 0f, 0.01f); // Pure red: any green reads as orange.
     private static readonly Vector3 HeadlightColor = new(1f, 0.95f, 0.85f);
-    private const float CenterOfMassRadius = 0.08f;
     private static readonly uint EdgeColor = DebugLineRenderer.Rgba(235, 240, 248);
     private static readonly Vector3 BodyColor = new(0.92f, 0.94f, 0.97f); // EdgeColor, for faces.
     private static readonly Vector3 FlapColor = FuelMesh.Color;
     private static readonly uint CargoLineColor = DebugLineRenderer.Rgba(250, 190, 20);
     private static readonly Vector3 CargoEdgeColor = new(250f / 255f, 190f / 255f, 20f / 255f);
-    private const float CargoEdgeHalf = 0.0035f; // Half the thickness of its bars, m.
+    private const float BarHalf = 0.0035f; // Half the thickness of the bars round the cargo and the engine, m.
     private static readonly Vector3 CargoColor = new(0.96f, 0.50f, 0.08f); // Redder than the fuel.
     private const float CargoAlpha = 0.34f;
     private const float CargoGap = 0.985f; // Just inside the edges of its box.
     private static readonly uint NeckColor = DebugLineRenderer.Rgba(165, 171, 182); // Flap to tank: discreet. Lines are not blended.
-    private static readonly uint BayEdgeColor = DebugLineRenderer.Rgba(42, 111, 219);
+    private static readonly uint BayLineColor = DebugLineRenderer.Rgba(42, 111, 219);
+    private static readonly Vector3 BayEdgeColor = new(42f / 255f, 111f / 255f, 219f / 255f);
     private const float BayInset = 0.02f; // Clear of the body's own edges.
     private static readonly uint FrameEdgeColor = DebugLineRenderer.Rgba(95, 100, 110, 150);
 
@@ -96,7 +95,6 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
 
     // Prefix of the buffers holding the vehicles at rest, and what it was built from.
     private bool _cacheValid;
-    private bool _showCenterOfMass = true;
     private ulong _cachedRest; // Bit per vehicle index.
     private ulong _cachedLit; // Headlamps of those, when built.
     private ulong _cachedFourWheel; // Their four-wheel drive and diff locks: the differentials' colours.
@@ -135,20 +133,6 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
             }
 
             return _solid.Triangles + _shell.Triangles + _contents.Triangles + (wheels * _wheelRenderer.TrianglesPerWheel) + (shafts * _shaftRenderer.TrianglesPerShaft);
-        }
-    }
-
-    /// <summary>Draws each vehicle's centre of mass as a sphere in the mannequin's colour.</summary>
-    public bool ShowCenterOfMass
-    {
-        get => _showCenterOfMass;
-        set
-        {
-            if (value != _showCenterOfMass)
-            {
-                _showCenterOfMass = value;
-                _cacheValid = false; // Resting vehicles are cached with or without it.
-            }
         }
     }
 
@@ -381,11 +365,6 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
         {
             TowingMesh.AddTowPoint(ref solid, point, world);
         }
-
-        if (_showCenterOfMass)
-        {
-            solid.AddSphere(Vector3.Transform(vehicle.CenterOfMass, world), CenterOfMassRadius, SphereRings, SphereSegments, MannequinMesh.DefaultColor);
-        }
     }
 
     /// <summary>Everything from the engine to the wheels but the engine itself, and the shafts' instances. A resting vehicle's are kept like the rest of it.</summary>
@@ -396,10 +375,9 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
         var motion = _motions[index] ??= new DrivetrainMotion(layout, d.WheelCount); // Once per vehicle.
         motion.Update(vehicle, wheels, dt);
         DrivetrainMesh.AddFixed(ref solid, ref shell, layout, d.Engine, world);
-        DrivetrainMesh.AddFan(ref solid, d.Engine.Radiator, motion.FanAngle, world);
+        DrivetrainMesh.AddFan(ref solid, layout.Fan, motion.FanAngle, world);
         var bay = d.Engine.Bay;
-        var half = bay.HalfExtents - new Vector3(BayInset);
-        AddEdges(world, bay.Position - half, bay.Position + half, BayEdgeColor);
+        AddBarEdges(ref solid, world, bay.Position, bay.HalfExtents - new Vector3(BayInset), BayLineColor, BayEdgeColor);
 
         layout.Place(wheels, _shafts);
         var count = 0;
@@ -467,10 +445,8 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
         }
 
         shell.Alpha = FrameAlpha;
-        const float Half = FuelFillerDefinition.Size * 0.5f;
         var flap = d.Fuel.Filler;
-        var flapHalf = flap.IsOnTop(d.Chassis) ? new Vector3(Half, FlapHalfDepth, Half) : new Vector3(FlapHalfDepth, Half, Half);
-        solid.AddBox(Matrix4x4.CreateTranslation(flap.Position) * world, flapHalf, FlapColor);
+        solid.AddBox(Matrix4x4.CreateTranslation(flap.Position) * world, flap.HalfExtents(d.Chassis), FlapColor);
         _lines.AddLine(Vector3.Transform(flap.Position, world), Vector3.Transform(d.Fuel.NeckEnd, world), NeckColor);
     }
 
@@ -572,30 +548,28 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
             AddEdges(world, new Vector3(-box.Width * 0.5f, box.Bottom, -box.Forward - (box.Length * 0.5f)), new Vector3(box.Width * 0.5f, box.Top, -box.Forward + (box.Length * 0.5f)), EdgeColor);
         }
 
-        AddCargoEdges(ref solid, d.Cargo, world);
+        AddBarEdges(ref solid, world, d.Cargo.Center, d.Cargo.HalfExtents, CargoLineColor, CargoEdgeColor);
     }
 
-    /// <summary>Bars along the 12 edges of the cargo box, unlit; and lines in them, which stay visible from afar.</summary>
-    private void AddCargoEdges(ref PropMeshBuilder solid, CargoDefinition cargo, in Matrix4x4 world)
+    /// <summary>Bars along the 12 edges of a box, unlit; and lines in them, which stay visible from afar.</summary>
+    private void AddBarEdges(ref PropMeshBuilder solid, in Matrix4x4 world, Vector3 center, Vector3 half, uint lineColor, Vector3 color)
     {
-        var center = cargo.Center;
-        var half = cargo.HalfExtents;
-        AddEdges(world, center - half, center + half, CargoLineColor);
+        AddEdges(world, center - half, center + half, lineColor);
         var before = solid.Emissive;
         solid.Emissive = true;
         for (var i = 0; i < 4; i++)
         {
             var a = (i & 1) == 0 ? -1f : 1f;
             var b = (i & 2) == 0 ? -1f : 1f;
-            Bar(ref solid, world, new Vector3(0f, a * half.Y, b * half.Z), new Vector3(half.X + CargoEdgeHalf, CargoEdgeHalf, CargoEdgeHalf));
-            Bar(ref solid, world, new Vector3(a * half.X, 0f, b * half.Z), new Vector3(CargoEdgeHalf, half.Y - CargoEdgeHalf, CargoEdgeHalf));
-            Bar(ref solid, world, new Vector3(a * half.X, b * half.Y, 0f), new Vector3(CargoEdgeHalf, CargoEdgeHalf, half.Z - CargoEdgeHalf));
+            Bar(ref solid, world, new Vector3(0f, a * half.Y, b * half.Z), new Vector3(half.X + BarHalf, BarHalf, BarHalf));
+            Bar(ref solid, world, new Vector3(a * half.X, 0f, b * half.Z), new Vector3(BarHalf, half.Y - BarHalf, BarHalf));
+            Bar(ref solid, world, new Vector3(a * half.X, b * half.Y, 0f), new Vector3(BarHalf, BarHalf, half.Z - BarHalf));
         }
 
         solid.Emissive = before;
 
         void Bar(ref PropMeshBuilder mesh, in Matrix4x4 at, Vector3 offset, Vector3 size) =>
-            mesh.AddBox(Matrix4x4.CreateTranslation(center + offset) * at, size, CargoEdgeColor);
+            mesh.AddBox(Matrix4x4.CreateTranslation(center + offset) * at, size, color);
     }
 
     /// <summary>Ladder frame under the body: two rails, crossmembers at both ends and over each axle.</summary>
