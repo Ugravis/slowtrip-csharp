@@ -171,6 +171,15 @@ public sealed class VehicleHologram
             case BlueprintPartKind.TowPoint:
                 TowingMesh.AddTowPoint(ref solid, d.TowPoints[part.Index], Matrix4x4.Identity);
                 break;
+            case BlueprintPartKind.Seat:
+                CockpitMesh.AddSeat(ref solid, d.Driver, Matrix4x4.Identity);
+                mesh.AddSolid(index, _solid.AsSpan(0, solid.Count), 0.7f);
+                return;
+            case BlueprintPartKind.SteeringWheel:
+                CockpitMesh.AddSteeringWheel(ref solid, d.Driver, 0f, Matrix4x4.Identity);
+                AddRim(mesh, index, d.Driver);
+                mesh.AddSolid(index, _solid.AsSpan(0, solid.Count), 0.6f);
+                return;
             case BlueprintPartKind.CenterOfMass:
                 solid.AddSphere(part.Center, part.HalfExtents.X, 12, 24, Plain);
                 mesh.AddSolid(index, _solid.AsSpan(0, solid.Count), 0f);
@@ -202,6 +211,23 @@ public sealed class VehicleHologram
             mesh.AddLine(index, part.Center - end, part.Center - end + rim, 0.8f);
             mesh.AddLine(index, part.Center + end, part.Center + end + rim, 0.8f);
             mesh.AddLine(index, part.Center - end + rim, part.Center + end + rim, 0.8f);
+        }
+    }
+
+    /// <summary>The rim of a steering wheel is a tube, without edges: its inner and outer outlines draw it.</summary>
+    private static void AddRim(HologramMesh mesh, int index, DriverDefinition driver)
+    {
+        const int Segments = 32;
+        var toVehicle = SteeringGrip.WheelToVehicle(driver);
+        for (var side = -1f; side <= 1f; side += 2f)
+        {
+            var share = 1f + (side * driver.Wheel.Thickness * 0.5f / driver.Wheel.Radius);
+            for (var i = 0; i < Segments; i++)
+            {
+                mesh.AddLine(index, Point(i), Point(i + 1));
+            }
+
+            Vector3 Point(int i) => Vector3.Transform(SteeringGrip.Rim(driver.Wheel, MathF.Tau * i / Segments) * share, toVehicle);
         }
     }
 

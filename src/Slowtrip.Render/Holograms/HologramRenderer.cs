@@ -91,7 +91,7 @@ public sealed unsafe class Hologram
         var left = (int)(Math.Clamp(Clip.X, 0f, 1f) * width);
         var top = (int)(Math.Clamp(Clip.Y, 0f, 1f) * height);
         var scissor = new SDL_Rect { x = left, y = top, w = (int)(Math.Clamp(Clip.Z, 0f, 1f) * width) - left, h = (int)(Math.Clamp(Clip.W, 0f, 1f) * height) - top };
-        if (_lineCount == 0 || scissor.w <= 0 || scissor.h <= 0)
+        if (_faceCount + _lineCount == 0 || scissor.w <= 0 || scissor.h <= 0)
         {
             return;
         }
@@ -113,6 +113,11 @@ public sealed unsafe class Hologram
             SDL_BindGPUGraphicsPipeline(pass, fill);
             SDL_BindGPUVertexBuffers(pass, 0, &binding, 1);
             SDL_DrawGPUPrimitives(pass, _faceCount, 1, 0, 0);
+        }
+
+        if (_lineCount == 0)
+        {
+            return;
         }
 
         SDL_BindGPUGraphicsPipeline(pass, line);
@@ -155,7 +160,7 @@ public sealed unsafe class Hologram
 
 /// <summary>
 /// Draws holograms: light added over the background, so in any order and without depth. Each has its own geometry,
-/// view and part of the window. Two draws per hologram.
+/// view and part of the window. Two draws per hologram at most.
 /// </summary>
 public sealed unsafe class HologramRenderer : IDisposable
 {
