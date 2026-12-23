@@ -1,4 +1,5 @@
 using System.Numerics;
+using Slowtrip.Sim.Anchors;
 using Slowtrip.Sim.Noise;
 
 namespace Slowtrip.Sim.Courses;
@@ -96,7 +97,7 @@ public sealed partial class LabCourse
             var u = (Random01(i, 0xC2u) - 0.5f) * 2f * (ObstacleHalfWidth - 0.6f);
             var r = 0.22f + (0.18f * Random01(i, 0xC3u));
             var h = 0.3f + (0.3f * Random01(i, 0xC4u));
-            solid.AddCylinder(f.Point(u, v, -0.05f), f.Point(u, v, h), r, 10, Bark, Wood);
+            Stump(solid, f.Point(u, v, 0f), r, h);
         }
 
         for (var p = 0; p < 6; p++)
@@ -212,7 +213,7 @@ public sealed partial class LabCourse
     }
 
     /// <summary>Stones and branches on a height field, sitting on its surface.</summary>
-    private static void Scatter(CourseMesh solid, in CourseFrame f, Func<float, float, float> height, float v0, float length, float halfWidth,
+    private void Scatter(CourseMesh solid, in CourseFrame f, Func<float, float, float> height, float v0, float length, float halfWidth,
         int stones, (float Min, float Max) stoneSize, int branches, (float Min, float Max) branchRadius, uint salt)
     {
         for (var i = 0; i < stones; i++)
@@ -232,13 +233,17 @@ public sealed partial class LabCourse
         }
     }
 
-    /// <summary>Rock showing <paramref name="size"/> above <paramref name="ground"/>, a little buried.</summary>
-    private static void Rock(CourseMesh solid, Vector3 ground, float size, int index)
+    /// <summary>Rock showing <paramref name="size"/> above <paramref name="ground"/>, a little buried. Big ones are anchors.</summary>
+    private void Rock(CourseMesh solid, Vector3 ground, float size, int index)
     {
         var flat = 0.75f + (0.35f * Random01(index, 0xF1u));
         var radii = new Vector3(size * 1.25f, size * 1.35f, size * 1.25f * flat);
         solid.AddRock(ground + new Vector3(0f, size - radii.Y, 0f), radii, MathF.Tau * Random01(index, 0xF2u),
             Seed + (ulong)index, Stone * (0.85f + (0.3f * Random01(index, 0xF3u))));
+        if (size >= AnchorRockSize)
+        {
+            _anchors.Add(new AnchorPoint(AnchorKind.Rock, ground + new Vector3(0f, size * 0.5f, 0f), size * 1.2f));
+        }
     }
 
     /// <summary>Branch lying on the ground (raised by <paramref name="lift"/>) at (u, v), random heading.</summary>

@@ -179,7 +179,9 @@ public sealed partial class Vehicle
                 var closing = target - Vector3.Dot(Body.PointVelocity(c.WallPoint), c.WallNormal);
                 if (closing > 0f)
                 {
-                    Body.AddForce(c.WallNormal * (closing * Body.EffectiveMass(c.WallPoint, c.WallNormal) / (touching * dt)), c.WallPoint);
+                    var impulse = closing * Body.EffectiveMass(c.WallPoint, c.WallNormal) / touching;
+                    Body.AddForce(c.WallNormal * (impulse / dt), c.WallPoint);
+                    _rigidStop += impulse / Mass;
                 }
             }
 

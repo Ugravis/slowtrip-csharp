@@ -27,6 +27,12 @@ public static unsafe class LucideIcons
     /// <summary>Play triangle: start or resume a game.</summary>
     public static ReadOnlySpan<byte> Play => "\uE13C"u8;
 
+    /// <summary>Two bars: pause.</summary>
+    public static ReadOnlySpan<byte> Pause => "\uE12E"u8;
+
+    /// <summary>Clapperboard: the film of the blueprints.</summary>
+    public static ReadOnlySpan<byte> Clapperboard => "\uE29B"u8;
+
     /// <summary>Cog: settings.</summary>
     public static ReadOnlySpan<byte> Settings => "\uE154"u8;
 
@@ -48,6 +54,15 @@ public static unsafe class LucideIcons
     /// <summary>Left arrow: back.</summary>
     public static ReadOnlySpan<byte> ArrowLeft => "\uE048"u8;
 
+    /// <summary>Funnel ("filter" in this release): filters.</summary>
+    public static ReadOnlySpan<byte> Funnel => "\uE0DC"u8;
+
+    /// <summary>Arrows up and down: sort.</summary>
+    public static ReadOnlySpan<byte> ArrowUpDown => "\uE37D"u8;
+
+    /// <summary>Bin (trash-2): clear.</summary>
+    public static ReadOnlySpan<byte> Trash => "\uE18E"u8;
+
     /// <summary>Cross: cancel.</summary>
     public static ReadOnlySpan<byte> X => "\uE1B2"u8;
 
@@ -62,6 +77,9 @@ public static unsafe class LucideIcons
 
     /// <summary>Turtle: low range.</summary>
     public static ReadOnlySpan<byte> Turtle => "\uE4F9"u8;
+
+    /// <summary>Boat anchor: winch.</summary>
+    public static ReadOnlySpan<byte> Anchor => "\uE03F"u8;
 
     /// <summary>Ship's wheel: rear steering.</summary>
     public static ReadOnlySpan<byte> ShipWheel => "\uE502"u8;
@@ -92,6 +110,47 @@ public static unsafe class LucideIcons
 
     /// <summary>Gauge: tire pressure.</summary>
     public static ReadOnlySpan<byte> Gauge => "\uE1BF"u8;
+
+    /// <summary>Exclamation mark in a triangle (triangle-alert): damage.</summary>
+    public static ReadOnlySpan<byte> TriangleAlert => "\uE193"u8;
+
+    /// <summary>Wrench: repaired.</summary>
+    public static ReadOnlySpan<byte> Wrench => "\uE1B1"u8;
+
+    /// <summary>Crossed-out power symbol: engine stalled.</summary>
+    public static ReadOnlySpan<byte> PowerOff => "\uE209"u8;
+
+    /// <summary>Check mark: confirm.</summary>
+    public static ReadOnlySpan<byte> Check => "\uE06C"u8;
+
+    /// <summary>Truck: goods of the vehicle.</summary>
+    public static ReadOnlySpan<byte> Truck => "\uE194"u8;
+
+    /// <summary>Warehouse: goods of a site.</summary>
+    public static ReadOnlySpan<byte> Warehouse => "\uE3E6"u8;
+
+    /// <summary>Infinity: a stock without limit.</summary>
+    public static ReadOnlySpan<byte> Infinity => "\uE1E7"u8;
+
+    /// <summary>Drafting compass: blueprints.</summary>
+    public static ReadOnlySpan<byte> DraftingCompass => "\uE527"u8;
+
+    /// <summary>Corners of a frame (maximize): full screen.</summary>
+    public static ReadOnlySpan<byte> Maximize => "\uE112"u8;
+
+    /// <summary>Corners turned inwards (minimize): out of the full screen.</summary>
+    public static ReadOnlySpan<byte> Minimize => "\uE11A"u8;
+
+    /// <summary>Two columns (columns-2): side by side.</summary>
+    public static ReadOnlySpan<byte> Columns => "\uE098"u8;
+
+    public static ReadOnlySpan<byte> Eye => "\uE0BA"u8;
+
+    public static ReadOnlySpan<byte> EyeOff => "\uE0BB"u8;
+
+    public static ReadOnlySpan<byte> ChevronDown => "\uE06D"u8;
+
+    public static ReadOnlySpan<byte> ChevronRight => "\uE06F"u8;
 
     /// <summary>Merges the embedded icon font into the last added font. Call once, at startup.</summary>
     /// <param name="size">Size of the font merged into, in pixels.</param>

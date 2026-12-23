@@ -1,0 +1,53 @@
+#include <metal_stdlib>
+#include <simd/simd.h>
+
+using namespace metal;
+
+struct Shaft
+{
+    float4x4 World;
+    float4 Shape;
+    float4 Base;
+    float4 Stripe;
+};
+
+struct Frame
+{
+    float4x4 ViewProj;
+};
+
+struct main0_out
+{
+    float3 _entryPointOutput_World [[user(locn0)]];
+    float3 _entryPointOutput_Normal [[user(locn1)]];
+    float2 _entryPointOutput_Wind [[user(locn2)]];
+    float4 _entryPointOutput_Base [[user(locn3)]];
+    float3 _entryPointOutput_Stripe [[user(locn4)]];
+    float4 gl_Position [[position]];
+};
+
+struct main0_in
+{
+    float4 input_Place [[attribute(0)]];
+    float4 input_Normal [[attribute(1)]];
+};
+
+vertex main0_out main0(main0_in in [[stage_in]], constant Frame& _113 [[buffer(0)]], constant Shaft& _56 [[buffer(1)]])
+{
+    main0_out out = {};
+    float _217 = sin(_56.Shape.z);
+    float _220 = cos(_56.Shape.z);
+    float3 _205 = in.input_Place.xyz * _56.Shape.x;
+    float3 _204 = float3((_205.x * _220) - (_205.y * _217), (_205.x * _217) + (_205.y * _220), _205.z);
+    _204.z += (in.input_Place.w * _56.Shape.y);
+    float4 _246 = _56.World * float4(_204, 1.0);
+    float3 _210 = in.input_Normal.xyz;
+    out.gl_Position = _113.ViewProj * float4(_246.xyz, 1.0);
+    out._entryPointOutput_World = _246.xyz;
+    out._entryPointOutput_Normal = (_56.World * float4((_210.x * _220) - (_210.y * _217), (_210.x * _217) + (_210.y * _220), _210.z, 0.0)).xyz;
+    out._entryPointOutput_Wind = float2(in.input_Normal.w, _204.z);
+    out._entryPointOutput_Base = float4(_56.Base.xyz, _56.Shape.w);
+    out._entryPointOutput_Stripe = _56.Stripe.xyz;
+    return out;
+}
+

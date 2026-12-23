@@ -241,6 +241,15 @@ public static unsafe class UiWidgets
     /// </summary>
     public static bool Segment(ReadOnlySpan<byte> label, bool active, int index, int count)
     {
+        var width = NextSegment(index, count);
+        return active
+            ? ColoredButton(label, UiTheme.Accent, UiTheme.AccentHovered, UiTheme.AccentActive, width)
+            : ImGui.Button(label, new Vector2(width, 0f));
+    }
+
+    /// <summary>Goes to the place of a button of such a row, for one drawn otherwise. Returns its width.</summary>
+    public static float NextSegment(int index, int count)
+    {
         if (index == 0)
         {
             var spacing = ImGui.GetStyle().ItemSpacing.X;
@@ -251,9 +260,7 @@ public static unsafe class UiWidgets
             ImGui.SameLine();
         }
 
-        return active
-            ? ColoredButton(label, UiTheme.Accent, UiTheme.AccentHovered, UiTheme.AccentActive, _segmentWidth)
-            : ImGui.Button(label, new Vector2(_segmentWidth, 0f));
+        return _segmentWidth;
     }
 
     /// <summary>
@@ -321,6 +328,19 @@ public static unsafe class UiWidgets
     /// <summary>Accent-filled button, full available width.</summary>
     public static bool PrimaryButton(ReadOnlySpan<byte> label) =>
         ColoredButton(label, UiTheme.Accent, UiTheme.AccentHovered, UiTheme.AccentActive, ImGui.GetContentRegionAvail().X);
+
+    /// <summary>Discreet button for a destructive action, filling the available width: red outline and text, no fill until hovered.</summary>
+    public static bool DangerOutlineButton(ReadOnlySpan<byte> label)
+    {
+        var fill = UiTheme.Danger;
+        ImGui.PushStyleVar(ImGuiStyleVar.FrameBorderSize, 1f);
+        ImGui.PushStyleColor(ImGuiCol.Border, UiTheme.Danger);
+        ImGui.PushStyleColor(ImGuiCol.Text, UiTheme.DangerHovered);
+        var clicked = ColoredButton(label, Vector4.Zero, fill with { W = 0.18f }, fill with { W = 0.32f }, ImGui.GetContentRegionAvail().X);
+        ImGui.PopStyleColor(2);
+        ImGui.PopStyleVar();
+        return clicked;
+    }
 
     private static bool ColoredButton(ReadOnlySpan<byte> label, Vector4 color, Vector4 hovered, Vector4 pressed, float width)
     {

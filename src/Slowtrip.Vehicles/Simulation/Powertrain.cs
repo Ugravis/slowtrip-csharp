@@ -21,6 +21,9 @@ public struct PowertrainState
     /// <summary>Engine torque delivered, as a fraction of its peak (0..1): 0 off the throttle, in neutral or stopped.</summary>
     public float Load;
 
+    /// <summary>Share of the torque a damaged engine has lost, 0..1.</summary>
+    public float PowerLoss;
+
     /// <summary>The clutch has just closed on an engine revving above the driveline: its flywheel gives its extra spin to the wheels.</summary>
     public bool Launching;
 
@@ -143,7 +146,7 @@ public static class Powertrain
         // the wheels) fades in as the throttle closes, so lifting off has no step. Near idle there is
         // neither drag nor creep: off the throttle, the vehicle does not pull.
         var limiter = Math.Clamp((d.MaxRpm - s.EngineRpm) / (LimiterFade * d.MaxRpm), 0f, 1f);
-        var engineTorque = throttle * limiter * d.MaxTorque * TorqueCurve(s.EngineRpm, d);
+        var engineTorque = throttle * limiter * (1f - s.PowerLoss) * d.MaxTorque * TorqueCurve(s.EngineRpm, d);
         var drag = drivelineRpm > d.IdleRpm * 1.3f ? (1f - throttle) * EngineBraking(drivelineRpm, d) : 0f;
         if (s.ShiftTimer > 0f)
         {
@@ -234,7 +237,7 @@ public static class Powertrain
         var step = d.Gears[s.Gear] / d.Gears[s.Gear - 1];
         ratio *= step;
         var rpm = wheelRpm * step;
-        var pull = d.MaxTorque * ratio * d.Efficiency;
+        var pull = (1f - s.PowerLoss) * d.MaxTorque * ratio * d.Efficiency;
         var missing = MathF.Max(0f, s.Resistance - (ShiftTorqueFactor * TorqueCurve(rpm, d) * pull));
         rpm -= missing * ShiftDuration / (loadInertia + (d.EngineInertia * ratio * ratio)) * ratio * RadPerSecToRpm;
         return (rpm > d.ShiftDownRpm || rpm / step > upRpm * DownshiftMargin) && TorqueCurve(rpm, d) * pull > s.Resistance;

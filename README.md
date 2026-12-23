@@ -30,12 +30,101 @@ Each launch uses a random terrain seed (shown in the dev panel); pass `--seed <n
 Driving: the game starts in a vehicle (the heavy pickup, coil axle at the front, leaf axle at the rear), parked with the others
 on the spawn, lightest on the left. WASD (ZQSD on AZERTY) or the arrows drive: forward/back are
 throttle or brake depending on the direction of travel (automatic gearbox, reverse engaged at
-standstill), left/right steer, Shift (held) drifts. I starts or stops the engine, P toggles the parking brake
+standstill), left/right steer, Shift (held) drifts. I starts or stops the engine (either throttle starts it too), P toggles the parking brake, which also holds on every wheel on a slope
 (throttle under it revs the engine, clutch open: release it to launch), Tab /
-Shift+Tab switch to the next / previous vehicle. The camera follows behind; drag to orbit, wheel to
+Shift+Tab switch to the next / previous vehicle, also on foot. The camera follows behind; drag to orbit, wheel to
 zoom. V switches between this chase view and the driver's eyes (first person: look around the cab
-with the mouse, the view rolls with the vehicle and swings back to the road while driving). C gets out, at any speed: the vehicle freezes
+with the mouse, the view rolls with the vehicle and swings back to the road while driving; looking back leans out of the
+window on the left, over the shoulder on the right) and, for long vehicles (the 10x10), a third one centred on the last axle, left when changing vehicle or getting out. Getting in, out or into another vehicle always captures the mouse again. R puts the vehicle back on its wheels, dropped from 1.5 m: the driving keys shift it by up to about a metre as it falls. C gets out, at any speed: the vehicle freezes
 (engine off, parking brake on).
+
+A mannequin sits at the wheel of the driven vehicle, hands on a steering wheel that turns with the front wheels; the hands turn with it, one going back for a new grip while the other holds, and rest at nine and three o'clock with no steering key held. `driver`
+in the vehicle's JSON places the seat, the floor, the pedals and the steering wheel (`lockAngle`: its turn from centre to lock); the eyes of the
+first-person view follow from the seated body (`DriverDefinition`, `DriverPose`, `SteeringGrip`, `SteeringMotion`).
+
+Winches: every vehicle but the compact SUV and the GT3 has one at the front; the 6x6 truck has a second one at
+the rear. T frees the cursor and opens the winch panel; the anchors within reach light up (bollards, rocks,
+stumps, trees, other vehicles' tow points). Click one to hook the cable, which starts loose and bends over the
+ground and obstacles in its way; a click anywhere else captures the mouse again (Esc frees it). Y (held) reels
+in, slower as the load grows, H (held) lets out, T unhooks. The bar shows how hard the winch and the vehicle
+labour, the figure the pull on the cable: on two driven wheels the tires slip long before the winch reaches
+its limit. With several winches, T unhooks and leaves the panel open, a second T closes it, and Shift+T
+selects one, the other, then all the hooked ones together. The panel comes back with a vehicle whose cables
+are out. A vehicle towed with nobody at the wheel, whichever of the two has the winch, steers after the cable
+and brakes when it catches up, no harder than a calm driver: slam on the brakes and it hits you; release its
+parking brake with the P light in the panel. It is put back on when the cable is unhooked. At the wheel of a
+vehicle others are hooked to, an orange panel works their winches the same way: Y and H while the vehicle's
+own panel is closed, T on a vehicle without a winch, and the buttons at any time. The Lab's "Winching"
+station, left of the spawn, has a pit and slopes up to platforms with a different anchor each (or start with
+`--winch`). F8 (or `--anchors`) colours every anchor near: green offered, amber left out next to a better one,
+red out of reach, grey on the vehicle itself.
+
+Fuel: the "Condition" panel at the bottom of the left column shows the litres left, a gauge and the consumption in litres per minute (mean of the last
+3 s, renewed every second). An engine burns its
+idle rate plus fuel in proportion to the power it delivers, so speed, slopes and soft ground count by themselves; it burns five
+times faster than a real one (`FuelConsumption.Pace`). Once working, four-wheel drive adds 35 %, the diff locks 25 %,
+low range 30 % and soft tires up to 20 % at the lowest pressure; they add up. Out of fuel, the engine stops and does not start
+again. The fuel station stands 70 m to the right of the spawn, on the Lab map only (the World holds nothing but the spawn): within
+its painted circle, hold E at the wheel to fill up, a popup shows the progress. An empty tank takes 15 s for a car and 20 s at most: large
+tanks get a higher flow. Tanks hanging below the body collide. The dev panel sets the fuel of the active vehicle; a restart
+fills every tank.
+
+Damage: the same panel counts the damage points out of what the vehicle takes (`durability` in its JSON: 600 for the GT3, 1000 for
+the heavy pickups, 1500 for the 6x6, 2000 for the 10x10...). A hit costs the same points to all of them, by the speed it takes away:
+nothing up to 1.5 m/s, then with its square: about 60 points at 6 m/s, 170 at 9. One impact costs 300 points at most for a durability
+of 1000, doubling for each 1000 more (424 for the 6x6, 600 for the 10x10). Hits of the body, the rims and the parts under it count, and suspensions
+bottoming out: landing from about 4.5 m/s (a 1 m fall) for independent ones, 5.5 to 7 for beam axles. Only the static world hurts: other vehicles
+and loose props cost nothing. Crawling over obstacles is free. No contact callback: whatever the physics step does to a
+body's velocity beyond the forces applied is contacts (`Vehicle.Damage.cs`). From 80 % the engine loses 15 to 50 % of its power
+and stalls, every 40 s then every 10 s on average: I starts it again. A hit never breaks the engine at once: it leaves one point (999 out of 1000), a last chance; the next one
+breaks the engine, which does not start until repaired. Short messages under the station bar tell the points of the last impact, a stall, a broken engine or a repair;
+their bottom edge shows the time they have left. The repair station, an open-air bay
+between the fuel station and the lanes of the Lab, repairs everything at a press of E at the wheel; tow a broken vehicle there with another one. The dev panel sets
+the damage of the active vehicle; R (recover) neither hurts nor repairs, a restart repairs every vehicle.
+
+Cargo: every vehicle has a cargo box, drawn with yellow edges and filled up to the share of its volume in use. Its size gives the
+volume it holds, `cargo` in its JSON the weight (150 L and 90 kg for the GT3, 4.1 m³ and 1.5 t for the heavy pickups, 8.7 m³ and 7 t for the 6x6, 21 m³ and 10 t for
+the 10x10). Whichever limit is reached first stops the loading. The "Cargo" panel, last of the left column (scrolled to its end by default), shows both on one bar: the volume
+fills it, the weight is the needle, each a share of its limit. The goods weigh on the vehicle for real: mass, centre of mass and
+inertia of the body change with them (`Vehicle.Cargo.cs`), so it pulls away and brakes slower, and tips sooner.
+A load leveler (`LevelSuspension`) stiffens the springs of each axle for the load it carries: it takes back 70 % of the squat, and the
+body stays about level. Empty, the springs are those of the JSON. On the Lab map
+only, a supply depot stands 100 m to the right of the spawn, past the fuel station, and a base camp at the end of a short road
+with one bend. Stopped in the orange bay, E opens a panel with two tabs: the goods of the vehicle, to unload, and those of the site,
+to load. In both, each row has a quantity and a button that moves so many at once. OK, E or Esc closes the panel, Cancel puts everything back first. The site tab also tells what
+was delivered there since the game started. Each site has its own goods and
+takes only some (`CargoSiteDefinition`: so many units of a good, or `Unlimited` as all are for now): the camp refuses spare parts, and has rock samples to bring back. Volume and weight of each kind
+are in `CargoCatalog`. The dev panel fills the active vehicle to a given level; a restart empties the vehicles and restocks the sites.
+`--cargo` starts at the depot, half loaded, with the panel open.
+
+Ignition: the starter turns for 0.6 s (GT3) to 2 s (10x10), from the vehicle's mass (`Vehicle.Ignition.cs`), while the engine and the
+edge of a toast crackle in green, faster towards the end. A broken engine crackles in red and gets stuck part of the way, for as long as I is held; so does an empty tank, in amber. The exhaust then
+smokes (`ExhaustSmoke.cs`): a burst as the engine catches, more with revs and load, darker when worn or with `soot` in the vehicle's
+JSON (diesels). `--engine` starts with the ignition on.
+
+Engine and drivetrain: every vehicle shows its engine (green running, red broken), gearbox, transfer case, shafts, radiator and fan,
+battery and exhaust. Looks only: they neither collide nor change how it drives. `engine` in the vehicle's JSON places the engine; the
+gearbox, transfer case and propshafts follow from its layout (`Longitudinal`, `Transverse`, `Mid`) and the axles
+(`DrivetrainLayout`). Shafts turn with their wheels, times the final drive; the axles left out in two-wheel drive are grey and
+still, a locked differential is red. Above some 30 km/h the stripes of the propshafts blur into one colour: they would seem to turn backwards.
+
+Blueprints: B in game (which holds still meanwhile), the entry of the start and pause menus, the Quick actions panel or the icon at the bottom
+right of the vehicle HUD show every vehicle as a hologram, on the one driven when opened from a game. Each opening starts afresh. The list on the
+left has a search box, the filters used most, and two buttons: every filter (`BlueprintTraits`: any of those picked in a group, in every group) and
+the sort; a red bin clears them all. The button on a vehicle's row puts it beside the current one to compare them; a click
+anywhere else on a row shows that vehicle alone.
+The hologram turns when the page opens; once stopped, by its box or a drag, it stays so until put back or the page closes. Drag to turn, wheel to zoom, up and down for another vehicle, space for the rotation, F for full screen (without the
+side panels, at the same scale); B or Esc closes. The bar gives plans from the side, the front and above, the dimensions, an exploded view, the
+lamps lit, and the drivetrain running, with the engine's power flowing to the driven wheels, in two- or four-wheel drive. The vehicle driven shows its current
+state: damage, fuel, goods, driveline; its tanks and cargo area are as bright as they are full, a broken engine and locked differentials are red.
+Animation (`BlueprintFilm`) drives the hologram round a track (`BlueprintRide`, `RideTrack`): real springs, two laps, a jump in slow
+motion and, for a vehicle with a front winch, a hill it winches itself up. The cuts follow the place on the track, not the clock. Its time bar goes
+to any moment, space pauses it, left and right skip 3 s.
+The steering wheel and the front wheels turn over the moguls, seen over the driver's shoulder on the second lap; the exhausts smoke once the engine is
+in place (`RideSmoke`: worked out once with the ride, one draw call, no upload).
+The legend unfolds each layer into its parts: the eye hides, a click on the name isolates, and a slider leaves a ghost of what is hidden; it can
+also name the parts on the drawing. The centre of mass is a part like the others. Pointing at a part names it; a click isolates it; the bodywork counts as one. The parts are those of the game
+(`VehicleBlueprint`), so a new vehicle's JSON is enough to get its blueprint. `--blueprints` starts there.
 
 On foot (first person, 1.80 m like the mannequin): WASD walk, Shift runs, C (held) crouches, Space
 jumps (held, it keeps jumping). Vehicles block you with their collision shape (lower body and cab, the
@@ -51,7 +140,7 @@ Fly camera: the mouse is captured and moving it looks around. Esc frees the curs
 while free, left-drag looks around (the cursor stays put) and a plain left click (outside the UI)
 captures it again. Cmd (macOS) / Ctrl with + / - / 0 zooms the UI in, out, or back to 100%.
 WASD moves horizontally, Space up, C down, Shift to boost, mouse wheel for speed,
-F1 to cycle the performance overlay (compact FPS and frame-time graph by default, full, hidden), F2 the dev panel (terrain seed, biome parameters, regenerate, view), F4 to cycle terrain views (normal, biomes, altitude, slope), F5 to toggle contour lines, F3 to toggle chunk borders and info (or start with `--chunks`), F7 to cycle colliders, then colliders with terrain, then nothing (or start with `--colliders`): every collider but the heightmap (vehicle bodies, wheel stand-ins and suspension rays, cones, course obstacles, the pedestrian's cylinder on foot), then the heightmap collision mesh of the camera's chunk. The dev panel holds both toggles, the vehicles' centre of mass (on by default, a small sphere in the mannequin's colour), the sun and ambient light, and the UI zoom. The game holds still, without a menu, while its window has no focus, and carries on when it gets it back. F6 (or Camera mode in the Quick actions panel, top right) switches to and from the Map camera: Map shows the whole map from above without fog; drag orbits, shift + drag or right drag pans, wheel zooms. Map (Quick actions panel, or start with `--map world|lab`) switches between Lab (the default: flat grey floor with a 1 m grid, red X and blue Z axes through the centre) and World (procedural relief). Both share the flat spawn at the map centre, outlined in white, sized to hold the parking row (one white-lined slot per vehicle, all sized for the largest) with a 1.80 m reference mannequin ahead of it, near the front (+Z) edge. Maps are independent: each keeps its terrain, props and camera poses while the other is shown (frozen, not simulated); a map is generated on its first visit.
+F1 to cycle the performance overlay (compact FPS and frame-time graph by default, full, hidden), F2 the dev panel (terrain seed, biome parameters, regenerate, view), F4 to cycle terrain views (normal, biomes, altitude, slope), F5 to toggle contour lines, F3 to toggle chunk borders and info (or start with `--chunks`), F7 to cycle colliders, then colliders with terrain, then nothing (or start with `--colliders`): every collider but the heightmap (vehicle bodies, wheel stand-ins and suspension rays, cones, course obstacles, the pedestrian's cylinder on foot), then the heightmap collision mesh of the camera's chunk. The dev panel holds both toggles, the vehicles' centre of mass (on by default, a flat disc in the mannequin's colour, never hidden by the vehicle), the sun and ambient light, and the UI zoom. The game holds still, without a menu, while its window has no focus, and carries on when it gets it back. F6 (or Camera mode in the Quick actions panel, top right) switches to and from the Map camera: Map shows the whole map from above without fog; drag orbits, shift + drag or right drag pans, wheel zooms. Map (Quick actions panel, or start with `--map world|lab`) switches between Lab (the default: flat grey floor with a 1 m grid, red X and blue Z axes through the centre) and World (procedural relief). Both share the flat spawn at the map centre, outlined in white, sized to hold the parking row (one white-lined slot per vehicle, all sized for the largest) with a 1.80 m reference mannequin ahead of it, near the front (+Z) edge. Maps are independent: each keeps its terrain, props and camera poses while the other is shown (frozen, not simulated); a map is generated on its first visit.
 Close the window (Cmd+Q / Alt+F4) to quit.
 
 ### Shaders
@@ -83,7 +172,7 @@ dotnet publish src/Slowtrip.App -c Release -r <rid>   # win-x64, osx-arm64
 |---|---|
 | `src/Slowtrip.Sim` | Simulation. No reference to rendering, SDL or UI. Testable headless. |
 | `src/Slowtrip.Physics` | Jolt rigid-body physics (JoltPhysicsSharp): world, bodies, ray casts, terrain collider. No SDL, rendering or UI. |
-| `src/Slowtrip.Vehicles` | Vehicle simulation: JSON definitions (`src/Slowtrip.App/Assets/Vehicles`), suspensions, tires, powertrain, parking. Testable headless. |
+| `src/Slowtrip.Vehicles` | Vehicle simulation: JSON definitions (`src/Slowtrip.App/Assets/Vehicles`), suspensions, tires, powertrain, fuel, cargo, damage, parking. Testable headless. |
 | `src/Slowtrip.Gameplay` | Player-scale gameplay: walking character (terrain, obstacle boxes), interaction targeting. Pure math, testable headless. |
 | `src/Slowtrip.Render` | SDL_GPU rendering (terrain, props, dev vehicles, Dear ImGui). Reads sim state, never writes it. |
 | `src/Slowtrip.App` | Entry point, window, main loop, input, debug overlay. |

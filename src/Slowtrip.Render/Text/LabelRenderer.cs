@@ -280,7 +280,8 @@ public sealed unsafe class LabelRenderer : IDisposable
         _vertices[_count++] = vd;
     }
 
-    private static SDL_GPUGraphicsPipeline* CreatePipeline(GpuContext gpu)
+    /// <summary>Textured, coloured world-space quads of <see cref="LabelVertex"/>, blended. Also the exhaust smoke's.</summary>
+    internal static SDL_GPUGraphicsPipeline* CreatePipeline(GpuContext gpu)
     {
         var vs = gpu.LoadShader("label.vert", SDL_GPUShaderStage.SDL_GPU_SHADERSTAGE_VERTEX, uniformBuffers: 1, samplers: 0);
         var fs = gpu.LoadShader("imgui.frag", SDL_GPUShaderStage.SDL_GPU_SHADERSTAGE_FRAGMENT, uniformBuffers: 0, samplers: 1);

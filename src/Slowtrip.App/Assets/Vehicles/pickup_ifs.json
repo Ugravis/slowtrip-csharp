@@ -3,6 +3,7 @@
   "id": "pickup_ifs",
   "nameKey": "VehiclePickupIfs",
   "mass": 2100,
+  "durability": 900,
   "chassis": {
     "length": 5.37,
     "width": 1.92,
@@ -15,13 +16,26 @@
     "beltHeight": 1.31,
     "dragArea": 1.35
   },
-  // Left-hand drive. Eyes about 0.85 m behind the windscreen base (cab front at 0.91 m), 0.3 m under the roof.
-  "driver": { "eyeOffset": 0.37, "eyeHeight": 1.56, "eyeForward": 0.06 },
+  // Left-hand drive. Eyes 1 m behind the windscreen's base (cab front at 0.91 m), at 1.59 m.
+  "driver": {
+    "offset": 0.37, "seatHeight": 0.9, "seatForward": 0.02, "recline": 22, "floorHeight": 0.64, "pedalForward": 0.74,
+    "wheel": { "height": 1.24, "forward": 0.37, "radius": 0.19, "thickness": 0.036, "tilt": 27, "lockAngle": 270 }
+  },
   "lights": {
     // Front and rear faces of the body: bodyForward -0.12 +/- length 5.37 / 2.
     "head": { "offset": 0.68, "height": 0.98, "forward": 2.56 },
     "tail": { "offset": 0.78, "height": 1.05, "forward": -2.80, "width": 0.3, "faceHeight": 0.1 }
   },
+  // Pull of about 1.3 times its weight: enough to climb a 45° slope and get over its edge.
+  "winches": [
+    { "side": "Front", "height": 1.02, "forward": 2.565, "pull": 29000, "cableLength": 25, "reelSpeed": 0.85 }
+  ],
+  "towPoints": [
+    { "side": "Front", "height": 0.78, "forward": 2.565 },
+    { "side": "Rear", "height": 0.78, "forward": -2.805 },
+    { "side": "Left", "offset": -0.96, "height": 0.78, "forward": 0 },
+    { "side": "Right", "offset": 0.96, "height": 0.78, "forward": 0 }
+  ],
   "axles": [
     {
       "forward": 1.635,
@@ -51,6 +65,39 @@
     "reverseGear": 3.4,
     "finalDrive": 3.73
   },
+  // Lengthwise behind the front axle, up to the firewall; the front differential under the shallow end of its sump.
+  "engine": {
+    "layout": "Longitudinal",
+    "block": { "height": 0.9, "forward": 1.385, "length": 0.75, "width": 0.6, "thickness": 0.7 },
+    "bay": { "height": 0.91, "forward": 1.72, "length": 1.55, "width": 1.45, "thickness": 0.76 },
+    "radiator": { "height": 0.88, "forward": 2.01, "length": 0.06, "width": 0.75, "thickness": 0.5 },
+    "battery": { "offset": 0.5, "height": 0.95, "forward": 2.13, "length": 0.17, "width": 0.25, "thickness": 0.2 },
+    "transferDrop": 0.28,
+    // Between the rails on the right, away from the tank, out ahead of the rear wheel.
+    "exhaust": {
+      "radius": 0.03, "soot": 0.5, "mufflerAfter": 2, "mufflerLength": 0.55, "mufflerRadius": 0.075,
+      "path": [
+        { "offset": 0.29, "height": 0.85, "forward": 1.3 },
+        { "offset": 0.36, "height": 0.66, "forward": 1.1 },
+        { "offset": 0.27, "height": 0.46, "forward": 0.9 },
+        { "offset": 0.27, "height": 0.46, "forward": -0.65 },
+        { "offset": 0.38, "height": 0.46, "forward": -0.8 },
+        { "offset": 0.92, "height": 0.46, "forward": -0.95 }
+      ]
+    }
+  },
+  // Diesel. Long tank inside the left frame rail, ahead of the rear axle.
+  "fuel": {
+    "capacity": 80,
+    "idleRate": 0.8,
+    "perKilowattHour": 0.25,
+    "filler": { "offset": -0.96, "height": 1.1, "forward": -1.1 },
+    "tanks": [
+      { "offset": -0.2, "height": 0.67, "forward": -0.7, "length": 1.0, "width": 0.3, "thickness": 0.3 }
+    ]
+  },
+  // Bed, behind the cab, loaded a little over its sides.
+  "cargo": { "maxWeight": 800, "length": 1.5, "width": 1.5, "bottom": 0.85, "top": 1.75, "forward": -1.97 },
   "driveline": { "fourWheelDrive": true, "diffLocks": true, "lowRangeRatio": 2.72, "lowRangeMaxGear": 3 },
   "tire": { "friction": 1.1, "lateralStiffness": 30 }
 }

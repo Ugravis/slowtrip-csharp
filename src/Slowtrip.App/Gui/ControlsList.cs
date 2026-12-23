@@ -61,9 +61,17 @@ public static unsafe class ControlsList
                 Row("2"u8, TextId.HudDiffLock);
                 Row("3"u8, TextId.HudLowRange);
                 Row("4"u8, TextId.HudRearSteer);
+                Group(TextId.GroupWinch);
+                Row(Key(keys, SDL_Scancode.SDL_SCANCODE_T), TextId.ControlWinch);
+                Row(Join(keys, "Shift"u8, "|&|"u8, SDL_Scancode.SDL_SCANCODE_T), TextId.ControlWinchSelect);
+                Row(Key(keys, SDL_Scancode.SDL_SCANCODE_Y), TextId.WinchReelIn);
+                Row(Key(keys, SDL_Scancode.SDL_SCANCODE_H), TextId.WinchPayOut);
                 Group(TextId.GroupVehicle);
                 Row(Key(keys, SDL_Scancode.SDL_SCANCODE_R), TextId.ControlRecover);
                 Row("Tab"u8, TextId.ControlVehicle);
+                Row(Key(keys, SDL_Scancode.SDL_SCANCODE_E), TextId.FuelPumpFill);
+                Row(Key(keys, SDL_Scancode.SDL_SCANCODE_E), TextId.RepairVehicle);
+                Row(Key(keys, SDL_Scancode.SDL_SCANCODE_E), TextId.CargoOpen);
                 Row(Key(keys, SDL_Scancode.SDL_SCANCODE_C), TextId.ControlExit);
                 Group(TextId.GroupCamera);
                 Row(Key(keys, SDL_Scancode.SDL_SCANCODE_V), TextId.ControlView);
@@ -79,6 +87,7 @@ public static unsafe class ControlsList
                 Row(Key(keys, SDL_Scancode.SDL_SCANCODE_C), TextId.ControlCrouch);
                 Group(TextId.GroupVehicle);
                 Row(Key(keys, SDL_Scancode.SDL_SCANCODE_E), TextId.InteractDrive);
+                Row("Tab"u8, TextId.ControlVehicle);
                 Group(TextId.GroupCamera);
                 Row(Key(keys, SDL_Scancode.SDL_SCANCODE_F), TextId.CameraFly);
                 break;
@@ -109,6 +118,8 @@ public static unsafe class ControlsList
             Row(Key(keys, SDL_Scancode.SDL_SCANCODE_X), TextId.ControlQuickMenu);
         }
 
+        Row(Key(keys, SDL_Scancode.SDL_SCANCODE_B), TextId.BlueprintTitle);
+
         Row(Join(keys, Mac ? "Cmd"u8 : "Ctrl"u8, "|&|"u8, SDL_Scancode.SDL_SCANCODE_R), TextId.MenuRestart);
         Row(Mac ? "Cmd|&|+|-|0"u8 : "Ctrl|&|+|-|0"u8, TextId.UiZoom);
     }
@@ -124,6 +135,7 @@ public static unsafe class ControlsList
         Row("F4"u8, TextId.ControlViewMode);
         Row("F5"u8, TextId.ContourLines);
         Row("F7"u8, TextId.ShowColliders);
+        Row("F8"u8, TextId.ShowAnchors);
         Group(TextId.GroupPerf);
         Row("F1"u8, TextId.ControlPerf);
     }

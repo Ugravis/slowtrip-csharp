@@ -4,7 +4,7 @@ using Slowtrip.App.Platform;
 
 using Slowtrip.Sim.Terrain;
 
-// Usage: slowtrip [--play] [--map lab|world] [--benchmark <seconds>] [--seed <n>] [--chunks] [--colliders] [--quick-menu]
+// Usage: slowtrip [--play] [--map lab|world] [--benchmark <seconds>] [--seed <n>] [--chunks] [--colliders] [--quick-menu] [--winch] [--cargo] [--engine] [--anchors]
 //   --play:      starts in game, skipping the start menu (implied by --benchmark; Debug: see DevSettings).
 //   --map:       map a game starts on: lab (flat grey grid, default) or world (procedural relief).
 //   --benchmark: runs uncapped (no VSync) for N seconds, then prints frame statistics.
@@ -13,6 +13,10 @@ using Slowtrip.Sim.Terrain;
 //   --chunks:    starts with chunk borders visible (same as F3).
 //   --colliders: starts with collision shapes visible (same as F7).
 //   --quick-menu: keeps the quick menu open, as if X were held (to measure or tune it).
+//   --winch:     starts at the Lab's winching station with the winch panel open.
+//   --cargo:     starts at the Lab's supply depot, half loaded, with the cargo panel open.
+//   --engine:    starts with the ignition on: starter, then the engine idling and its smoke.
+//   --anchors:   starts with the winch anchors' verdicts visible (same as F8).
 //   --view:      starts in a terrain view: normal, biomes, altitude or slope (same as F4).
 //   --contours:  starts with contour lines (same as F5).
 //   --info:      prints the version and the startup language, then exits without opening a window.
@@ -62,7 +66,12 @@ var options = new GameOptions(map, seed)
     SkipStartMenu = devSkipStartMenu || benchmarkSeconds > 0 || args.Contains("--play"),
     ShowChunks = args.Contains("--chunks"),
     ShowColliders = args.Contains("--colliders"),
+    ShowBlueprints = args.Contains("--blueprints"),
     ShowQuickMenu = args.Contains("--quick-menu"),
+    ShowAnchors = args.Contains("--anchors"),
+    StartAtWinches = args.Contains("--winch"),
+    StartAtCargo = args.Contains("--cargo"),
+    StartEngine = args.Contains("--engine"),
     View = view,
     Contours = args.Contains("--contours"),
 };

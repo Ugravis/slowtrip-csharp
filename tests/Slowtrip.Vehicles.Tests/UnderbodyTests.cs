@@ -112,7 +112,7 @@ public sealed class UnderbodyTests
         var parts = UnderbodyPart.Build(vehicle.Definition, vehicle.Layout);
 
         Assert.Equal(onAxles, parts.Count(p => p.Radius == p.HalfWidth && p.Center.X == 0f));
-        Assert.Equal(onFrame, vehicle.Colliders.Length - 2 - vehicle.Definition.Chassis.Boxes.Length);
+        Assert.Equal(onFrame, vehicle.Colliders.ToArray().Count(b => b.HalfExtents == new Vector3(UnderbodyPart.FrameDifferentialRadius)));
     }
 
     private static Vehicle Start(TestWorld world, string id)

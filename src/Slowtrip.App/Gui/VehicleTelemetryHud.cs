@@ -18,7 +18,7 @@ public static unsafe class VehicleTelemetryHud
 {
     // Unscaled sizes.
     private const float TiltRadius = 30f;
-    private const float BarHeight = 6f;
+    internal const float BarHeight = 6f; // Unscaled.
 
     // Wheels panel, in units of its reference drawing; scaled to the width left by the load texts.
     private const float WheelWidth = 23f;

@@ -3,6 +3,7 @@
   "id": "suv_compact",
   "nameKey": "VehicleSuvCompact",
   "mass": 1450,
+  "durability": 700,
   "chassis": {
     "length": 4.4,
     "width": 1.82,
@@ -18,12 +19,22 @@
     "ladderFrame": false,
     "dragArea": 0.8
   },
-  "driver": { "eyeOffset": 0.37, "eyeHeight": 1.33, "eyeForward": 0.2 },
+  // Left-hand drive. Eyes at 1.4 m, 0.2 m under the roof.
+  "driver": {
+    "offset": 0.37, "seatHeight": 0.71, "seatForward": 0.1, "recline": 22, "floorHeight": 0.41, "pedalForward": 0.81,
+    "wheel": { "height": 1.05, "forward": 0.45, "radius": 0.185, "thickness": 0.036, "tilt": 25, "lockAngle": 270 }
+  },
   "lights": {
     // Front and rear faces of the body: bodyForward -0.02 +/- length 4.4 / 2.
     "head": { "offset": 0.68, "height": 0.76, "forward": 2.185, "width": 0.3 },
     "tail": { "offset": 0.72, "height": 0.88, "forward": -2.225 }
   },
+  "towPoints": [
+    { "side": "Front", "height": 0.4, "forward": 2.18, "kind": "Light" },
+    { "side": "Rear", "height": 0.42, "forward": -2.22, "kind": "Light" },
+    { "side": "Left", "offset": -0.91, "height": 0.3, "forward": 0, "kind": "Light" },
+    { "side": "Right", "offset": 0.91, "height": 0.3, "forward": 0, "kind": "Light" }
+  ],
   "axles": [
     {
       "forward": 1.325,
@@ -57,5 +68,38 @@
     "shiftDownRpm": 1700,
     "stallRpm": 2400
   },
+  // Four across, ahead of the front axle, the gearbox at its left end.
+  "engine": {
+    "layout": "Transverse",
+    "block": { "offset": 0.1, "height": 0.58, "forward": 1.715, "length": 0.5, "width": 0.65, "thickness": 0.58 },
+    "bay": { "height": 0.56, "forward": 1.6, "length": 1.05, "width": 1.5, "thickness": 0.72 },
+    "radiator": { "height": 0.55, "forward": 2.07, "length": 0.04, "width": 0.7, "thickness": 0.42 },
+    "battery": { "offset": -0.4, "height": 0.78, "forward": 1.55, "length": 0.17, "width": 0.24, "thickness": 0.18 },
+    // Under the floor on the left, away from the tank.
+    "exhaust": {
+      "radius": 0.025, "mufflerAfter": 2, "mufflerLength": 0.4, "mufflerRadius": 0.065,
+      "path": [
+        { "offset": -0.05, "height": 0.5, "forward": 1.47 },
+        { "offset": -0.05, "height": 0.32, "forward": 1.44 },
+        { "offset": -0.2, "height": 0.26, "forward": 1.15 },
+        { "offset": -0.2, "height": 0.24, "forward": -1.7 },
+        { "offset": -0.2, "height": 0.3, "forward": -1.8 },
+        { "offset": -0.5, "height": 0.3, "forward": -1.95 },
+        { "offset": -0.5, "height": 0.27, "forward": -2.25 }
+      ]
+    }
+  },
+  // Flat tank across the car, under the rear seats, ahead of the rear wheels.
+  "fuel": {
+    "capacity": 50,
+    "idleRate": 0.7,
+    "perKilowattHour": 0.35,
+    "filler": { "offset": 0.91, "height": 0.85, "forward": -1.2 },
+    "tanks": [
+      { "offset": 0.25, "height": 0.42, "forward": -0.7, "length": 0.38, "width": 0.38, "thickness": 0.38 }
+    ]
+  },
+  // Boot, behind the rear seats, under the belt line: no glass over its rear.
+  "cargo": { "maxWeight": 400, "length": 0.85, "width": 1.25, "bottom": 0.51, "top": 0.98, "forward": -1.7 },
   "tire": { "friction": 1.05, "lateralStiffness": 28, "ratedDeflection": 0.022, "treadDepth": 0.008 }
 }

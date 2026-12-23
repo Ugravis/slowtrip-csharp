@@ -3,6 +3,8 @@
   "id": "truck_6x6",
   "nameKey": "VehicleTruck6x6",
   "mass": 8800,
+  "durability": 1500,
+  "towDrag": 0.04,
   "chassis": {
     "length": 7.2,
     "width": 2.3,
@@ -19,14 +21,28 @@
     // Cargo box.
     "boxes": [{ "length": 4.2, "width": 2.3, "bottom": 1.56, "top": 2.76, "forward": -1.0 }]
   },
-  // Over the front axle.
-  "driver": { "eyeOffset": 0.68, "eyeHeight": 2.35, "eyeForward": 2.9 },
+  // Over the front axle, upright, a large flat wheel. Eyes at 2.22 m.
+  "driver": {
+    "offset": 0.68, "seatHeight": 1.5, "seatForward": 2.93, "recline": 12, "floorHeight": 1.08, "pedalForward": 3.55,
+    "wheel": { "height": 1.83, "forward": 3.35, "radius": 0.225, "thickness": 0.042, "tilt": 42, "lockAngle": 360 }
+  },
   "lights": {
     // Front and rear faces of the body: bodyForward 0.4 +/- length 7.2 / 2.
     "head": { "offset": 0.88, "height": 1.15, "forward": 4.005 },
     "tail": { "offset": 0.95, "height": 1.1, "forward": -3.205, "width": 0.3 },
     "headRange": 50
   },
+  // Pull of about 1.3 times its weight: enough to climb a 45° slope and get over its edge.
+  "winches": [
+    { "side": "Front", "height": 1.22, "forward": 4, "pull": 115000, "cableLength": 40, "reelSpeed": 0.9 },
+    { "side": "Rear", "height": 1.22, "forward": -3.2, "pull": 115000, "cableLength": 40, "reelSpeed": 0.9 }
+  ],
+  "towPoints": [
+    { "side": "Front", "height": 0.98, "forward": 4 },
+    { "side": "Rear", "height": 0.98, "forward": -3.2 },
+    { "side": "Left", "offset": -1.15, "height": 0.98, "forward": 0.7 },
+    { "side": "Right", "offset": 1.15, "height": 0.98, "forward": 0.7 }
+  ],
   "axles": [
     {
       "forward": 2.4,
@@ -71,6 +87,37 @@
     "converterStallRatio": 1.9,
     "stallRpm": 1500
   },
+  // Straight six under the cab, over the front axle, its top in the engine tunnel.
+  "engine": {
+    "layout": "Longitudinal",
+    "block": { "height": 1.28, "forward": 2.3, "length": 1.15, "width": 0.8, "thickness": 0.95 },
+    "bay": { "height": 1.27, "forward": 2.6, "length": 1.85, "width": 1.2, "thickness": 1.2 },
+    "radiator": { "height": 1.3, "forward": 3.16, "length": 0.08, "width": 0.95, "thickness": 0.8 },
+    "battery": { "offset": 0.8, "height": 0.64, "forward": 0.55, "length": 0.55, "width": 0.36, "thickness": 0.32 },
+    "transferDrop": 0.48,
+    // Up behind the cab on the right.
+    "exhaust": {
+      "radius": 0.055, "soot": 0.8, "mufflerAfter": 2, "mufflerLength": 0.8, "mufflerRadius": 0.11,
+      "path": [
+        { "offset": 0.38, "height": 1.35, "forward": 2.1 },
+        { "offset": 0.6, "height": 1.3, "forward": 1.8 },
+        { "offset": 0.95, "height": 1.3, "forward": 1.55 },
+        { "offset": 0.95, "height": 2.8, "forward": 1.55 }
+      ]
+    }
+  },
+  // Diesel. Square tank hung outside the left rail, between the front axle and the bogie.
+  "fuel": {
+    "capacity": 300,
+    "idleRate": 2.0,
+    "perKilowattHour": 0.24,
+    "filler": { "offset": -1.15, "height": 1.25, "forward": 1.2 },
+    "tanks": [
+      { "offset": -0.81, "height": 0.65, "forward": 0.7, "length": 1.6, "width": 0.56, "thickness": 0.36 }
+    ]
+  },
+  // Inside the cargo box.
+  "cargo": { "maxWeight": 7000, "length": 4.0, "width": 2.1, "bottom": 1.62, "top": 2.66, "forward": -1.0 },
   "driveline": { "fourWheelDrive": true, "diffLocks": true, "lowRangeRatio": 2.2, "lowRangeMaxGear": 7 },
   "handling": { "rollAssist": 0.2, "steerTipShare": 0.6, "driftAngle": 0, "steerRate": 1.6, "steerReturnRate": 2.5 },
   "tire": { "friction": 1.0, "lateralStiffness": 26, "ratedDeflection": 0.035, "treadDepth": 0.03 }

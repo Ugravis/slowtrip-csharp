@@ -15,5 +15,8 @@ public struct VehicleControls
     /// <summary>Held: the tail slides out on the side the driver steers from (see <see cref="Definitions.HandlingDefinition.DriftAngle"/>).</summary>
     public bool Drift;
 
+    /// <summary>The ignition key is held: the starter does not let go of an engine that cannot run. <see cref="Vehicle.ToggleIgnition"/> starts it.</summary>
+    public bool Ignition;
+
     public static VehicleControls None => default;
 }

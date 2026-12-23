@@ -4,6 +4,7 @@ using Hexa.NET.ImGui;
 using SDL;
 using Slowtrip.Render.Debug;
 using Slowtrip.Render.Gui;
+using Slowtrip.Render.Holograms;
 using Slowtrip.Render.Lighting;
 using Slowtrip.Render.Props;
 using Slowtrip.Render.Terrain;
@@ -35,6 +36,7 @@ public sealed unsafe class FrameRenderer : IDisposable
     private VehicleDevRenderer? _vehicles;
     private PropRenderer? _course;
     private LabelRenderer? _groundText;
+    private PropRenderer? _shells;
     private SceneLights _lights;
     private readonly BackdropBlur _backdrop;
     private bool _backdropRequested; // This frame only.
@@ -56,19 +58,24 @@ public sealed unsafe class FrameRenderer : IDisposable
 
     /// <summary>
     /// Draws another scene from the next frame on, e.g. after a map switch. <paramref name="course"/>:
-    /// static course geometry and markings; <paramref name="groundText"/>: text painted on the ground.
+    /// static course geometry and markings; <paramref name="groundText"/>: text painted on the ground;
+    /// <paramref name="shells"/>: translucent props.
     /// </summary>
-    public void Bind(TerrainRenderer terrain, PropRenderer props, VehicleDevRenderer? vehicles, PropRenderer? course = null, LabelRenderer? groundText = null)
+    public void Bind(TerrainRenderer terrain, PropRenderer props, VehicleDevRenderer? vehicles, PropRenderer? course = null, LabelRenderer? groundText = null, PropRenderer? shells = null)
     {
         _terrain = terrain;
         _props = props;
         _vehicles = vehicles;
         _course = course;
         _groundText = groundText;
+        _shells = shells;
     }
 
     /// <summary>Dynamic lights of the next frame; refill every frame (e.g. <see cref="VehicleDevRenderer.Build"/>).</summary>
     public ref SceneLights Lights => ref _lights;
+
+    /// <summary>Winch cables, drawn with the vehicles; null for none.</summary>
+    public CableRenderer? Cables { get; set; }
 
     /// <summary>Sun and sky light of the next frames.</summary>
     public SunSettings Sun { get; } = new();
@@ -80,6 +87,11 @@ public sealed unsafe class FrameRenderer : IDisposable
     public bool DrawScene { get; set; }
 
     private bool SceneShown => DrawScene && _terrain != null;
+
+    /// <summary>Drawn under the UI while visible and no scene is; null for none.</summary>
+    public HologramRenderer? Hologram { get; set; }
+
+    private bool HologramShown => !SceneShown && Hologram is { Visible: true };
 
     /// <summary>
     /// The next frame's scene, blurred, as a texture its UI can draw (id for ImGui), covering the whole
@@ -116,13 +128,20 @@ public sealed unsafe class FrameRenderer : IDisposable
             _props!.Upload(copy);
             _course?.Upload(copy);
             _groundText?.Upload(copy);
+            _shells?.Upload(copy);
             _vehicles?.Upload(copy);
+            Cables?.Upload(copy);
             foreach (var lines in _debugLines)
             {
                 lines.Upload(copy);
             }
 
             _labels?.Upload(copy);
+        }
+
+        if (HologramShown)
+        {
+            Hologram!.Upload(copy);
         }
 
         _gui.Upload(copy, drawData);
@@ -163,6 +182,10 @@ public sealed unsafe class FrameRenderer : IDisposable
         {
             RecordScene(cmd, pass, width, height, camera);
         }
+        else if (HologramShown)
+        {
+            Hologram!.Draw(cmd, pass, width, height);
+        }
 
         _gui.Draw(cmd, pass, drawData);
         SDL_EndGPURenderPass(pass);
@@ -189,7 +212,7 @@ public sealed unsafe class FrameRenderer : IDisposable
     /// <summary>Pass on <paramref name="target"/> with a cleared depth buffer.</summary>
     private SDL_GPURenderPass* BeginPass(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* target, uint width, uint height, SDL_GPULoadOp load)
     {
-        var clear = SceneShown ? FogColor : BackgroundColor;
+        var clear = SceneShown ? FogColor : HologramShown ? HologramRenderer.Background : BackgroundColor;
         var color = new SDL_GPUColorTargetInfo
         {
             texture = target,
@@ -222,8 +245,10 @@ public sealed unsafe class FrameRenderer : IDisposable
         _props!.Draw(cmd, pass, viewProjection, lighting, _lights);
         _course?.Draw(cmd, pass, viewProjection, lighting, _lights);
         _vehicles?.DrawOpaque(cmd, pass, viewProjection, lighting, _lights);
+        Cables?.Draw(cmd, pass, viewProjection, lighting, _lights);
         _groundText?.Draw(cmd, pass, viewProjection); // On the ground, under the translucent parts: after every opaque draw.
         DrawLines(cmd, pass, viewProjection, overlay: false);
+        _shells?.Draw(cmd, pass, viewProjection, lighting, _lights);
         _vehicles?.DrawTranslucent(cmd, pass, viewProjection, lighting, _lights); // After every opaque draw.
         DrawLines(cmd, pass, viewProjection, overlay: true); // Over the whole scene.
         _labels?.Draw(cmd, pass, viewProjection); // After the UI upload: the font atlas is up to date.

@@ -17,6 +17,7 @@ public enum QuickAction
     Engine,
     Handbrake,
     Headlights,
+    Winch,
     View,
     Recover,
     Exit,
@@ -79,7 +80,7 @@ internal static class QuickActions
 
     /// <summary>A state the player flips back and forth: may be run by dragging across it. Others change the view or the vehicle.</summary>
     public static bool IsToggle(QuickAction action) => action < FirstGeneral
-        || action is QuickAction.Engine or QuickAction.Handbrake or QuickAction.Headlights;
+        || action is QuickAction.Engine or QuickAction.Handbrake or QuickAction.Headlights or QuickAction.Winch;
 
     public static TextId Label(QuickAction action, bool on) => action switch
     {
@@ -91,6 +92,7 @@ internal static class QuickActions
         QuickAction.Engine => on ? TextId.QuickEngineStop : TextId.QuickEngineStart,
         QuickAction.Handbrake => TextId.ControlHandbrake,
         QuickAction.Headlights => TextId.ControlHeadlights,
+        QuickAction.Winch => TextId.QuickWinch,
         QuickAction.View => TextId.ControlView,
         QuickAction.Recover => TextId.QuickRecover,
         QuickAction.Exit => TextId.QuickExit,
@@ -115,6 +117,7 @@ internal static class QuickActions
         QuickAction.Engine => LucideIcons.Power,
         QuickAction.Handbrake => LucideIcons.ParkingSquare,
         QuickAction.Headlights => LucideIcons.Lightbulb,
+        QuickAction.Winch => LucideIcons.Anchor,
         QuickAction.View => LucideIcons.SwitchCamera,
         QuickAction.Recover => LucideIcons.RotateCcw,
         QuickAction.Exit => LucideIcons.LogOut,
@@ -146,6 +149,7 @@ internal static class QuickActions
             QuickAction.Engine => SDL_Scancode.SDL_SCANCODE_I,
             QuickAction.Handbrake => SDL_Scancode.SDL_SCANCODE_P,
             QuickAction.Headlights => SDL_Scancode.SDL_SCANCODE_L,
+            QuickAction.Winch => SDL_Scancode.SDL_SCANCODE_T,
             QuickAction.View => SDL_Scancode.SDL_SCANCODE_V,
             QuickAction.Recover => SDL_Scancode.SDL_SCANCODE_R,
             QuickAction.Exit => SDL_Scancode.SDL_SCANCODE_C,

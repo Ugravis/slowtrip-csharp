@@ -1,0 +1,323 @@
+using System.Numerics;
+using Slowtrip.Vehicles.Definitions;
+using Slowtrip.Vehicles.Simulation;
+
+namespace Slowtrip.Vehicles.Display;
+
+/// <summary>An upright box fixed to the body, in vehicle space.</summary>
+public readonly record struct PartBox(Vector3 Center, Vector3 HalfExtents)
+{
+    public Vector3 Min => Center - HalfExtents;
+
+    public Vector3 Max => Center + HalfExtents;
+}
+
+/// <summary>One turning shaft, in vehicle space, between its two joints. <see cref="Radius"/> 0: the vehicle has none in this place.</summary>
+public struct ShaftPose
+{
+    public Vector3 Start;
+    public Vector3 End;
+    public float Radius;
+
+    /// <summary>It comes out of a differential at that end: a pinion housing reaches it there.</summary>
+    public bool PinionAtStart;
+    public bool PinionAtEnd;
+}
+
+/// <summary>
+/// Where the parts between the engine and the wheels are: looks only. Worked out from the engine and the axles:
+/// <list type="bullet">
+/// <item>Longitudinal: gearbox bolted behind the engine, on the crankshaft's line. If an axle ahead of it can be
+/// driven, a transfer case behind brings the drive down and sends it both ways. A propshaft goes to the nearest
+/// axle on each side, and from each axle to the next: tandems are driven through their first axle.</item>
+/// <item>Transverse: gearbox at the engine's left end, on the axle; no propshaft.</item>
+/// <item>Mid: gearbox behind the axle, a clutch shaft from the engine passing under the differential.</item>
+/// </list>
+/// Shafts are numbered: the propshaft of each axle, then the half-shaft of each wheel (independent axles only, a
+/// beam hides its own), then the shaft into the transfer case or the transaxle. Built once per vehicle model.
+/// </summary>
+public sealed class DrivetrainLayout
+{
+    /// <summary>Height of the crankshaft in the engine, as a share of its height.</summary>
+    private const float CrankHeight = 0.3f;
+
+    // Stepped sump: shallow over the front axle, deep behind it.
+    private const float ShallowLength = 0.6f; // Share of the engine's length, from its front.
+    private const float SumpStep = 0.15f; // Share of its height.
+    private const float SumpWidth = 0.7f;
+
+    private const float InputShaftLength = 0.15f; // Gearbox to transfer case.
+    private const float PropshaftRadius = 0.035f; // For a wheel of a car or a pickup, as are the ones below.
+    internal const float HalfShaftRadius = 0.025f;
+    private const float PinionLength = 0.07f; // Off the differential's ball.
+
+    /// <summary>The shaft between the axles of a bogie runs this far below them: clear of the tube its springs pivot on.</summary>
+    private const float ThroughShaftDrop = 0.1f;
+
+    private const float FanGap = 0.05f; // From the radiator to the middle of the fan.
+    private const float FanHalfDepth = 0.03f;
+
+    private const float Gap = 0.015f; // Between parts that only just miss each other.
+    private const int NoSource = -2;
+    private const int FromGearbox = -1; // Or from the transfer case.
+
+    private readonly VehicleDefinition _definition;
+    private readonly int[] _sources; // Per axle: the axle its propshaft comes from, or one of the two above.
+    private readonly Vector3 _frontOutput;
+    private readonly Vector3 _rearOutput;
+    private readonly ShaftPose _input;
+
+    public DrivetrainLayout(VehicleDefinition definition)
+    {
+        _definition = definition;
+        _sources = new int[definition.Axles.Length];
+        Array.Fill(_sources, NoSource);
+        var block = definition.Engine.Block;
+        Engine = new PartBox(block.Position, block.HalfExtents);
+        var radiator = definition.Engine.Radiator;
+        var fan = MathF.Min(radiator.HalfExtents.X, radiator.HalfExtents.Y) * 0.9f;
+        Fan = new PartBox(radiator.Position + new Vector3(0f, 0f, radiator.HalfExtents.Z + FanGap), new Vector3(fan, fan, FanHalfDepth));
+        var crank = Engine.Min.Y + (block.Thickness * CrankHeight);
+        switch (definition.Engine.Layout)
+        {
+            case EngineLayout.Transverse:
+                Gearbox = TransverseGearbox();
+                break;
+            case EngineLayout.Mid:
+                Gearbox = MidGearbox(crank, out _input);
+                break;
+            default:
+                Gearbox = new PartBox(
+                    new Vector3(0f, crank, Engine.Max.Z + (block.Length * 0.3f)),
+                    new Vector3(block.Width * 0.25f, block.Thickness * 0.25f, block.Length * 0.3f));
+                _frontOutput = _rearOutput = new Vector3(0f, crank, Gearbox.Max.Z);
+                if (DrivenAhead(Gearbox.Max.Z))
+                {
+                    var scale = block.Width / 0.6f;
+                    var drop = definition.Engine.TransferDrop;
+                    var half = new Vector3(0.16f * scale, (drop * 0.5f) + (0.1f * scale), 0.13f * scale);
+                    var center = new Vector3(0f, crank - (drop * 0.5f), Gearbox.Max.Z + InputShaftLength + half.Z);
+                    TransferCase = new PartBox(center, half);
+                    _input = new ShaftPose
+                    {
+                        Start = _rearOutput,
+                        End = new Vector3(0f, crank, center.Z - half.Z),
+                        Radius = PropshaftRadius * 1.3f * Scale(0),
+                    };
+                    _frontOutput = new Vector3(0f, crank - drop, center.Z - half.Z);
+                    _rearOutput = _frontOutput with { Z = center.Z + half.Z };
+                }
+
+                Chain();
+                Sump = StepSump(block);
+                break;
+        }
+    }
+
+    /// <summary>The engine down to its shallow sump.</summary>
+    public PartBox Engine { get; private set; }
+
+    /// <summary>The deep part of the sump, under the engine's rear; longitudinal engines only.</summary>
+    public PartBox? Sump { get; }
+
+    /// <summary>Behind the radiator, drawing the air through it; turns about its length.</summary>
+    public PartBox Fan { get; }
+
+    public PartBox Gearbox { get; }
+
+    public PartBox? TransferCase { get; }
+
+    public int ShaftCount => ShaftCountFor(_definition.Axles.Length);
+
+    /// <summary>Index of the shaft into the transfer case, or into the transaxle.</summary>
+    public int InputShaft => ShaftCount - 1;
+
+    public static int ShaftCountFor(int axles) => (axles * 3) + 1;
+
+    /// <summary>Index of a wheel's half-shaft.</summary>
+    public int HalfShaft(int wheel) => _definition.Axles.Length + wheel;
+
+    /// <summary>Axle a shaft goes to, -1 for the input shaft.</summary>
+    public int AxleOf(int shaft)
+    {
+        var axles = _definition.Axles.Length;
+        return shaft < axles ? shaft : shaft == InputShaft ? -1 : (shaft - axles) / 2;
+    }
+
+    /// <summary>Axle whose differential feeds the propshaft of <paramref name="axle"/>; negative: none, it comes from the gearbox or the transfer case.</summary>
+    public int SourceOf(int axle) => _sources[axle];
+
+    /// <summary>Radius of an axle's differential.</summary>
+    public float DifferentialRadius(int axle) => _definition.Axles[axle].Suspension.IsBeam
+        ? UnderbodyPart.DifferentialRadius * Scale(axle)
+        : UnderbodyPart.FrameDifferentialRadius;
+
+    /// <summary>Centre of an axle's differential with its wheels at <paramref name="wheels"/>: on the beam, or hung from the frame.</summary>
+    public Vector3 Differential(int axle, ReadOnlySpan<WheelPose> wheels)
+    {
+        ref readonly var left = ref wheels[axle * 2];
+        return _definition.Axles[axle].Suspension.IsBeam
+            ? (left.Center + wheels[(axle * 2) + 1].Center) * 0.5f
+            : FrameDifferential(axle);
+    }
+
+    /// <summary>Every shaft with the wheels at <paramref name="wheels"/>; <paramref name="shafts"/> holds <see cref="ShaftCount"/>.</summary>
+    public void Place(ReadOnlySpan<WheelPose> wheels, Span<ShaftPose> shafts)
+    {
+        shafts[..ShaftCount].Clear();
+        var axles = _definition.Axles;
+        for (var a = 0; a < axles.Length; a++)
+        {
+            if (!_definition.HasDifferential(a))
+            {
+                continue;
+            }
+
+            var center = Differential(a, wheels);
+            if (_sources[a] != NoSource)
+            {
+                shafts[a] = Propshaft(a, center, wheels);
+            }
+
+            if (axles[a].Suspension.IsBeam)
+            {
+                continue;
+            }
+
+            for (var side = 0; side < 2; side++)
+            {
+                var wheel = (a * 2) + side;
+                var hub = wheels[wheel].Center;
+                hub.X -= MathF.CopySign(axles[a].Wheel.Width * 0.5f, hub.X); // Inner face of the wheel.
+                shafts[HalfShaft(wheel)] = new ShaftPose
+                {
+                    Start = center + (Vector3.Normalize(hub - center) * DifferentialRadius(a) * 0.9f),
+                    End = hub,
+                    Radius = HalfShaftRadius,
+                };
+            }
+        }
+
+        shafts[InputShaft] = _input;
+    }
+
+    private ShaftPose Propshaft(int axle, Vector3 center, ReadOnlySpan<WheelPose> wheels)
+    {
+        var source = _sources[axle];
+        var end = center;
+        Vector3 start;
+        if (source == FromGearbox)
+        {
+            start = center.Z < _frontOutput.Z ? _frontOutput : _rearOutput;
+        }
+        else
+        {
+            start = Differential(source, wheels);
+            if (_definition.BogiePartner(axle) == source)
+            {
+                start.Y -= ThroughShaftDrop;
+                end.Y -= ThroughShaftDrop;
+            }
+        }
+
+        var direction = Vector3.Normalize(end - start);
+        end -= direction * Reach(axle);
+        if (source != FromGearbox)
+        {
+            start += direction * Reach(source);
+        }
+
+        return new ShaftPose
+        {
+            Start = start,
+            End = end,
+            Radius = PropshaftRadius * Scale(axle),
+            PinionAtStart = source != FromGearbox,
+            PinionAtEnd = true,
+        };
+    }
+
+    /// <summary>From the centre of an axle's differential to the joint of its propshaft.</summary>
+    private float Reach(int axle) => DifferentialRadius(axle) + (PinionLength * Scale(axle));
+
+    private float Scale(int axle) => UnderbodyPart.Scale(_definition.Axles[axle].Wheel);
+
+    private Vector3 FrameDifferential(int axle) =>
+        new(0f, _definition.Axles[axle].Wheel.Radius + UnderbodyPart.FrameDifferentialLift, -_definition.Axles[axle].Forward);
+
+    private bool DrivenAhead(float z)
+    {
+        for (var a = 0; a < _definition.Axles.Length; a++)
+        {
+            if (_definition.HasDifferential(a) && -_definition.Axles[a].Forward < z)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Feeds the nearest driven axle on each side from the gearbox, the next ones through the one before.</summary>
+    private void Chain()
+    {
+        var axles = _definition.Axles; // Front to rear.
+        var previous = FromGearbox;
+        for (var a = 0; a < axles.Length; a++)
+        {
+            if (_definition.HasDifferential(a) && -axles[a].Forward > _rearOutput.Z)
+            {
+                _sources[a] = previous;
+                previous = a;
+            }
+        }
+
+        previous = FromGearbox;
+        for (var a = axles.Length - 1; a >= 0; a--)
+        {
+            if (_definition.HasDifferential(a) && -axles[a].Forward <= _rearOutput.Z)
+            {
+                _sources[a] = previous;
+                previous = a;
+            }
+        }
+    }
+
+    private int FirstDriven() => Math.Max(0, Array.FindIndex(_definition.Axles, a => a.Driven));
+
+    private PartBox TransverseGearbox()
+    {
+        var half = new Vector3(0.125f, 0.15f, 0.2f);
+        var differential = FrameDifferential(FirstDriven());
+        return new PartBox(new Vector3(Engine.Min.X - half.X, differential.Y + 0.05f, differential.Z - 0.125f), half);
+    }
+
+    private PartBox MidGearbox(float crank, out ShaftPose clutchShaft)
+    {
+        var axle = FirstDriven();
+        var differential = FrameDifferential(axle);
+        var radius = DifferentialRadius(axle);
+        var half = new Vector3(0.15f, 0.15f, 0.2f);
+        var center = new Vector3(0f, differential.Y - 0.045f, differential.Z + radius + Gap + half.Z);
+        var y = MathF.Min(crank, differential.Y - radius - PropshaftRadius - Gap);
+        clutchShaft = new ShaftPose
+        {
+            Start = new Vector3(0f, y, Engine.Max.Z),
+            End = new Vector3(0f, y, center.Z - half.Z),
+            Radius = PropshaftRadius,
+        };
+        return new PartBox(center, half);
+    }
+
+    /// <summary>Takes the step out of the engine's box, and returns the deep part.</summary>
+    private PartBox StepSump(PartBoxDefinition block)
+    {
+        var step = block.Thickness * SumpStep;
+        var whole = Engine;
+        Engine = new PartBox(whole.Center + new Vector3(0f, step * 0.5f, 0f), whole.HalfExtents - new Vector3(0f, step * 0.5f, 0f));
+        var length = block.Length * (1f - ShallowLength);
+        return new PartBox(
+            new Vector3(whole.Center.X, whole.Min.Y + (step * 0.5f), whole.Max.Z - (length * 0.5f)),
+            new Vector3(whole.HalfExtents.X * SumpWidth, step * 0.5f, length * 0.5f));
+    }
+}

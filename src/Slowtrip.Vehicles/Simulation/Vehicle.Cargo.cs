@@ -1,0 +1,100 @@
+using System.Numerics;
+using Slowtrip.Physics;
+using Slowtrip.Sim.Cargo;
+using Slowtrip.Vehicles.Definitions;
+
+namespace Slowtrip.Vehicles.Simulation;
+
+/// <summary>Goods on board, and the weight and balance they give the vehicle.</summary>
+public sealed partial class Vehicle
+{
+    /// <summary>
+    /// Part of the squat under the goods the load leveler takes back. The rest shows that the vehicle is loaded.
+    /// </summary>
+    private const float Leveling = 0.7f;
+
+    private readonly Vector3 _emptyInertiaBox;
+    private readonly SuspensionDefinition[] _suspensions; // Per axle: this vehicle's own, set for what it carries.
+    private int _weighedCargo; // CargoStock.Version the mass was last worked out for.
+
+    /// <summary>What it carries. Change its contents at any time: the vehicle weighs them at its next step.</summary>
+    public CargoHold Cargo { get; }
+
+    /// <summary>Total mass, goods included, kg.</summary>
+    public float Mass { get; private set; }
+
+    /// <summary>Of the vehicle and its goods, in vehicle space.</summary>
+    public Vector3 CenterOfMass { get; private set; }
+
+    /// <summary>
+    /// The goods changed: a new mass, centre of mass and inertia for the body. They lie evenly on the floor of the cargo
+    /// box, as high as their volume. Only then: the rest of the time, a step compares two numbers. Allocates.
+    /// </summary>
+    private void WeighCargo()
+    {
+        if (_weighedCargo == Cargo.Contents.Version)
+        {
+            return;
+        }
+
+        _weighedCargo = Cargo.Contents.Version;
+        var empty = Definition.Mass;
+        float goods = Cargo.Contents.Weight;
+        var (center, half) = Definition.Cargo.Filled(Cargo.VolumeShare);
+        var emptyCenter = Definition.Chassis.CenterOfMass;
+        Mass = empty + goods;
+        CenterOfMass = ((emptyCenter * empty) + (center * goods)) / Mass;
+        var inertia = PhysicsBody.BoxInertia(_emptyInertiaBox, empty, emptyCenter - CenterOfMass)
+            + PhysicsBody.BoxInertia(half * 2f, goods, center - CenterOfMass);
+        Body.SetMass(Mass, CenterOfMass, inertia); // Awake: it settles on its springs.
+        UpdateBalance();
+        LevelSuspension();
+    }
+
+    /// <summary>
+    /// Load leveler: stiffens each axle's springs for the load it really carries, so that the body goes down by
+    /// 1 - <see cref="Leveling"/> of what the definition's springs would give, and stays about level. The dampers follow,
+    /// to damp as well as when empty. An empty vehicle keeps the definition's springs exactly.
+    /// </summary>
+    private void LevelSuspension()
+    {
+        StaticShares(Definition, -CenterOfMass.Z, out var share, out var slope);
+        for (var a = 0; a < _suspensions.Length; a++)
+        {
+            var set = Definition.Axles[a].Suspension;
+            var empty = _layout[a * 2].StaticLoad;
+            var laden = MathF.Max(Mass * Gravity * (share + (slope * SupportForward(Definition, a))) * 0.5f, 0f);
+            var stiffer = 1f;
+            var damping = 1f;
+            if (Cargo.Contents.Weight > 0 && laden > empty)
+            {
+                stiffer = laden / (empty + ((1f - Leveling) * (laden - empty)));
+                damping = MathF.Sqrt(stiffer * laden / MathF.Max(empty, 1f)); // Critical damping goes with √(rate × mass).
+            }
+
+            _suspensions[a].Stiffness = set.Stiffness * stiffer;
+            _suspensions[a].Damping = set.Damping * damping;
+        }
+    }
+
+    /// <summary>What depends on the mass and where it is: braking, tipping, mean wheel load.</summary>
+    private void UpdateBalance()
+    {
+        var braking = 0f;
+        var halfTrack = float.MaxValue;
+        foreach (var axle in Definition.Axles)
+        {
+            braking += 2f * axle.BrakeTorque / (axle.Wheel.Radius * Mass);
+            halfTrack = MathF.Min(halfTrack, axle.Track * 0.5f);
+        }
+
+        var height = MathF.Max(CenterOfMass.Y, 0.01f);
+        var forward = -CenterOfMass.Z;
+        var toAxle = MathF.Min(MathF.Abs(Definition.Axles[0].Forward - forward), MathF.Abs(Definition.Axles[^1].Forward - forward));
+        FullBraking = braking;
+        _tipThreshold = halfTrack / height;
+        RollTipAngle = MathF.Atan(_tipThreshold);
+        PitchTipAngle = MathF.Atan(toAxle / height);
+        NominalWheelLoad = Mass * Gravity / Definition.WheelCount;
+    }
+}

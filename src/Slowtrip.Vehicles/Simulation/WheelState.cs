@@ -47,6 +47,9 @@ public struct WheelState
 
     public float PreviousSpringCompression;
 
+    /// <summary>What the bump stop of this wheel's spring pushes with, N: 0 until the suspension bottoms out.</summary>
+    public float BumpForce;
+
     public bool InContact;
 
     public Vector3 ContactPoint;

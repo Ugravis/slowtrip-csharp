@@ -18,6 +18,21 @@ public sealed record GameOptions(MapKind Map, ulong Seed)
     /// <summary>Keeps the quick menu open without holding X (benchmarks, dev).</summary>
     public bool ShowQuickMenu { get; init; }
 
+    /// <summary>Opens the blueprints first, over the start menu or the game (benchmarks, dev).</summary>
+    public bool ShowBlueprints { get; init; }
+
+    /// <summary>Winch anchors with their verdicts (same as F8).</summary>
+    public bool ShowAnchors { get; init; }
+
+    /// <summary>Starts at the Lab's winching station with the winch panel open (benchmarks, dev).</summary>
+    public bool StartAtWinches { get; init; }
+
+    /// <summary>Starts at the Lab's supply depot, half loaded, with the cargo panel open (benchmarks, dev).</summary>
+    public bool StartAtCargo { get; init; }
+
+    /// <summary>Starts with the ignition on (benchmarks, dev).</summary>
+    public bool StartEngine { get; init; }
+
     public TerrainViewMode View { get; init; }
 
     public bool Contours { get; init; }

@@ -9,6 +9,7 @@ public sealed partial class Vehicle
     private const float Gravity = 9.81f;
     private const float ThrottleRise = 2f;
     private const float ThrottleFall = 5f;
+    private const float AnchorBrake = 0.8f; // While its winch reels in another vehicle.
     private const float BrakeRate = 5f;
     private const float ReverseSwitchSpeed = 0.8f; // Below it, pulling the axis back selects the other direction.
     private const float AirDensity = 1.2f;
@@ -21,6 +22,7 @@ public sealed partial class Vehicle
     private const float EmergencyBrake = 0.65f; // Parking brake pulled while moving: share of the service brakes, on every axle.
     private const float EmergencyFrom = 1f; // m/s. Below it only the parking brake's own axle holds...
     private const float EmergencyRise = 0.25f; // ...and the other brakes fade in or out over this many seconds.
+    private const float ParkMargin = 1.5f; // On a slope, the parking brake holds this many times what pulls the vehicle down, on every wheel.
     private const float AntiPitch = 0.6f; // Share of the axle's link height (wheel centre, or arms) at which drive and brake forces act.
     private const float LaunchGrip = 0.5f; // Extra friction of the driven tires when launching from full revs...
     private const float LaunchTime = 1.5f; // ...fading out over this many seconds.
@@ -30,9 +32,11 @@ public sealed partial class Vehicle
     private const float RangeShiftEase = 1f; // Seconds for that brake to fade in or out: no jolt either way.
 
     private float _steer; // Rate-limited steering fraction, -1..1.
+    private float _steering; // Share of the front wheels' lock really used, -1..1.
     private float _coastSpeed = float.MaxValue; // Speed the off-pedal brake eases down to.
     private float _holdBlend; // 0..1, hold brake once stopped.
     private float _emergencyBlend; // 0..1, every axle braking under the parking brake.
+    private float _parkHold; // Force the parking brake holds on each wheel, share of its load.
 
     /// <summary>
     /// Applies suspension, tire and drag forces for the coming physics step of <paramref name="dt"/>
@@ -40,12 +44,17 @@ public sealed partial class Vehicle
     /// </summary>
     public void Step(PhysicsWorld world, float dt)
     {
+        WeighCargo();
         UpdatePressure(dt);
+        UpdateIgnition(dt);
+        BurnFuel(dt);
+        WearEngine(dt);
         if (!Body.IsActive)
         {
             if (!WantsToMove())
             {
                 StopWheelProxy(dt);
+                ExpectVelocity(world, dt); // Another vehicle may run into it.
                 return;
             }
 
@@ -62,6 +71,7 @@ public sealed partial class Vehicle
 
         UpdateRange(dt);
         UpdateDriver(dt);
+        _parkHold = ParkHold(forward, up);
         UpdateDrift(velocity, forward, right, dt);
         UpdateSteering(dt);
         var settling = false;
@@ -87,6 +97,7 @@ public sealed partial class Vehicle
             _axleSideForce[a] = 0f; // Re-accumulated by the tires below, used by the next step.
         }
 
+        SteerDrop(contacts, forward, right, dt);
         foreach (ref readonly var w in _wheels.AsSpan())
         {
             settling |= MathF.Abs(w.Compression - w.PreviousCompression) > SettleSpeed * dt;
@@ -113,7 +124,7 @@ public sealed partial class Vehicle
 
         meanOmega /= Math.Max(drivenWheels, 1);
         UpdateLaunch(dt);
-        var torque = Powertrain.Step(ref _powertrain, Definition.Powertrain, Throttle, meanOmega, ForwardSpeed / _driveRadius, Definition.Mass * _driveRadius * _driveRadius, TransferRatio, TopGear, HandbrakeEngaged, dt, out var reflected);
+        var torque = Powertrain.Step(ref _powertrain, Definition.Powertrain, Throttle, meanOmega, ForwardSpeed / _driveRadius, Mass * _driveRadius * _driveRadius, TransferRatio, TopGear, HandbrakeEngaged, dt, out var reflected);
         for (var i = 0; i < _wheels.Length; i++)
         {
             PrepareTire(i, forward, right, contacts);
@@ -147,6 +158,8 @@ public sealed partial class Vehicle
             Body.AddForce(-Downforce * up);
         }
 
+        ExpectVelocity(world, dt);
+
         // Wheel stand-ins go where the body is heading, over this step: they push the cones.
         _wheelProxy.MoveKinematic(position + (velocity * dt), Quaternion.Normalize(rotation), dt);
         _wheelProxyMoving = true;
@@ -177,17 +190,17 @@ public sealed partial class Vehicle
             return;
         }
 
-        var turning = Definition.Mass * Vector3.Dot(gravity, right);
+        var turning = Mass * Vector3.Dot(gravity, right);
         foreach (var force in _axleSideForce)
         {
             turning += force;
         }
 
-        Body.AddTorque(forward * (share * turning * Definition.Chassis.CenterOfMassHeight));
+        Body.AddTorque(forward * (share * turning * CenterOfMass.Y));
     }
 
     private bool WantsToMove() =>
-        Controls.Drive != 0f || Controls.Steer != 0f || _steer != 0f || (EngineRunning && !HandbrakeEngaged)
+        Controls.Drive != 0f || (Assist.Active ? _steer != SteerTarget : Controls.Steer != 0f || _steer != 0f) || (EngineRunning && !HandbrakeEngaged)
         || TirePressure != _tirePressureTarget || EngineSettling;
 
     /// <summary>The engine is still coming down to idle, or to a stop: a sleeping vehicle would freeze its speed there.</summary>
@@ -271,7 +284,7 @@ public sealed partial class Vehicle
         float throttle = 0f, brake = 0f;
         var emergency = HandbrakeEngaged && MathF.Abs(ForwardSpeed) > EmergencyFrom;
         _emergencyBlend = Approach(_emergencyBlend, emergency ? 1f : 0f, dt / EmergencyRise);
-        if (drive != 0f || !EngineRunning || HandbrakeEngaged)
+        if (drive != 0f || !EngineRunning || HandbrakeEngaged || WinchPulling)
         {
             ResetCoast();
         }
@@ -280,13 +293,15 @@ public sealed partial class Vehicle
         // engine revs in the gear chosen, and releasing the handbrake launches the vehicle.
         if (!EngineRunning)
         {
-            // Nothing to drive with: either pedal axis only brakes.
-            brake = MathF.Abs(drive);
+            // Nothing to drive with: either pedal axis only brakes. But restarted while rolling, the pedal asks to go on.
+            var goingOn = Cranking && drive * ForwardSpeed > HoldSpeed;
+            brake = drive == 0f && WinchAnchoring ? AnchorBrake : goingOn ? 0f : MathF.Abs(drive);
         }
         else if (drive == 0f)
         {
-            // Off the pedals: coast, then come to rest and stay there (no creep, no rolling away).
-            brake = HandbrakeEngaged ? 0f : CoastBrake(dt);
+            // Off the pedals: coast, then come to rest and stay there (no creep, no rolling away). Not against its own winch.
+            // Reeling in another vehicle: on the brakes, not to be the one that moves.
+            brake = WinchAnchoring ? AnchorBrake : HandbrakeEngaged || WinchPulling ? 0f : CoastBrake(dt);
         }
         else if (_powertrain.Gear >= PowertrainState.Neutral)
         {
@@ -323,7 +338,7 @@ public sealed partial class Vehicle
         // speed stops rising, and a light brake fades in, until it engages; then the brake fades out
         // and the throttle fades back. The driver's own braking still goes through.
         throttle *= LowRangePending ? 0f : 1f - _rangeShiftBlend;
-        brake = MathF.Max(brake, _rangeShiftBlend * RangeShiftBrake);
+        brake = MathF.Max(brake, MathF.Max(_rangeShiftBlend * RangeShiftBrake, Assist.Brake));
 
         Throttle = Approach(Throttle, throttle, (throttle > Throttle ? ThrottleRise : ThrottleFall) * dt);
         Brake = Approach(Brake, brake, BrakeRate * dt);
@@ -347,15 +362,26 @@ public sealed partial class Vehicle
         return MathF.Max(MathF.Min((speed - _coastSpeed) * CoastGain, HoldBrake), _holdBlend * HoldBrake);
     }
 
+    /// <summary>
+    /// The parking brake's own axles are not enough on a steep slope, loaded or nose down: nearly stopped, every wheel
+    /// holds its share of the slope. Nothing on the flat, faster (the emergency brake takes over) or with a cable
+    /// pulling: a winch drags a braked vehicle as before.
+    /// </summary>
+    private float ParkHold(Vector3 forward, Vector3 up) =>
+        HandbrakeEngaged && !CablePulling && up.Y > 0f ? ParkMargin * MathF.Abs(forward.Y) / MathF.Max(up.Y, 0.5f) * (1f - _emergencyBlend) : 0f;
+
     private void ResetCoast()
     {
         _coastSpeed = float.MaxValue;
         _holdBlend = 0f;
     }
 
+    /// <summary>Steering asked for, -1..1: the driver's, or along the cable towing the vehicle.</summary>
+    private float SteerTarget => Math.Clamp(Assist.Active ? Assist.Steer / MathF.Max(Definition.Axles[0].MaxSteer * (MathF.PI / 180f), 1e-3f) : Controls.Steer, -1f, 1f);
+
     private void UpdateSteering(float dt)
     {
-        var target = Math.Clamp(Controls.Steer, -1f, 1f);
+        var target = SteerTarget;
         var rate = MathF.Abs(target) > MathF.Abs(_steer) && MathF.Sign(target) != -MathF.Sign(_steer) ? Definition.Handling.SteerRate : Definition.Handling.SteerReturnRate;
         _steer = Approach(_steer, target, rate * dt);
 
@@ -367,6 +393,8 @@ public sealed partial class Vehicle
         {
             center = Math.Clamp(center + (_drift * _slide), -maxSteer, maxSteer); // Countersteers: the front wheels follow the travel.
         }
+
+        _steering = maxSteer > 0f ? center / maxSteer : 0f;
 
         // Ackermann: every steered wheel turns about the same point, level with the pivot. The inner ones
         // turn more, those behind the pivot the other way.
@@ -420,7 +448,7 @@ public sealed partial class Vehicle
         }
 
         var tire = Definition.Tire;
-        var downforce = Downforce / (Definition.Mass * Gravity);
+        var downforce = Downforce / (Mass * Gravity);
         var lateral = MathF.Min(tire.Friction * (1f + downforce), Definition.Handling.SteerTipShare * _tipThreshold); // In g.
         var turn = MathF.Atan((front.Forward - SteerPivot) * lateral * Gravity / MathF.Max(ForwardSpeed * ForwardSpeed, 1f));
         return MathF.Min((turn + (lateral / tire.LateralStiffness)) / (front.MaxSteer * (MathF.PI / 180f)), 1f);
@@ -430,7 +458,7 @@ public sealed partial class Vehicle
     private int SolveAxle(PhysicsWorld world, int axleIndex, Vector3 position, Quaternion rotation, Vector3 up, float dt)
     {
         var axle = Definition.Axles[axleIndex];
-        var s = axle.Suspension;
+        var s = _suspensions[axleIndex];
         ref var left = ref _wheels[axleIndex * 2];
         ref var right = ref _wheels[(axleIndex * 2) + 1];
         var rawLeft = left.Compression; // May exceed travel (bump stop) or be -inf (no ground).
@@ -539,6 +567,7 @@ public sealed partial class Vehicle
         var clamped = Math.Clamp(compression, -s.Travel, s.Travel);
         w.PreviousSpringCompression = w.SpringCompression;
         w.SpringCompression = clamped;
+        w.BumpForce = Suspension.BumpStopForce(s, compression);
         var rate = (clamped - w.PreviousSpringCompression) / dt;
         return Suspension.SpringForce(s, compression, rate, flex);
     }
@@ -558,6 +587,8 @@ public sealed partial class Vehicle
         var axle = Definition.Axles[_layout[i].Axle];
         var inertia = axle.Wheel.Inertia;
         var brake = (MathF.Max(Brake, _emergencyBlend * EmergencyBrake) * axle.BrakeTorque) + (HandbrakeEngaged ? axle.HandbrakeTorque : 0f);
+        brake = MathF.Max(brake, _parkHold * MathF.Max(w.Load, 0f) * axle.Wheel.Radius);
+        brake += Assist.Active ? Definition.TowDrag * MathF.Max(w.Load, 0f) * axle.Wheel.Radius : 0f;
         if (!w.InContact || w.Load <= 0f)
         {
             _spins[i] = TireModel.AirSpin(w, brake, inertia);

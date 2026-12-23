@@ -11,13 +11,17 @@ public sealed class PhysicsBody
 {
     private readonly Body _body;
     private readonly BodyInterface _bodies;
+    private readonly Shape _inner; // The collision shape, around its own centre of mass...
+    private readonly Vector3 _innerCenter; // ...which is there in body space.
     private readonly Shape[] _shapes; // Held for the shape filter: the binding would create a wrapper at each contact otherwise.
 
-    internal PhysicsBody(Body body, BodyInterface bodies, float mass, Shape[] shapes)
+    internal PhysicsBody(Body body, BodyInterface bodies, float mass, Shape[] shapes, Shape inner, Vector3 innerCenter)
     {
         _shapes = shapes;
         _body = body;
         _bodies = bodies;
+        _inner = inner;
+        _innerCenter = innerCenter;
         Mass = mass;
     }
 
@@ -32,7 +36,7 @@ public sealed class PhysicsBody
         }
     }
 
-    public float Mass { get; }
+    public float Mass { get; private set; }
 
     /// <summary>False once asleep: no motion until woken by a force, a contact or <see cref="Wake"/>.</summary>
     public bool IsActive => _body.IsActive;
@@ -89,6 +93,9 @@ public sealed class PhysicsBody
         return v;
     }
 
+    /// <summary>Sum of the forces added since the last physics step, N.</summary>
+    public Vector3 AccumulatedForce => _body.GetAccumulatedForce();
+
     /// <summary>World-space inverse inertia tensor (row-vector convention: w = L * M).</summary>
     public Matrix4x4 InverseInertia
     {
@@ -108,6 +115,38 @@ public sealed class PhysicsBody
         var rxd = Vector3.Cross(point - CenterOfMass, direction);
         var angular = Vector3.Dot(rxd, Vector3.TransformNormal(rxd, InverseInertia));
         return 1f / ((1f / Mass) + angular);
+    }
+
+    /// <summary>
+    /// Inertia tensor of a solid box about a point <paramref name="offset"/> away from its centre (either way), in kg·m².
+    /// Those of several boxes about one point add up.
+    /// </summary>
+    public static Matrix4x4 BoxInertia(Vector3 size, float mass, Vector3 offset)
+    {
+        var s = size * size / 12f;
+        var o = offset * offset;
+        return new Matrix4x4(
+            mass * (s.Y + s.Z + o.Y + o.Z), -mass * offset.X * offset.Y, -mass * offset.X * offset.Z, 0f,
+            -mass * offset.X * offset.Y, mass * (s.X + s.Z + o.X + o.Z), -mass * offset.Y * offset.Z, 0f,
+            -mass * offset.X * offset.Z, -mass * offset.Y * offset.Z, mass * (s.X + s.Y + o.X + o.Y), 0f,
+            0f, 0f, 0f, 0f);
+    }
+
+    /// <summary>
+    /// Dynamic bodies: another mass, centre of mass (body space) and inertia about it (see <see cref="BoxInertia"/>). The
+    /// body stays where it is, keeps its velocity and wakes. Allocates: for a change of load, not for every step.
+    /// </summary>
+    public void SetMass(float mass, Vector3 centerOfMass, Matrix4x4 inertia)
+    {
+        Shape shape = new OffsetCenterOfMassShape(centerOfMass - _innerCenter, _inner);
+        _bodies.SetShape(_body.ID, shape, false, Activation.Activate);
+        _shapes[^1].Dispose(); // The body no longer uses it.
+        _shapes[^1] = shape;
+
+        inertia.M44 = 1f; // Jolt wants a 4x4 with nothing in its last row and column.
+        var properties = new MassProperties { Mass = mass, Inertia = inertia };
+        _body.MotionProperties.SetMassProperties(AllowedDOFs.All, properties);
+        Mass = mass;
     }
 
     public void AddForce(Vector3 force, Vector3 point) => _body.AddForceAtPosition(force, point);

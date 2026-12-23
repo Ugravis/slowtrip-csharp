@@ -13,10 +13,15 @@ using Slowtrip.Render.Terrain;
 using Slowtrip.Render.Text;
 using Slowtrip.Render.Vehicles;
 using Slowtrip.Sim;
+using Slowtrip.Sim.Anchors;
+using Slowtrip.Sim.Cargo;
 using Slowtrip.Sim.Courses;
+using Slowtrip.Sim.Interactables;
 using Slowtrip.Sim.Terrain;
 using Slowtrip.Vehicles;
 using Slowtrip.Vehicles.Parking;
+using Slowtrip.Vehicles.Refueling;
+using Slowtrip.Vehicles.Simulation;
 
 namespace Slowtrip.App;
 
@@ -47,15 +52,39 @@ public sealed class MapSession : IDisposable
         [],
         new Vector3(0f, 0.2f, 0f), 3f, new Vector3(0.3f, ConeHeight, 0.3f), 0.8f);
 
+    /// <summary>Fuel pump of the Lab map, from the spawn's centre: far on the right (-X) of the parked vehicles, clear of the lanes and skid pad.</summary>
+    private static readonly Vector2 PumpOffset = new(-70f, -15f);
+
+    /// <summary>Repair station, past the fuel pump on the way to the lanes: its bay carries on from the pump's near lane.</summary>
+    private static readonly Vector2 RepairOffset = new(-70f, 8f);
+
+    /// <summary>The Lab's supply depot and base camp, and the road between them; null elsewhere.</summary>
+    private readonly SupplyRoute? _supplyRoute;
+
+    private const int LongestText = 64; // Bytes of a localized ground text.
+
+    private static readonly (FuelStationText Place, TextId Words)[] StationTexts =
+    [
+        (FuelStationText.Name, TextId.FuelStation),
+        (FuelStationText.FillerRight, TextId.FuelStationFillerRight),
+        (FuelStationText.FillerLeft, TextId.FuelStationFillerLeft),
+    ];
+
     private readonly Vector2[] _footprints;
     private readonly Vector2 _parkingSize;
     private readonly VehicleCatalog _catalog;
     private readonly Vector3[] _labelAnchors;
     private readonly float _labelLift;
-    private readonly OrientedBox[] _vehicleBoxes;
-    private readonly int[] _vehicleBoxOwners;
+    private readonly OrientedBox[] _boxes; // The vehicles', then those of each interactable.
+    private readonly int[] _boxOwners; // Fleet index, for each of the vehicles'.
+    private readonly int _vehicleBoxCount;
+    private readonly Interactable[] _interactables = []; // Lab map only: the World holds nothing but the spawn.
+    private readonly CargoSite?[] _cargoSites = []; // Per interactable: its goods, null for those without.
+    private readonly CourseMesh? _roadPaint;
+    private readonly int[] _interactableBox = []; // First of each interactable's in _boxes.
+    private readonly CourseMesh[] _stationPaint = [];
     private readonly Func<float, float, float> _groundHeight; // Cached: a method group allocates a delegate per use.
-    private int _mannequinVertices; // Prop vertices before the cones.
+    private int _fixedVertices; // Prop vertices before the cones.
     private bool _conesMoved = true; // Cone meshes need a rebuild.
     private int _paintedLanguage = -1; // Language of the ground text, -1 before it is painted.
 
@@ -78,11 +107,9 @@ public sealed class MapSession : IDisposable
         _parkingSize = ParkingLayout.Measure(_footprints, SlotMargin);
         Map = new MapInstance(WithParking(settings));
         Physics = new PhysicsWorld();
-        TerrainCollider.Build(Physics, Map.Terrain);
         if (Map.Kind == MapKind.Lab)
         {
             Course = LabCourse.Build(Map.Spawn, TerrainSettings.LabGroundHeight);
-            CourseCollider.Build(Physics, Course.Solids, i => LabCourse.SurfaceOf((StationId)i));
             var homes = new Vector3[Course.Cones.Count];
             for (var i = 0; i < homes.Length; i++)
             {
@@ -90,7 +117,21 @@ public sealed class MapSession : IDisposable
             }
 
             Cones = new PropBodies(Physics, ConeBody, homes);
+            _supplyRoute = new SupplyRoute(OnLab(SupplyRoute.LabOffset), -Vector2.UnitX);
+            _interactables = [FuelStation.Create(OnLab(PumpOffset), Vector2.UnitX), RepairStation.Create(OnLab(RepairOffset), Vector2.UnitX), // Used from the spawn's side.
+                _supplyRoute.Depot, _supplyRoute.Camp];
+            _cargoSites = Array.ConvertAll(_interactables, s => s.Kind switch
+            {
+                InteractableKind.SupplyDepot => new CargoSite(CargoSiteDefinition.Depot),
+                InteractableKind.BaseCamp => new CargoSite(CargoSiteDefinition.Camp),
+                _ => null,
+            });
+            _interactableBox = new int[_interactables.Length];
+            _stationPaint = Array.ConvertAll(_interactables, s => InteractableShape.BuildPaint(s, grid: true));
+            _roadPaint = _supplyRoute.BuildPaint(grid: true);
         }
+
+        BuildStatics();
 
         // Obstacles stand on the terrain: where there are some, the ground is found by a ray.
         _groundHeight = Course != null ? ProbeGround : Terrain.SampleHeight;
@@ -104,24 +145,37 @@ public sealed class MapSession : IDisposable
             boxCount += vehicle.Colliders.Length;
         }
 
-        _vehicleBoxes = new OrientedBox[boxCount];
-        _vehicleBoxOwners = new int[boxCount];
+        _vehicleBoxCount = boxCount;
+        _boxOwners = new int[boxCount];
+        for (var i = 0; i < _interactables.Length; i++)
+        {
+            _interactableBox[i] = boxCount;
+            boxCount += InteractableShape.Boxes(_interactables[i].Kind).Length;
+        }
+
+        _boxes = new OrientedBox[boxCount];
         for (int v = 0, b = 0; v < Fleet.Vehicles.Length; v++)
         {
             for (var c = 0; c < Fleet.Vehicles[v].Colliders.Length; c++)
             {
-                _vehicleBoxOwners[b++] = v;
+                _boxOwners[b++] = v;
             }
         }
+
         Pedestrian = new Pedestrian(new PedestrianSettings { Height = MannequinMesh.Height });
 
         TerrainRenderer = new TerrainRenderer(gpu, Map.Terrain);
         var coneVertices = (Cones?.Bodies.Length ?? 0) * PropMeshBuilder.ConeVertexCount(ConeSegments);
-        PropRenderer = new PropRenderer(gpu, MannequinMesh.VertexCount + ((definitions.Length + 3) * PropMeshBuilder.BoxVertexCount) + coneVertices);
+        PropRenderer = new PropRenderer(gpu, MannequinMesh.VertexCount + ((definitions.Length + 3) * PropMeshBuilder.BoxVertexCount) + _interactables.Sum(s => InteractableMesh.SolidVertices(s.Kind)) + _stationPaint.Sum(p => p.Indices.Length) + (_roadPaint?.Indices.Length ?? 0) + coneVertices);
+        if (_interactables.Length > 0)
+        {
+            ShellRenderer = new PropRenderer(gpu, _interactables.Sum(s => InteractableMesh.ShellVertices(s.Kind)), translucent: true);
+        }
+
         if (Course != null)
         {
             CourseRenderer = CreateCourseRenderer(gpu, Course);
-            GroundText = new LabelRenderer(gpu, GlyphBudget(Course));
+            GroundText = new LabelRenderer(gpu, GlyphBudget(Course) + (_interactables.Length * StationTexts.Length * LongestText));
         }
 
         VehicleRenderer = new VehicleDevRenderer(gpu);
@@ -142,17 +196,35 @@ public sealed class MapSession : IDisposable
     /// <summary>True while the player walks; false while they are at the wheel of <see cref="VehicleFleet.Active"/>.</summary>
     public bool OnFoot { get; private set; }
 
-    /// <summary>Collision boxes of every vehicle (<see cref="Vehicles.Simulation.Vehicle.Colliders"/>), as of the last step on foot.</summary>
-    public ReadOnlySpan<OrientedBox> VehicleBoxes => _vehicleBoxes;
+    /// <summary>Collision boxes of every vehicle (<see cref="Vehicle.Colliders"/>), as of the last step on foot.</summary>
+    public ReadOnlySpan<OrientedBox> VehicleBoxes => _boxes.AsSpan(0, _vehicleBoxCount);
 
     /// <summary>Fleet index of the vehicle each of <see cref="VehicleBoxes"/> belongs to.</summary>
-    public ReadOnlySpan<int> VehicleBoxOwners => _vehicleBoxOwners;
+    public ReadOnlySpan<int> VehicleBoxOwners => _boxOwners;
+
+    /// <summary>Boxes of the <see cref="Interactables"/>, and of what stands with them.</summary>
+    public ReadOnlySpan<OrientedBox> InteractableBoxes => _boxes.AsSpan(_vehicleBoxCount);
+
+    /// <summary>What the player can use on the map (Lab map only); empty elsewhere.</summary>
+    public ReadOnlySpan<Interactable> Interactables => _interactables;
+
+    /// <summary>Goods at one of the <see cref="Interactables"/>; null where there are none to load or deliver.</summary>
+    public CargoSite? CargoSiteOf(int index) => _cargoSites[index];
+
+    /// <summary>Repairs made at a station so far.</summary>
+    public int Repairs { get; private set; }
+
+    /// <summary>The player holds the use key: <see cref="UsableInteractable"/> works.</summary>
+    public bool UseHeld { get; set; }
 
     /// <summary>
     /// Fixed point on a vehicle, for its interaction prompt: the centre of its lower body (first
     /// collider), as of the last step on foot.
     /// </summary>
-    public Vector3 VehicleAnchor(int vehicle) => _vehicleBoxes[_vehicleBoxOwners.IndexOf(vehicle)].Center;
+    public Vector3 VehicleAnchor(int vehicle) => _boxes[_boxOwners.AsSpan().IndexOf(vehicle)].Center;
+
+    /// <summary>Fixed point on an interactable, for its prompt.</summary>
+    public Vector3 InteractableAnchor(int index) => _boxes[_interactableBox[index]].Center;
 
     /// <summary>Vehicle active when the map starts or is reset.</summary>
     public int StartVehicleIndex { get; }
@@ -161,10 +233,16 @@ public sealed class MapSession : IDisposable
 
     public PropRenderer PropRenderer { get; }
 
+    /// <summary>See-through parts of the <see cref="Interactables"/>, built once; null without any.</summary>
+    public PropRenderer? ShellRenderer { get; }
+
     public VehicleDevRenderer VehicleRenderer { get; }
 
     /// <summary>Obstacle stations (Lab map only); null elsewhere.</summary>
     public LabCourse? Course { get; }
+
+    /// <summary>Fixed points winches can hook to. Only the <see cref="Course"/> has some: generated maps have no props yet.</summary>
+    public ReadOnlySpan<AnchorPoint> Anchors => Course != null ? Course.Anchors : default;
 
     /// <summary>Traffic cones of the <see cref="Course"/>; null without one.</summary>
     public PropBodies? Cones { get; }
@@ -185,11 +263,47 @@ public sealed class MapSession : IDisposable
     public void Tick(float dt)
     {
         Map.Tick(dt);
+        UseInteractable(dt);
         Fleet.Tick(dt);
         if (OnFoot)
         {
             UpdateVehicleBoxes();
-            Pedestrian.Step(dt, _groundHeight, _vehicleBoxes);
+            Pedestrian.Step(dt, _groundHeight, _boxes);
+        }
+    }
+
+    /// <summary>Index of what the use key acts on now: the interactable in range of the driven vehicle (one with damage, for repairs), or -1. Nothing on foot.</summary>
+    public int UsableInteractable()
+    {
+        for (var i = 0; i < _interactables.Length && !OnFoot && Fleet.Driving; i++)
+        {
+            ref readonly var station = ref _interactables[i];
+            var useful = station.Kind != InteractableKind.RepairStation || Fleet.Active.Damage > 0f;
+            if (useful && Fleet.Active.IsWithin(station.Range, station.Position))
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+
+    private void UseInteractable(float dt)
+    {
+        if (!UseHeld || UsableInteractable() is not (>= 0 and var index))
+        {
+            return;
+        }
+
+        switch (_interactables[index].Kind)
+        {
+            case InteractableKind.FuelPump:
+                FuelPump.Fill(Fleet.Active, dt);
+                break;
+            case InteractableKind.RepairStation:
+                Fleet.Active.Repair();
+                Repairs++;
+                break;
         }
     }
 
@@ -231,12 +345,7 @@ public sealed class MapSession : IDisposable
     {
         Map.Regenerate(WithParking(settings));
         Physics.ClearStatic();
-        TerrainCollider.Build(Physics, Terrain);
-        if (Course != null)
-        {
-            CourseCollider.Build(Physics, Course.Solids, i => LabCourse.SurfaceOf((StationId)i));
-        }
-
+        BuildStatics();
         Fleet.ResetToParking();
         ResetCones();
         if (OnFoot)
@@ -249,7 +358,7 @@ public sealed class MapSession : IDisposable
     }
 
     /// <summary>
-    /// Back to the starting state: vehicles parked, engines and lights off, the player at the wheel
+    /// Back to the starting state: vehicles parked and empty, engines and lights off, sites with their own goods, the player at the wheel
     /// of the start vehicle. The terrain stays.
     /// </summary>
     public void Reset()
@@ -257,6 +366,11 @@ public sealed class MapSession : IDisposable
         Fleet.Reset(StartVehicleIndex);
         Fleet.Enter();
         OnFoot = false;
+        foreach (var site in _cargoSites)
+        {
+            site?.Reset();
+        }
+
         ResetCones();
     }
 
@@ -288,7 +402,7 @@ public sealed class MapSession : IDisposable
         }
 
         _conesMoved = false;
-        var builder = PropRenderer.BeginMesh(_mannequinVertices);
+        var builder = PropRenderer.BeginMesh(_fixedVertices);
         foreach (var cone in Cones.Bodies)
         {
             var transform = Matrix4x4.CreateFromQuaternion(cone.Rotation) * Matrix4x4.CreateTranslation(cone.Position);
@@ -299,7 +413,7 @@ public sealed class MapSession : IDisposable
     }
 
     /// <summary>
-    /// Paints the course's ground text with <paramref name="font"/> in the current language, when
+    /// Paints the ground text of the course and of the interactables with <paramref name="font"/> in the current language, when
     /// it is not painted yet, the language changed or the font atlas moved. Inside the ImGui frame.
     /// </summary>
     public void PaintGroundText(ImFontPtr font)
@@ -311,14 +425,35 @@ public sealed class MapSession : IDisposable
 
         _paintedLanguage = (int)UiText.Language;
         GroundText.Begin(Vector3.Zero, font);
-        var labels = Course.Labels;
-        for (var i = 0; i < labels.Count; i++)
+        for (var i = 0; i < Course.Labels.Count; i++)
         {
-            var label = labels[i];
-            var text = label.Name is { } id ? UiText.Text(UiNames.Station(id)) : label.Text;
-            GroundText.AddFlat(label.Anchor, label.Right, label.Up, text, label.Height, label.MaxWidth, PaintColor(label.Color));
+            var label = Course.Labels[i];
+            PaintLabel(label, label.Name is { } id ? UiText.Text(UiNames.Station(id)) : label.Text);
+        }
+
+        foreach (var station in _interactables)
+        {
+            if (station.Kind == InteractableKind.RepairStation)
+            {
+                PaintLabel(RepairStation.Label(station), UiText.Text(TextId.RepairStation));
+                continue;
+            }
+
+            if (station.Kind is InteractableKind.SupplyDepot or InteractableKind.BaseCamp)
+            {
+                PaintLabel(CargoBay.Label(station), UiText.Text(station.Kind == InteractableKind.BaseCamp ? TextId.BaseCamp : TextId.SupplyDepot));
+                continue;
+            }
+
+            foreach (var (place, words) in StationTexts)
+            {
+                PaintLabel(FuelStation.Label(station, place), UiText.Text(words));
+            }
         }
     }
+
+    private void PaintLabel(in CourseLabel label, ReadOnlySpan<byte> text) =>
+        GroundText!.AddFlat(label.Anchor, label.Right, label.Up, text, label.Height, label.MaxWidth, PaintColor(label.Color));
 
     /// <summary>A sign above each parking slot with the name of the vehicle it belongs to.</summary>
     public void AddParkingLabels(LabelRenderer labels)
@@ -335,6 +470,7 @@ public sealed class MapSession : IDisposable
     {
         TerrainRenderer.Dispose();
         PropRenderer.Dispose();
+        ShellRenderer?.Dispose();
         CourseRenderer?.Dispose();
         GroundText?.Dispose();
         VehicleRenderer.Dispose();
@@ -350,8 +486,23 @@ public sealed class MapSession : IDisposable
             var rotation = v.Body.Rotation;
             foreach (var collider in v.Colliders)
             {
-                _vehicleBoxes[b++] = OrientedBox.FromBody(position, rotation, collider.Center, collider.HalfExtents);
+                _boxes[b++] = OrientedBox.FromBody(position, rotation, collider.Center, collider.HalfExtents);
             }
+        }
+    }
+
+    /// <summary>Collision of the terrain, the course's obstacles and the interactables, which are placed on that ground.</summary>
+    private void BuildStatics()
+    {
+        TerrainCollider.Build(Physics, Terrain);
+        if (Course != null)
+        {
+            CourseCollider.Build(Physics, Course.Solids, i => LabCourse.SurfaceOf((StationId)i));
+        }
+
+        if (_interactables.Length > 0)
+        {
+            CourseCollider.Build(Physics, Array.ConvertAll(_interactables, s => InteractableShape.BuildSolid(s)), _ => SurfaceKind.Hard);
         }
     }
 
@@ -362,6 +513,9 @@ public sealed class MapSession : IDisposable
         return settings with { SpawnSize = Vector2.Max(settings.SpawnSize, needed) };
     }
 
+    /// <summary>Point of the Lab's flat ground, from the spawn's centre.</summary>
+    private Vector3 OnLab(Vector2 offset) => new(Map.Spawn.Center.X + offset.X, TerrainSettings.LabGroundHeight, Map.Spawn.Center.Y + offset.Y);
+
     /// <summary>Row centred in X, against the back (-Z) of the spawn.</summary>
     private Vector2 ParkingCenter()
     {
@@ -371,7 +525,7 @@ public sealed class MapSession : IDisposable
 
     /// <summary>
     /// Fits the terrain view to the map (altitude ramp over its actual height range, water level,
-    /// Lab floor grid, spawn and parking outlines), and puts the mannequin back in the spawn.
+    /// Lab floor grid, spawn and parking outlines), and puts the mannequin and the interactables back in place.
     /// </summary>
     private void SyncWithMap()
     {
@@ -396,8 +550,27 @@ public sealed class MapSession : IDisposable
 
         var builder = PropRenderer.BeginMesh();
         MannequinMesh.Build(ref builder, Map.SpawnFrontPoint(MannequinInset), MannequinMesh.DefaultColor);
+        var shell = ShellRenderer != null ? ShellRenderer.BeginMesh() : default;
+        for (var i = 0; i < _interactables.Length; i++)
+        {
+            var station = _interactables[i];
+            InteractableMesh.Build(ref builder, ref shell, station);
+            builder.AddCourseMesh(_stationPaint[i]);
+            var b = _interactableBox[i];
+            foreach (var box in InteractableShape.Boxes(station.Kind))
+            {
+                _boxes[b++] = new OrientedBox(station.ToWorld(box.Center), box.HalfExtents, station.Rotation);
+            }
+        }
+
+        if (_roadPaint != null)
+        {
+            builder.AddCourseMesh(_roadPaint);
+        }
+
+        ShellRenderer?.EndMesh(shell);
         PropRenderer.EndMesh(builder);
-        _mannequinVertices = builder.Count;
+        _fixedVertices = builder.Count;
         _conesMoved = true;
     }
 
@@ -444,12 +617,12 @@ public sealed class MapSession : IDisposable
     }
 
     /// <summary>Glyph capacity of the ground text: every byte of every label, names at their longest.</summary>
-    private static int GlyphBudget(LabCourse course)
+    private static int GlyphBudget(LabCourse? course)
     {
         var glyphs = 0;
-        foreach (var label in course.Labels)
+        foreach (var label in course?.Labels ?? [])
         {
-            glyphs += label.Text?.Length ?? 64;
+            glyphs += label.Text?.Length ?? LongestText;
         }
 
         return glyphs;

@@ -2,7 +2,7 @@ using System.Numerics;
 
 namespace Slowtrip.Sim.Courses;
 
-/// <summary>Test stations of the Lab map, lanes in order from left to right, then the areas behind the spawn.</summary>
+/// <summary>Test stations of the Lab map, lanes in order from left to right, then the areas behind and beside the spawn.</summary>
 public enum StationId
 {
     MountainRoad,
@@ -22,6 +22,7 @@ public enum StationId
     HardGround,
     SkidPad,
     Straight,
+    Winching,
 }
 
 /// <summary>One test station: where a vehicle starts it, and the ground it covers.</summary>

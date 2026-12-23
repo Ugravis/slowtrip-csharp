@@ -1,3 +1,4 @@
+using Slowtrip.Sim.Anchors;
 using System.Numerics;
 using System.Text;
 using Slowtrip.Sim.Terrain;
@@ -13,9 +14,9 @@ public readonly record struct CourseLabel(Vector3 Anchor, Vector3 Right, Vector3
 
 /// <summary>
 /// Obstacle stations of the <see cref="MapKind.Lab"/> map, laid out around its spawn: parallel lanes
-/// ahead (difficulty rising along each), a mountain road on their left, a skid pad and a long
-/// straight behind. Produces solid meshes (one per station, for collision and drawing), painted
-/// markings, ground texts and cone positions. Deterministic. Built once per map: allocates.
+/// ahead (difficulty rising along each), a mountain road on their left, a winching area left of the spawn, a skid pad
+/// and a long straight behind. Produces solid meshes (one per station, for collision and drawing), painted
+/// markings, ground texts, cone positions and winch anchors. Deterministic. Built once per map: allocates.
 /// </summary>
 public sealed partial class LabCourse
 {
@@ -37,12 +38,12 @@ public sealed partial class LabCourse
     private const float StraightLength = 700f;
     private const float AreaMargin = 8f;
 
-    private const float FillLift = 0.003f; // Painted areas just above the ground (reversed-Z depth resolves millimetres), under the lines.
-    private const float LineLift = 0.006f; // Under CourseMesh.Emerge: obstacles cover the markings.
+    private const float FillLift = GroundPaint.FillLift;
+    private const float LineLift = GroundPaint.LineLift;
     private const float StartLineWidth = 0.25f;
-    private const float LineWidth = 0.15f;
-    private const float NameHeight = 1.4f;
-    private const float ValueHeight = 0.8f;
+    private const float LineWidth = GroundPaint.LineWidth;
+    private const float NameHeight = GroundPaint.NameHeight;
+    private const float ValueHeight = GroundPaint.ValueHeight;
     private const ulong Seed = 0x1AB5_7A71_0Eu;
 
     private static readonly Vector3 Concrete = new(0.70f, 0.69f, 0.66f);
@@ -57,17 +58,19 @@ public sealed partial class LabCourse
     private static readonly Vector3 Bark = new(0.36f, 0.25f, 0.15f);
     private static readonly Vector3 Wood = new(0.68f, 0.53f, 0.33f);
     private static readonly Vector3 Twig = new(0.31f, 0.23f, 0.14f);
-    private static readonly Vector3 White = new(0.93f, 0.93f, 0.90f);
+    private static readonly Vector3 White = GroundPaint.White;
 
     private readonly Station?[] _stations = new Station?[Enum.GetValues<StationId>().Length];
     private readonly CourseMesh[] _solids;
     private readonly List<CourseLabel> _labels = [];
     private readonly List<Vector3> _cones = [];
+    private readonly GroundPaint _paint;
     private readonly float _ground;
 
     private LabCourse(float ground)
     {
         _ground = ground;
+        _paint = new GroundPaint(ground);
         _solids = new CourseMesh[_stations.Length];
         for (var i = 0; i < _solids.Length; i++)
         {
@@ -90,7 +93,7 @@ public sealed partial class LabCourse
     };
 
     /// <summary>Flat markings on the ground: drawn, not collided.</summary>
-    public CourseMesh Paint { get; } = new();
+    public CourseMesh Paint => _paint.Mesh;
 
     public IReadOnlyList<CourseLabel> Labels => _labels;
 
@@ -141,6 +144,8 @@ public sealed partial class LabCourse
         LayMountainRoad(new CourseFrame(new Vector2(lane1X + LaneSpacing, startZ), Vector2.UnitY, _ground));
         LaySkidPad(new Vector2(spawn.Center.X, spawn.Center.Y - SkidPadDistance));
         LayStraight(new CourseFrame(new Vector2(spawn.Center.X - (StraightLength * 0.5f), spawn.Center.Y - StraightDistance), Vector2.UnitX, _ground));
+        LayWinching(new CourseFrame(new Vector2(spawn.Max.X + WinchAreaGap, spawn.Center.Y - WinchAreaSetback), Vector2.UnitX, _ground));
+        _anchorList = AnchorField.Thin(_anchors);
         _stationList = [.. _stations.Select(s => s ?? throw new InvalidOperationException("A station was not laid out."))];
     }
 
@@ -182,46 +187,12 @@ public sealed partial class LabCourse
 
     // ---- Paint helpers ----
 
-    /// <summary>Painted line between two ground points.</summary>
-    private void Line(Vector2 a, Vector2 b, Vector3 color, float width = LineWidth, float lift = LineLift)
-    {
-        var d = b - a;
-        if (d.LengthSquared() < 1e-8f)
-        {
-            return;
-        }
+    private void Line(Vector2 a, Vector2 b, Vector3 color, float width = LineWidth, float lift = LineLift) => _paint.Line(a, b, color, width, lift);
 
-        var side = Vector2.Normalize(new Vector2(d.Y, -d.X)) * (width * 0.5f);
-        Paint.AddGroundQuad(a - side, b - side, b + side, a + side, _ground + lift, color);
-    }
-
-    /// <summary>Painted area: rectangle u0..u1, v0..v1 of <paramref name="f"/>.</summary>
     private void Fill(in CourseFrame f, float u0, float u1, float v0, float v1, Vector3 color, float lift = FillLift) =>
-        Paint.AddGroundQuad(f.PointXZ(u0, v0), f.PointXZ(u1, v0), f.PointXZ(u1, v1), f.PointXZ(u0, v1), _ground + lift, color);
+        _paint.Fill(f, u0, u1, v0, v1, color, lift);
 
-    /// <summary>Painted circle line, or a filled disc when <paramref name="width"/> is 0.</summary>
-    private void Circle(Vector2 center, float radius, float width, Vector3 color, float lift = LineLift)
-    {
-        var segments = Math.Clamp((int)(radius * 1.5f), 24, 160);
-        for (var s = 0; s < segments; s++)
-        {
-            var (s0, c0) = MathF.SinCos(MathF.Tau * s / segments);
-            var (s1, c1) = MathF.SinCos(MathF.Tau * (s + 1) / segments);
-            var d0 = new Vector2(c0, s0);
-            var d1 = new Vector2(c1, s1);
-            if (width <= 0f)
-            {
-                var y = _ground + lift;
-                Paint.AddFace(new Vector3(center.X, y, center.Y), new Vector3(center.X + (d0.X * radius), y, center.Y + (d0.Y * radius)),
-                    new Vector3(center.X + (d1.X * radius), y, center.Y + (d1.Y * radius)), Vector3.UnitY, color);
-                continue;
-            }
-
-            var inner = radius - (width * 0.5f);
-            var outer = radius + (width * 0.5f);
-            Paint.AddGroundQuad(center + (d0 * inner), center + (d1 * inner), center + (d1 * outer), center + (d0 * outer), _ground + lift, color);
-        }
-    }
+    private void Circle(Vector2 center, float radius, float width, Vector3 color, float lift = LineLift) => _paint.Circle(center, radius, width, color, lift);
 
     /// <summary>Station name, read by a driver going along <paramref name="f"/>, centred on (u, v).</summary>
     private void Name(StationId id, in CourseFrame f, float u, float v, float maxWidth) =>

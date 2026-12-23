@@ -5,6 +5,7 @@ using Slowtrip.Render.Lighting;
 using Slowtrip.App.Localization;
 using Slowtrip.Render.Terrain;
 using Slowtrip.Sim.Terrain;
+using Slowtrip.Vehicles.Simulation;
 
 namespace Slowtrip.App.Gui;
 
@@ -59,7 +60,10 @@ public sealed unsafe class DevPanel
     /// <summary>Heightmap collision mesh of the camera's chunk.</summary>
     public bool ShowTerrainColliders { get; set; }
 
-    /// <summary>Vehicles' centre of mass, drawn as a sphere.</summary>
+    /// <summary>Anchors around the driven vehicle's winch, by verdict; also toggled with F8.</summary>
+    public bool ShowAnchors { get; set; }
+
+    /// <summary>Vehicles' centre of mass, marked over the scene (<see cref="CenterOfMassMarkers"/>).</summary>
     public bool ShowCenterOfMass { get; set; } = true;
 
     /// <summary>Regenerates as soon as an edit is committed.</summary>
@@ -77,10 +81,11 @@ public sealed unsafe class DevPanel
         return requested;
     }
 
+    /// <param name="vehicle">The active vehicle, whose fuel, damage and cargo the panel sets.</param>
     /// <param name="view">Terrain view settings, edited in place.</param>
     /// <param name="cameraSpeed">Camera base speed, edited in place.</param>
     /// <param name="top">Y of the panel's top edge, in display coordinates.</param>
-    public void Draw(TerrainMap map, Vector3 cameraPosition, ref TerrainView view, ref float cameraSpeed, float top, float bottom)
+    public void Draw(TerrainMap map, Vehicle vehicle, Vector3 cameraPosition, ref TerrainView view, ref float cameraSpeed, float top, float bottom)
     {
         if (!Visible)
         {
@@ -103,7 +108,7 @@ public sealed unsafe class DevPanel
                 DrawInterface();
                 DrawView(ref view);
                 DrawLighting();
-                DrawDebug();
+                DrawDebug(vehicle);
                 DrawMap(buf, map);
                 DrawRelief();
                 DrawBiomes();
@@ -181,7 +186,7 @@ public sealed unsafe class DevPanel
         UiWidgets.EndSection();
     }
 
-    private void DrawDebug()
+    private void DrawDebug(Vehicle vehicle)
     {
         if (!UiWidgets.BeginSection(UiText.Label(TextId.SectionDebug)))
         {
@@ -209,11 +214,36 @@ public sealed unsafe class DevPanel
             ShowTerrainColliders = terrainColliders;
         }
 
+        var anchors = ShowAnchors;
+        UiWidgets.RowLabel(UiText.Text(TextId.ShowAnchors));
+        if (UiWidgets.Checkbox("##anchors"u8, ref anchors))
+        {
+            ShowAnchors = anchors;
+        }
+
         var centerOfMass = ShowCenterOfMass;
         UiWidgets.RowLabel(UiText.Text(TextId.ShowCenterOfMass));
         if (UiWidgets.Checkbox("##centerOfMass"u8, ref centerOfMass))
         {
             ShowCenterOfMass = centerOfMass;
+        }
+
+        var fuel = vehicle.Fuel;
+        if ((UiWidgets.Slider(UiText.Label(TextId.VehicleFuel), ref fuel, 0f, vehicle.Definition.Fuel.Capacity, "F1") & SliderResult.Changed) != 0)
+        {
+            vehicle.SetFuel(fuel);
+        }
+
+        var damage = vehicle.Damage;
+        if ((UiWidgets.Slider(UiText.Label(TextId.VehicleDamage), ref damage, 0f, vehicle.Definition.Durability, "F0") & SliderResult.Changed) != 0)
+        {
+            vehicle.SetDamage(damage);
+        }
+
+        var cargo = vehicle.Cargo.Level * 100f;
+        if ((UiWidgets.Slider(UiText.Label(TextId.VehicleCargo), ref cargo, 0f, 100f, "F0") & SliderResult.Changed) != 0)
+        {
+            vehicle.Cargo.FillTo(cargo / 100f);
         }
 
         UiWidgets.EndSection();

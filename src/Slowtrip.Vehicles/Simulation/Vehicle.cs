@@ -1,7 +1,9 @@
 using System.Numerics;
 using Slowtrip.Physics;
+using Slowtrip.Sim.Cargo;
 using Slowtrip.Sim.Terrain;
 using Slowtrip.Vehicles.Definitions;
+using Slowtrip.Vehicles.Winching;
 
 namespace Slowtrip.Vehicles.Simulation;
 
@@ -31,7 +33,7 @@ public sealed partial class Vehicle
     private readonly float[] _bogieEnds; // Per wheel, this step: spring seat compression at the other end of its leaf pack.
     private readonly float _fixedSteerPivot;
     private float _rearSteerBlend; // 0..1: how far the rear axles steer.
-    private readonly float _tipThreshold; // Side acceleration that lifts the inner wheels of a rigid vehicle, g.
+    private float _tipThreshold; // Side acceleration that lifts the inner wheels of a rigid vehicle, g.
     private readonly float _driveRadius; // Wheel radius of the first always-driven axle.
     private PowertrainState _powertrain;
     private DrivelineState _driveline;
@@ -39,6 +41,8 @@ public sealed partial class Vehicle
     private float _rangeShiftBlend; // 0..1: how far the ease-down for low range has faded in.
     private Vector3 _position;
     private Vector3 _previousPosition;
+    private float _steeringPose; // -1..1, at the last step and the one before.
+    private float _previousSteeringPose;
     private Quaternion _rotation;
     private Quaternion _previousRotation;
     private readonly ColliderBox[] _colliders;
@@ -51,14 +55,19 @@ public sealed partial class Vehicle
     private readonly WheelShape[] _underbodyShapes;
     private readonly UnderbodyContact[] _underbodyContacts;
     private readonly ColliderBox[] _underbodyColliders;
+    private readonly Winch[] _winches;
     private float _tirePressureTarget = Simulation.TirePressure.Reference;
     private readonly TireContact[] _tires; // Per wheel, this step: what its tire meets.
     private readonly TireGrip[] _grip = new TireGrip[Enum.GetValues<SurfaceKind>().Length]; // At the current pressure, per SurfaceKind.
+
+    /// <summary>Wheels' spin angles (<see cref="WheelPose.Spin"/>) go back by this much once past it, rad: small angles keep their precision.</summary>
+    public const float SpinWrap = 64f * MathF.Tau;
 
     public Vehicle(VehicleDefinition definition, PhysicsWorld world, Vector3 position, Quaternion rotation)
     {
         Definition = definition;
         _layout = BuildLayout(definition, world.Gravity.Length());
+        _suspensions = Array.ConvertAll(definition.Axles, axle => axle.Suspension with { });
         _wheels = new WheelState[definition.WheelCount];
         _pose = new WheelPose[definition.WheelCount];
         _previousPose = new WheelPose[definition.WheelCount];
@@ -81,15 +90,13 @@ public sealed partial class Vehicle
         _wheelShapes = new WheelShape[definition.Axles.Length];
         TirePressure = Simulation.TirePressure.Reference;
         UpdateGrip();
-        NominalWheelLoad = definition.Mass * world.Gravity.Length() / definition.WheelCount;
-        var comHeight = MathF.Max(definition.Chassis.CenterOfMassHeight, 0.01f);
-        var halfTrack = float.MaxValue;
-        var chassis = definition.Chassis;
-        var toAxle = MathF.Min(MathF.Abs(definition.Axles[0].Forward - chassis.CenterOfMassForward), MathF.Abs(definition.Axles[^1].Forward - chassis.CenterOfMassForward));
+        Mass = definition.Mass;
+        CenterOfMass = definition.Chassis.CenterOfMass;
+        Cargo = new CargoHold(definition.Cargo.MaxVolume, definition.Cargo.MaxWeight);
+        UpdateBalance();
         for (var a = 0; a < definition.Axles.Length; a++)
         {
             var axle = definition.Axles[a];
-            halfTrack = MathF.Min(halfTrack, axle.Track * 0.5f);
             _bogiePartner[a] = definition.BogiePartner(a);
             if (axle.Driven && _driveRadius == 0f)
             {
@@ -102,18 +109,20 @@ public sealed partial class Vehicle
             _pitchCenterHeight[a] = AntiPitch * linkHeight; // Tuning the roll leaves squat, dive and climbing alone.
         }
 
-        _tipThreshold = halfTrack / comHeight;
-        RollTipAngle = MathF.Atan(_tipThreshold);
-        PitchTipAngle = MathF.Atan(toAxle / comHeight);
         _wheelColliders = WheelBoxes();
         var desc = BodyDesc(definition, _wheelColliders);
         _colliders = desc.Boxes;
+        _emptyInertiaBox = desc.InertiaBoxSize;
         Body = world.CreateDynamicBody(desc, position, rotation);
         _underbody = UnderbodyPart.Build(definition, _layout);
         _underbodyContacts = new UnderbodyContact[_underbody.Length];
         _underbodyShapes = Array.ConvertAll(_underbody, p => world.CreateWheelShape(p.Radius, p.HalfWidth));
         _underbodyColliders = UnderbodyBoxes();
         _wheelProxy = world.CreateWheelProxy([.. _wheelColliders, .. _underbodyColliders], position, rotation);
+        _fuel = definition.Fuel.Capacity;
+        _bottoming = new ImpactMeter[definition.WheelCount];
+        _mostPerImpact = MostPerImpact * MathF.Pow(MostGrowth, (definition.Durability - 1000f) / 1000f);
+        _winches = Array.ConvertAll(definition.Winches, w => new Winch(this, w));
         Teleport(position, rotation);
     }
 
@@ -133,8 +142,30 @@ public sealed partial class Vehicle
 
     public PhysicsBody Body { get; }
 
-    /// <summary>Driver inputs, read every step. Zero for vehicles nobody drives.</summary>
-    public VehicleControls Controls { get; set; }
+    /// <summary>In <see cref="VehicleDefinition.Winches"/> order; empty when none is fitted.</summary>
+    public ReadOnlySpan<Winch> Winches => _winches;
+
+    /// <summary>Steering and braking of a vehicle nobody drives, while a cable pulls it. Set by <see cref="WinchSystem"/> every step.</summary>
+    public TowAssist Assist { get; internal set; }
+
+    /// <summary>One of its winches is pulling it along: off the pedals, the brakes stay released. Set by <see cref="WinchSystem"/>.</summary>
+    internal bool WinchPulling { get; set; }
+
+    /// <summary>A taut cable pulls on it, its own or another's. Set by <see cref="WinchSystem"/>.</summary>
+    internal bool CablePulling { get; set; }
+
+    /// <summary>Deceleration all the service brakes would give with grip to spare, m/s².</summary>
+    internal float FullBraking { get; private set; }
+
+    /// <summary>One of its winches is reeling in a vehicle free to roll: off the pedals, the driver brakes. Set by <see cref="WinchSystem"/>.</summary>
+    internal bool WinchAnchoring { get; set; }
+
+    /// <summary>Driver inputs, read every step. Zero for vehicles nobody drives, and while <see cref="Dropping"/>.</summary>
+    public VehicleControls Controls
+    {
+        get => Dropping ? VehicleControls.None : _controls;
+        set => _controls = value;
+    }
 
     public bool HandbrakeEngaged { get; set; } = true;
 
@@ -223,13 +254,13 @@ public sealed partial class Vehicle
         : Definition.Powertrain.Gears.Length;
 
     /// <summary>Load on each wheel when the vehicle stands level: its weight shared evenly, N.</summary>
-    public float NominalWheelLoad { get; }
+    public float NominalWheelLoad { get; private set; }
 
     /// <summary>Static rollover angle, radians: the roll at which the centre of mass passes over the narrowest track.</summary>
-    public float RollTipAngle { get; }
+    public float RollTipAngle { get; private set; }
 
     /// <summary>Static tip-over angle, radians: the pitch at which the centre of mass passes over the first or the last axle, the nearer one.</summary>
-    public float PitchTipAngle { get; }
+    public float PitchTipAngle { get; private set; }
 
     /// <summary>
     /// Attitude against gravity at the last step, radians: <paramref name="pitch"/> positive nose up,
@@ -273,17 +304,29 @@ public sealed partial class Vehicle
 
     public ReadOnlySpan<WheelState> Wheels => _wheels;
 
+    /// <summary>The lower body comes within <paramref name="range"/> metres of <paramref name="point"/>: what stands there reaches the vehicle.</summary>
+    public bool IsWithin(float range, Vector3 point)
+    {
+        var body = _colliders[0];
+        var local = Vector3.Transform(point - Body.Position, Quaternion.Conjugate(Body.Rotation)) - body.Center;
+        return Vector3.DistanceSquared(local, Vector3.Clamp(local, -body.HalfExtents, body.HalfExtents)) <= range * range;
+    }
+
+    /// <summary>
+    /// Starts or stops the engine at once, without the starter (the driver's way is <see cref="ToggleIgnition"/>);
+    /// it does not start without fuel, nor broken.
+    /// </summary>
     public void ToggleEngine()
     {
-        _powertrain.Running = !_powertrain.Running;
-        _powertrain.Gear = _powertrain.Running ? 1 : PowertrainState.Neutral;
-        _powertrain.ShiftTimer = 0f;
         if (_powertrain.Running)
         {
-            _powertrain.EngineRpm = Definition.Powertrain.IdleRpm;
+            StopEngine();
+            Body.Wake();
         }
-
-        Body.Wake();
+        else if (CanRun)
+        {
+            StartEngine();
+        }
     }
 
     /// <summary>The driver leaves: handbrake on, engine off, inputs released. Lights stay as they are.</summary>
@@ -295,7 +338,13 @@ public sealed partial class Vehicle
         }
 
         Controls = VehicleControls.None;
+        foreach (var winch in _winches)
+        {
+            winch.Command = WinchCommand.Hold; // The cable stays hooked.
+        }
+
         HandbrakeEngaged = true;
+        Cranking = false;
         StopEngine();
         Frozen = true;
         Body.Wake(); // Settles under the handbrake, then Jolt puts it to sleep.
@@ -304,13 +353,19 @@ public sealed partial class Vehicle
     /// <summary>A driver takes the wheel; the vehicle stays parked until they start it.</summary>
     public void Unfreeze() => Frozen = false;
 
-    /// <summary>Back to the initial state at a pose: frozen, parked, engine and lights off.</summary>
+    /// <summary>Back to the initial state at a pose: frozen, parked, engine and lights off, tanks full, no goods, no damage.</summary>
     public void ResetState(Vector3 position, Quaternion rotation)
     {
         Controls = VehicleControls.None;
         HandbrakeEngaged = true;
+        Cranking = false;
         StopEngine();
         _powertrain.EngineRpm = 0f;
+        _fuel = Definition.Fuel.Capacity;
+        FuelRate = 0f;
+        Repair();
+        Cargo.Contents.Clear();
+        WeighCargo();
         HeadlightsOn = false;
         _driveline = InitialDriveline;
         _rearSteerBlend = 0f;
@@ -322,6 +377,7 @@ public sealed partial class Vehicle
         UpdateGrip();
         Frozen = true;
         _steer = 0f;
+        _steering = 0f;
         _drift = 0f;
         Array.Clear(_tireForce);
         Throttle = 0f;
@@ -392,6 +448,8 @@ public sealed partial class Vehicle
         Body.Reset(position, rotation);
         _wheelProxy.Reset(position, rotation);
         _wheelProxyMoving = true; // Reset wakes it: the next step settles it.
+        ForgetHits();
+        _dropLeft = 0f;
         for (var i = 0; i < _wheels.Length; i++)
         {
             _wheels[i] = new WheelState
@@ -411,11 +469,14 @@ public sealed partial class Vehicle
         _restSnapshots = 0;
         Snapshot();
         _pose.CopyTo(_previousPose, 0);
+        _previousSteeringPose = _steeringPose;
     }
 
-    /// <summary>Records the pose reached by the last physics step. Call once per step, after it.</summary>
+    /// <summary>Records the pose reached by the last physics step, and the damage it did. Call once per step, after it.</summary>
     public void EndStep()
     {
+        MeasureDamage();
+
         // Asleep: the pose cannot change. Two snapshots make both step poses equal, then nothing to do.
         if (Body.IsActive)
         {
@@ -433,6 +494,7 @@ public sealed partial class Vehicle
         _previousPosition = _position;
         _previousRotation = _rotation;
         _pose.CopyTo(_previousPose, 0);
+        _previousSteeringPose = _steeringPose;
         _position = Body.Position;
         _rotation = Body.Rotation;
         Snapshot();
@@ -443,6 +505,16 @@ public sealed partial class Vehicle
     {
         position = Vector3.Lerp(_previousPosition, _position, alpha);
         rotation = Quaternion.Slerp(_previousRotation, _rotation, alpha);
+    }
+
+    /// <summary>Steering between the last two steps as a share of the front wheels' lock, -1 (left) to 1: where the steering wheel is.</summary>
+    public float InterpolateSteering(float alpha) => float.Lerp(_previousSteeringPose, _steeringPose, alpha);
+
+    /// <summary>World position of a point of the body between the last two steps.</summary>
+    public Vector3 InterpolatePoint(Vector3 local, float alpha)
+    {
+        InterpolateBody(alpha, out var position, out var rotation);
+        return position + Vector3.Transform(local, rotation);
     }
 
     /// <summary>
@@ -471,13 +543,13 @@ public sealed partial class Vehicle
 
     private void Snapshot()
     {
-        const float WrapAt = 64f * MathF.Tau; // Keeps spin angles small for float precision.
+        _steeringPose = _steering;
         for (var i = 0; i < _wheels.Length; i++)
         {
             ref var w = ref _wheels[i];
-            if (MathF.Abs(w.SpinAngle) > WrapAt)
+            if (MathF.Abs(w.SpinAngle) > SpinWrap)
             {
-                var wrap = MathF.CopySign(WrapAt, w.SpinAngle);
+                var wrap = MathF.CopySign(SpinWrap, w.SpinAngle);
                 w.SpinAngle -= wrap;
                 _previousPose[i].Spin -= wrap;
             }
@@ -535,7 +607,7 @@ public sealed partial class Vehicle
     private static WheelLayout[] BuildLayout(VehicleDefinition d, float gravity)
     {
         var layout = new WheelLayout[d.WheelCount];
-        StaticShares(d, out var share, out var slope);
+        StaticShares(d, d.Chassis.CenterOfMassForward, out var share, out var slope);
         for (var a = 0; a < d.Axles.Length; a++)
         {
             var axle = d.Axles[a];
@@ -570,10 +642,11 @@ public sealed partial class Vehicle
 
     /// <summary>
     /// Share of the weight on each axle of the level vehicle: <paramref name="share"/> + <paramref name="slope"/>
-    /// × <see cref="SupportForward"/>. In balance about the centre of mass; with two axles, the lever rule.
+    /// × <see cref="SupportForward"/>. In balance about a centre of mass
+    /// <paramref name="centerForward"/> ahead of the origin; with two axles, the lever rule.
     /// With more, the most even split that balances: the springs are set for it.
     /// </summary>
-    private static void StaticShares(VehicleDefinition d, out float share, out float slope)
+    private static void StaticShares(VehicleDefinition d, float centerForward, out float share, out float slope)
     {
         var count = d.Axles.Length;
         var mean = 0f;
@@ -589,7 +662,7 @@ public sealed partial class Vehicle
             spread += offset * offset;
         }
 
-        slope = (d.Chassis.CenterOfMassForward - mean) / spread;
+        slope = (centerForward - mean) / spread;
         share = (1f / count) - (slope * mean);
     }
 
@@ -618,6 +691,15 @@ public sealed partial class Vehicle
             if (!axle.Suspension.IsBeam && d.HasDifferential(a))
             {
                 boxes = [.. boxes, new(new Vector3(0f, axle.Wheel.Radius + UnderbodyPart.FrameDifferentialLift, -axle.Forward), new Vector3(UnderbodyPart.FrameDifferentialRadius))];
+            }
+        }
+
+        foreach (var tank in d.Fuel.Tanks)
+        {
+            // Hanging below the body: hits rocks and ledges like it.
+            if (tank.Position.Y - tank.HalfExtents.Y < bottom - 0.01f)
+            {
+                boxes = [.. boxes, new(tank.Position, tank.HalfExtents)];
             }
         }
 

@@ -110,7 +110,7 @@ public struct Camera
         return true;
     }
 
-    private static Matrix4x4 ReversedInfinitePerspective(float fovY, float aspect, float near)
+    internal static Matrix4x4 ReversedInfinitePerspective(float fovY, float aspect, float near)
     {
         var f = 1f / MathF.Tan(fovY * 0.5f);
         return new Matrix4x4(

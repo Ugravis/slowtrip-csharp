@@ -153,9 +153,14 @@ public sealed unsafe partial class GameWorld
             content.Add(QuickAction.RearSteer, vehicle.RearSteer);
         }
 
-        content.Add(QuickAction.Engine, vehicle.EngineRunning);
+        content.Add(QuickAction.Engine, vehicle.EngineRunning || vehicle.Cranking);
         content.Add(QuickAction.Handbrake, vehicle.HandbrakeEngaged);
         content.Add(QuickAction.Headlights, vehicle.HeadlightsOn);
+        if (vehicle.Winches.Length > 0)
+        {
+            content.Add(QuickAction.Winch, _winchPanel.IsOpen);
+        }
+
         content.Add(QuickAction.View);
         content.Add(QuickAction.Recover);
         content.Add(QuickAction.Exit);
@@ -180,10 +185,9 @@ public sealed unsafe partial class GameWorld
                 ActiveVehicle.TirePressureTarget = TirePressure.PresetValue((TirePressurePreset)(action - QuickActions.FirstPreset));
             }
         }
-        else if (action == QuickAction.NextVehicle && _cameraMode == CameraMode.Player && _active.OnFoot)
+        else if (action == QuickAction.Winch)
         {
-            _active.EnterVehicle(_active.Fleet.ActiveIndex + 1); // Tab is for the wheel only: here, straight into the next one.
-            _player.OnVehicleChanged();
+            ToggleWinches();
         }
         else
         {

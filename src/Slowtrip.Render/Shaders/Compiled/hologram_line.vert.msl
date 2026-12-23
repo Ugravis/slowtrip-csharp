@@ -1,0 +1,81 @@
+#include <metal_stdlib>
+#include <simd/simd.h>
+
+using namespace metal;
+
+struct Part
+{
+    float4x4 World;
+    float4 Color;
+    float4 State;
+};
+
+struct Parts
+{
+    Part parts[96];
+};
+
+struct HologramFrame
+{
+    float4x4 ViewProj;
+    float4 EyeTime;
+    float4 Source;
+    float4 Screen;
+};
+
+struct Frame
+{
+    HologramFrame frame;
+};
+
+struct main0_out
+{
+    float3 _entryPointOutput_World [[user(locn0)]];
+    float _entryPointOutput_Side [[user(locn1)]];
+    float _entryPointOutput_Along [[user(locn2)]];
+    float4 _entryPointOutput_Color [[user(locn3)]];
+    float4 _entryPointOutput_State [[user(locn4)]];
+    float2 _entryPointOutput_Kind [[user(locn5)]];
+    float4 gl_Position [[position]];
+};
+
+struct main0_in
+{
+    float3 input_Start [[attribute(0)]];
+    uint4 input_Meta [[attribute(1)]];
+    float3 input_End [[attribute(2)]];
+};
+
+vertex main0_out main0(main0_in in [[stage_in]], constant Frame& _114 [[buffer(0)]], constant Parts& _65 [[buffer(1)]], uint gl_VertexIndex [[vertex_id]])
+{
+    main0_out out = {};
+    bool _323 = ((gl_VertexIndex == 1u) || (gl_VertexIndex == 4u)) || (gl_VertexIndex == 5u);
+    float4 _483 = _65.parts[in.input_Meta.x].State;
+    float4 _354 = _65.parts[in.input_Meta.x].World * float4(in.input_Start, 1.0);
+    float3 _355 = _354.xyz;
+    float4 _364 = _65.parts[in.input_Meta.x].World * float4(in.input_End, 1.0);
+    float3 _365 = _364.xyz;
+    float4 _373 = _114.frame.ViewProj * float4(_354.xyz, 1.0);
+    float4 _304 = _373;
+    float4 _381 = _114.frame.ViewProj * float4(_364.xyz, 1.0);
+    float4 _305 = _381;
+    float2 _400 = ((_381.xy / float2(fast::max(_305.w, 0.00999999977648258209228515625))) - (_373.xy / float2(fast::max(_304.w, 0.00999999977648258209228515625)))) * _114.frame.Screen.xy;
+    float2 _306 = _400;
+    float _402 = length(_400);
+    float _425 = ((_114.frame.Screen.z * (1.0 + (0.800000011920928955078125 * _483.x))) + 1.0) * ((((gl_VertexIndex == 0u) || (gl_VertexIndex == 1u)) || (gl_VertexIndex == 4u)) ? (-1.0) : 1.0);
+    float4 _430 = select(_373, _381, bool4(_323));
+    float4 _485 = _430;
+    float _441 = _485.w;
+    float2 _446 = _430.xy + ((((select(float2(1.0, 0.0), float2(-_306.y, _306.x) / float2(_402), bool2(_402 > 9.9999997473787516355514526367188e-05)) * _425) * 2.0) / _114.frame.Screen.xy) * _441);
+    _485.x = _446.x;
+    _485.y = _446.y;
+    out.gl_Position = _485;
+    out._entryPointOutput_World = select(_355, _365, bool3(_323));
+    out._entryPointOutput_Side = _425;
+    out._entryPointOutput_Along = _323 ? distance(_355, _365) : 0.0;
+    out._entryPointOutput_Color = _65.parts[in.input_Meta.x].Color;
+    out._entryPointOutput_State = _65.parts[in.input_Meta.x].State;
+    out._entryPointOutput_Kind = float2(float(in.input_Meta.y), float(in.input_Meta.z) * 0.0039215688593685626983642578125);
+    return out;
+}
+

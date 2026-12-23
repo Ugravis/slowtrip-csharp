@@ -1,13 +1,14 @@
 using System.Numerics;
 using Hexa.NET.ImGui;
 using Slowtrip.App.Localization;
+using Slowtrip.Vehicles.Display;
 using Slowtrip.Vehicles.Simulation;
 
 namespace Slowtrip.App.Gui;
 
 /// <summary>
 /// Driving HUD, bottom centre, one compact row: vehicle name | mass | speed | engine, parking-brake
-/// and headlight lights; the first two blink when the driver asks to move but they forbid it. Every
+/// and headlight lights, blueprint button; the first two blink when the driver asks to move but they forbid it. Every
 /// element is centred on the same line, with the same space between neighbours. The lights are
 /// buttons, like their keys. Allocation-free.
 /// </summary>
@@ -27,6 +28,9 @@ public static unsafe class VehicleHud
     private static readonly uint LightOffU32 = Rgb(0x6A707C);
     private static readonly uint WhiteU32 = Rgb(0xFFFFFF);
 
+    /// <summary>Screen y of the panel's top edge, as last drawn: others stack above it.</summary>
+    public static float Top { get; private set; }
+
     /// <returns>The lights clicked this frame, to apply like their keys.</returns>
     public static VehicleHudActions Draw(Vehicle vehicle, ReadOnlySpan<byte> name)
     {
@@ -44,7 +48,7 @@ public static unsafe class VehicleHud
             var height = MathF.Max(chip, ImGui.GetTextLineHeight());
             Span<byte> mass = stackalloc byte[16];
             Span<byte> speed = stackalloc byte[16];
-            System.Text.Unicode.Utf8.TryWrite(mass, $"{vehicle.Definition.Mass / 1000f:F1} t", out var massLength);
+            System.Text.Unicode.Utf8.TryWrite(mass, $"{vehicle.Mass / 1000f:F1} t", out var massLength);
             var kmh = MathF.Round(MathF.Abs(vehicle.ForwardSpeed) * 3.6f);
             System.Text.Unicode.Utf8.TryWrite(speed, $"{kmh:F0} km/h", out var speedLength);
             var speedText = speed[..speedLength];
@@ -52,12 +56,14 @@ public static unsafe class VehicleHud
             var nameWidth = TextWidth(name);
             var massWidth = TextWidth(mass[..massLength]);
             var speedWidth = TextWidth(speedText);
-            var width = nameWidth + massWidth + speedWidth + (3f * chip) + (3f * gap) + (2f * space);
+            var width = nameWidth + massWidth + speedWidth + (4f * chip) + (3f * gap) + (3f * space);
 
             // Lights blink while the driver asks to move but the engine is off or the handbrake on.
             var asking = vehicle.Controls.Drive != 0f;
             var blinkOn = (ImGui.GetTime() * BlinkHz * 2.0 % 2.0) < 1.0;
-            var engineFill = vehicle.EngineRunning ? EngineOnU32 : asking && blinkOn ? HandbrakeOnU32 : 0u; // Blinks red while off.
+            var engineFill = vehicle.EngineRunning ? EngineOnU32
+                : vehicle.Cranking ? (IgnitionFlicker.Level(vehicle) < 0.5f ? 0u : vehicle.EngineBroken ? HandbrakeOnU32 : EngineOnU32)
+                : asking && blinkOn ? HandbrakeOnU32 : 0u; // Blinks red while off.
             var handbrakeLit = vehicle.HandbrakeEngaged && (!asking || blinkOn);
 
             var origin = ImGui.GetCursorScreenPos();
@@ -78,9 +84,13 @@ public static unsafe class VehicleHud
             ImGui.SetCursorScreenPos(new Vector2(x + (2f * (chip + space)), lightY));
             actions |= Light("##hud-headlights"u8, "L"u8, vehicle.HeadlightsOn ? HeadlightsOnU32 : 0u, chip, UiText.Text(TextId.HudHeadlights)) ? VehicleHudActions.Headlights : 0;
 
+            ImGui.SetCursorScreenPos(new Vector2(x + (3f * (chip + space)), lightY));
+            actions |= Light("##hud-blueprints"u8, LucideIcons.DraftingCompass, 0u, chip, UiText.Text(TextId.BlueprintOpenHint)) ? VehicleHudActions.Blueprints : 0;
+
             // Reserves the row, so the window fits it.
             ImGui.SetCursorScreenPos(origin);
             ImGui.Dummy(new Vector2(width, height));
+            Top = ImGui.GetWindowPos().Y;
         }
 
         ImGui.End();
@@ -118,7 +128,7 @@ public static unsafe class VehicleHud
     /// Rounded square button with an icon (Lucide) or a letter (bold): filled with <paramref name="fill"/>
     /// when lit, outlined when 0. Returns true when clicked.
     /// </summary>
-    private static bool Light(ReadOnlySpan<byte> id, ReadOnlySpan<byte> icon, uint fill, float size, ReadOnlySpan<byte> tooltip)
+    internal static bool Light(ReadOnlySpan<byte> id, ReadOnlySpan<byte> icon, uint fill, float size, ReadOnlySpan<byte> tooltip)
     {
         var p = ImGui.GetCursorScreenPos();
         var draw = ImGui.GetWindowDrawList();
@@ -182,4 +192,5 @@ public enum VehicleHudActions
     Engine = 1,
     Handbrake = 2,
     Headlights = 4,
+    Blueprints = 8,
 }

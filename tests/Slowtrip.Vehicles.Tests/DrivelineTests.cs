@@ -131,8 +131,9 @@ public class DrivelineTests
         var rear = Climb(definition, [], SteepSlope, fourWheelDrive: false, locked: false, seconds: 6f);
         var fourWd = Climb(definition, [], SteepSlope, fourWheelDrive: true, locked: false, seconds: 6f);
 
-        // The trucks' rear axles carry more than half their weight: there, all-wheel drive only climbs better.
-        Assert.True(definition.Axles.Length > 2 ? rear < 0.9f * fourWd : rear < 1f, $"2WD climbed {rear:F2} m, 4WD {fourWd:F2} m.");
+        // From a standstill, the lightest pickup just creeps up on its rear wheels. The trucks' rear axles carry more
+        // than half their weight: there, all-wheel drive only climbs better.
+        Assert.True(rear < (definition.Axles.Length > 2 ? 0.9f : 0.1f) * fourWd, $"2WD climbed {rear:F2} m, 4WD {fourWd:F2} m.");
         Assert.True(fourWd > 4f, $"4WD climbed {fourWd:F2} m.");
     }
 

@@ -17,8 +17,14 @@ public sealed record VehicleDefinition
     /// <summary>Localization key of the display name.</summary>
     public required string NameKey { get; init; }
 
-    /// <summary>Total mass, wheels included.</summary>
+    /// <summary>Total mass, wheels included, without goods.</summary>
     public required float Mass { get; init; }
+
+    /// <summary>
+    /// What it takes to roll it while another vehicle's cable is on it, over its tires' own resistance, as a share
+    /// of its weight: the wheels turn its axles and gearboxes.
+    /// </summary>
+    public float TowDrag { get; set; } = 0.012f;
 
     public required ChassisDefinition Chassis { get; init; }
 
@@ -26,6 +32,16 @@ public sealed record VehicleDefinition
     public required AxleDefinition[] Axles { get; init; }
 
     public required PowertrainDefinition Powertrain { get; init; }
+
+    /// <summary>Looks only: the performance is in <see cref="Powertrain"/>.</summary>
+    public required EngineDefinition Engine { get; init; }
+
+    public required FuelDefinition Fuel { get; init; }
+
+    public required CargoDefinition Cargo { get; init; }
+
+    /// <summary>Damage points the vehicle takes before its engine breaks. A given hit costs the same points to all: the sturdier, the more.</summary>
+    public required float Durability { get; init; }
 
     /// <summary>Driver-selectable driveline options; none fitted by default.</summary>
     public DrivelineDefinition Driveline { get; set; } = new();
@@ -38,7 +54,22 @@ public sealed record VehicleDefinition
 
     public HandlingDefinition Handling { get; set; } = new();
 
+    /// <summary>None by default; at most one per bumper, the front one first.</summary>
+    public WinchDefinition[] Winches { get; set; } = [];
+
+    /// <summary>Where the cables of other vehicles hook.</summary>
+    public TowPointDefinition[] TowPoints { get; set; } = [];
+
     public int WheelCount => Axles.Length * 2;
+
+    /// <summary>Top of the ladder frame's rails, where the body sits: 0.25 m over the front wheel centres at ride height.</summary>
+    public float FrameTop => Axles[0].Wheel.Radius + 0.25f;
+
+    /// <summary>Bottom of the bodywork as it looks: on its frame, or down to <see cref="ChassisDefinition.CollisionBottom"/> without one.</summary>
+    public float BodyBottom => Chassis.LadderFrame ? FrameTop : Chassis.CollisionBottom;
+
+    /// <summary>Distance from the centreline to the cab's side windows.</summary>
+    public float CabHalfWidth => (Chassis.Width * 0.5f) - Chassis.CabInset;
 
     /// <summary>Distance between the frontmost and the rearmost axle.</summary>
     public float Wheelbase => Axles[0].Forward - Axles[^1].Forward;
@@ -94,7 +125,7 @@ public sealed record VehicleDefinition
     /// door, <paramref name="clearance"/> meters from the body's side.
     /// </summary>
     public System.Numerics.Vector3 DriverExitPoint(float clearance) =>
-        new(-((Chassis.Width * 0.5f) + clearance), 0f, -Driver.EyeForward);
+        new(-((Chassis.Width * 0.5f) + clearance), 0f, -Driver.SeatForward);
 }
 
 /// <summary>Driving aids, on top of the physics: how forgiving the vehicle is.</summary>
@@ -273,10 +304,10 @@ public sealed record SuspensionDefinition
     public bool IsBeam => Kind != SuspensionKind.Independent;
 
     /// <summary>Spring rate at the spring, N/m. Bogie: at each end of a pack.</summary>
-    public required float Stiffness { get; init; }
+    public required float Stiffness { get; set; }
 
     /// <summary>Damper rate at the spring, N·s/m.</summary>
-    public required float Damping { get; init; }
+    public required float Damping { get; set; }
 
     /// <summary>Wheel travel from full droop to full bump.</summary>
     public required float Travel { get; init; }
@@ -483,25 +514,6 @@ public sealed record LightsDefinition
 
     /// <summary>Light intensity, relative to the sun's (1).</summary>
     public float HeadIntensity { get; set; } = 1.6f;
-}
-
-/// <summary>
-/// Driver's seat, left-hand drive: the eye point of a seated adult, used by the first-person camera.
-/// Defaults suit a pickup.
-/// </summary>
-public sealed record DriverDefinition
-{
-    /// <summary>Lateral distance of the driver's eyes from the centreline, to the left.</summary>
-    public float EyeOffset { get; set; } = 0.37f;
-
-    /// <summary>Eye height above the ground.</summary>
-    public float EyeHeight { get; set; } = 1.55f;
-
-    /// <summary>Distance of the eyes ahead of the origin (negative behind).</summary>
-    public float EyeForward { get; set; }
-
-    /// <summary>Eye point in vehicle space (X right, Y up, -Z forward).</summary>
-    public System.Numerics.Vector3 EyePosition => new(-EyeOffset, EyeHeight, -EyeForward);
 }
 
 /// <summary>A pair of lamps: the right one at <see cref="Offset"/>, the left one mirrored.</summary>
