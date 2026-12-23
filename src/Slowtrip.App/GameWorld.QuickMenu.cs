@@ -189,11 +189,6 @@ public sealed unsafe partial class GameWorld
         {
             ToggleWinches();
         }
-        else if (action == QuickAction.NextVehicle && _cameraMode == CameraMode.Player && _active.OnFoot)
-        {
-            _active.EnterVehicle(_active.Fleet.ActiveIndex + 1); // Tab is for the wheel only: here, straight into the next one.
-            _player.OnVehicleChanged();
-        }
         else
         {
             HandleGameKey(QuickActions.Key(action, out _), action == QuickAction.BackToPlayer ? SDL_Keymod.SDL_KMOD_LSHIFT : SDL_Keymod.SDL_KMOD_NONE);

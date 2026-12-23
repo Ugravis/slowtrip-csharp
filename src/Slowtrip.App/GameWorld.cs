@@ -622,9 +622,9 @@ public sealed unsafe partial class GameWorld : IDisposable
     /// <summary>
     /// F: player/fly camera; leaving fly with F drops the player on foot right there (they fall).
     /// Shift+F or Cmd+F (Ctrl+F): back to the player where they were. Tab, shift+Tab: next/previous
-    /// vehicle (not on foot). R: recover (upright, dropped from 1.5 m). At the wheel: I engine (W or S start it too),
+    /// vehicle (on foot too: straight to its wheel). R: recover (upright, dropped from 1.5 m; the driving keys shift it as it falls). At the wheel: I engine (W or S start it too),
     /// P parking brake (at speed, brakes every wheel), L headlights, T winches (Shift+T: which ones), 1 four-wheel drive, 2 diff locks, 3 low range (top-row digit
-    /// keys, by position), V chase/cockpit view, C get out. On foot: E get in, Space jump. E held uses what is near (<see cref="MapSession.UsableInteractable"/>); pressed at a cargo site, it opens its panel. Flying: E gets in the vehicle faced.
+    /// keys, by position), V chase/cockpit view (and rear, long vehicles), C get out. On foot: E get in, Space jump. E held uses what is near (<see cref="MapSession.UsableInteractable"/>); pressed at a cargo site, it opens its panel. Flying: E gets in the vehicle faced.
     /// </summary>
     private void HandleGameKey(SDL_Scancode key, SDL_Keymod mod)
     {
@@ -656,8 +656,11 @@ public sealed unsafe partial class GameWorld : IDisposable
 
                 SetCameraMode(CameraMode.Player);
                 break;
+            case SDL_Scancode.SDL_SCANCODE_TAB when player:
+                _player.SwitchVehicle(VehicleStep(mod));
+                break;
             case SDL_Scancode.SDL_SCANCODE_TAB when !_active.OnFoot:
-                _active.Fleet.SelectNext((mod & SDL_Keymod.SDL_KMOD_SHIFT) != 0 ? -1 : 1);
+                _active.Fleet.SelectNext(VehicleStep(mod));
                 _player.OnVehicleChanged();
                 break;
             case SDL_Scancode.SDL_SCANCODE_E when driving:
@@ -692,6 +695,8 @@ public sealed unsafe partial class GameWorld : IDisposable
                 break;
         }
     }
+
+    private static int VehicleStep(SDL_Keymod mod) => (mod & SDL_Keymod.SDL_KMOD_SHIFT) != 0 ? -1 : 1;
 
     /// <summary>At the wheel, the vehicle HUD.</summary>
     private void DrawPlayerUi(in Camera camera)

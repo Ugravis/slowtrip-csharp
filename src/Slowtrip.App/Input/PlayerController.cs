@@ -17,14 +17,17 @@ public enum VehicleView
 
     /// <summary>First person, from the driver's eyes: <see cref="CockpitCameraLogic"/>.</summary>
     Cockpit,
+
+    /// <summary>Third person around the last axle, to place the tail. Long vehicles only, until the driver changes vehicle or gets out.</summary>
+    Rear,
 }
 
 /// <summary>
 /// SDL side of the player camera (<see cref="CameraMode.Player"/>): at the wheel, the chase or the
-/// cockpit view (V); on foot, a first-person walker (WASD, Shift runs, C crouches, Space jumps, held
+/// cockpit view, or the rear of a long vehicle (V); on foot, a first-person walker (WASD, Shift runs, C crouches, Space jumps, held
 /// keeps jumping) that
-/// can get into the vehicle it faces (E); C at the wheel gets out. One cursor state for all three
-/// views (<see cref="MouseLook"/>): Esc frees it, a click captures it again. Allocation-free per frame.
+/// can get into the vehicle it faces (E); C at the wheel gets out. One cursor state for all
+/// views (<see cref="MouseLook"/>): Esc frees it, a click captures it again, and so does getting in, out or into another vehicle. Allocation-free per frame.
 /// </summary>
 public sealed unsafe class PlayerController
 {
@@ -33,6 +36,7 @@ public sealed unsafe class PlayerController
 
     private readonly MouseLook _mouse;
     private const float PickupLength = 7f; // m. Longer vehicles are seen from farther.
+    private const float LongVehicle = 9f; // m. From there on, the rear has its own view.
 
     private readonly ChaseCameraLogic _chase = new();
     private readonly CockpitCameraLogic _cockpit = new();
@@ -52,12 +56,13 @@ public sealed unsafe class PlayerController
         _chase.GroundHeight = session.Terrain.SampleHeight;
     }
 
+    /// <summary>The view at the wheel. Kept from one vehicle to the next, but for <see cref="VehicleView.Rear"/>.</summary>
     public VehicleView View { get; private set; } = VehicleView.Chase;
 
     public bool OnFoot => _session.OnFoot;
 
     /// <summary>The view the player sees now.</summary>
-    public Camera Camera => OnFoot ? _footCamera : View == VehicleView.Chase ? _chaseCamera : _cockpitCamera;
+    public Camera Camera => OnFoot ? _footCamera : View == VehicleView.Cockpit ? _cockpitCamera : _chaseCamera;
 
     /// <inheritdoc cref="FreeCameraLogic.Captured"/>
     public bool Captured => _mouse.Captured;
@@ -70,11 +75,14 @@ public sealed unsafe class PlayerController
 
     private Vehicle Vehicle => _session.Fleet.Active;
 
+    private bool HasRearView => Vehicle.Definition.Chassis.Length >= LongVehicle;
+
     /// <summary>Follows another map: its vehicles, its player.</summary>
     public void Bind(MapSession session)
     {
         _session = session;
         _chase.GroundHeight = session.Terrain.SampleHeight;
+        LeaveRearView();
         _chase.Reset();
         _cockpit.Reset();
         _picker.Clear();
@@ -93,34 +101,49 @@ public sealed unsafe class PlayerController
     /// <summary>Another vehicle took the driver (Tab, reset): views start over behind and inside it.</summary>
     public void OnVehicleChanged()
     {
+        LeaveRearView();
         _chase.Reset();
         _cockpit.Reset();
     }
+
+    /// <summary>The rear view is for one manoeuvre: it is asked for again each time.</summary>
+    private void LeaveRearView() => View = View == VehicleView.Rear ? VehicleView.Chase : View;
 
     /// <param name="uiWantsMouse">True when the cursor is over the UI: presses and wheel are then ignored.</param>
     public void ProcessEvent(in SDL_Event e, bool uiWantsMouse)
     {
         _mouse.ProcessEvent(e, uiWantsMouse);
-        if ((SDL_EventType)e.type == SDL_EventType.SDL_EVENT_MOUSE_WHEEL && !uiWantsMouse && !OnFoot && View == VehicleView.Chase)
+        if ((SDL_EventType)e.type == SDL_EventType.SDL_EVENT_MOUSE_WHEEL && !uiWantsMouse && !OnFoot && View != VehicleView.Cockpit)
         {
             _chase.Zoom(e.wheel.y);
         }
     }
 
-    /// <summary>V: chase/cockpit. C: get out. E: get into the target. Space: jump. Returns true when used.</summary>
+    /// <summary>V: chase/cockpit/rear. C: get out. E: get into the target. Space: jump. Returns true when used.</summary>
     public bool HandleKey(SDL_Scancode key)
     {
         switch (key)
         {
             case SDL_Scancode.SDL_SCANCODE_V when !OnFoot:
-                View = View == VehicleView.Chase ? VehicleView.Cockpit : VehicleView.Chase;
+                View = View switch
+                {
+                    VehicleView.Chase => VehicleView.Cockpit,
+                    VehicleView.Cockpit when HasRearView => VehicleView.Rear,
+                    _ => VehicleView.Chase,
+                };
                 _cockpit.Reset();
                 return true;
             case SDL_Scancode.SDL_SCANCODE_C when !OnFoot:
                 ExitVehicle();
                 return true;
             case SDL_Scancode.SDL_SCANCODE_E when OnFoot:
-                return TryEnterTarget();
+                if (!TryEnterTarget())
+                {
+                    return false;
+                }
+
+                Capture();
+                return true;
             case SDL_Scancode.SDL_SCANCODE_SPACE when OnFoot:
                 _jumpPressed = true;
                 return true;
@@ -151,7 +174,16 @@ public sealed unsafe class PlayerController
         return true;
     }
 
-    /// <summary>Gets out of the vehicle, facing the way it faces.</summary>
+    /// <summary>Takes the wheel of the vehicle <paramref name="step"/> places further in the fleet, from another one or on foot. Captures the cursor.</summary>
+    public void SwitchVehicle(int step)
+    {
+        _session.EnterVehicle(_session.Fleet.ActiveIndex + step);
+        _picker.Clear();
+        OnVehicleChanged();
+        Capture();
+    }
+
+    /// <summary>Gets out of the vehicle, facing the way it faces. Captures the cursor.</summary>
     public void ExitVehicle()
     {
         var forward = Vector3.Transform(-Vector3.UnitZ, Vehicle.Body.Rotation);
@@ -162,6 +194,7 @@ public sealed unsafe class PlayerController
         _footCamera.Position = _session.Pedestrian.InterpolatedEye(1f);
         _crouchArmed = false;
         _picker.Clear();
+        Capture();
     }
 
     /// <summary>Puts the player on foot where <paramref name="view"/> is (eyes there), looking the same way: they fall from there.</summary>
@@ -233,13 +266,20 @@ public sealed unsafe class PlayerController
     {
         var look = shown && !OnFoot ? _mouse.TakeLook() : Vector2.Zero;
         Vehicle.InterpolateBody(alpha, out var position, out var rotation);
-        if (View == VehicleView.Chase && look != Vector2.Zero)
+        if (View != VehicleView.Cockpit && look != Vector2.Zero)
         {
             _chase.Orbit(look);
         }
 
+        var target = position;
         _chase.Setback = MathF.Max(Vehicle.Definition.Chassis.Length - PickupLength, 0f);
-        _chase.Update(ref _chaseCamera, position, Vector3.Transform(-Vector3.UnitZ, rotation), Vehicle.ForwardSpeed, dt);
+        if (View == VehicleView.Rear)
+        {
+            target += Vector3.Transform(new Vector3(0f, 0f, -Vehicle.Definition.Axles[^1].Forward), rotation);
+            _chase.Setback = 0f;
+        }
+
+        _chase.Update(ref _chaseCamera, target, Vector3.Transform(-Vector3.UnitZ, rotation), Vehicle.ForwardSpeed, dt);
         if (!OnFoot && View == VehicleView.Cockpit)
         {
             _cockpit.Look(look);

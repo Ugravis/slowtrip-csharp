@@ -87,6 +87,7 @@ public static unsafe class ControlsList
                 Row(Key(keys, SDL_Scancode.SDL_SCANCODE_C), TextId.ControlCrouch);
                 Group(TextId.GroupVehicle);
                 Row(Key(keys, SDL_Scancode.SDL_SCANCODE_E), TextId.InteractDrive);
+                Row("Tab"u8, TextId.ControlVehicle);
                 Group(TextId.GroupCamera);
                 Row(Key(keys, SDL_Scancode.SDL_SCANCODE_F), TextId.CameraFly);
                 break;
