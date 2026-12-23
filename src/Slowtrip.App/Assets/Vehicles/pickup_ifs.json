@@ -61,6 +61,16 @@
     "reverseGear": 3.4,
     "finalDrive": 3.73
   },
+  // Diesel. Long tank inside the left frame rail, ahead of the rear axle.
+  "fuel": {
+    "capacity": 80,
+    "idleRate": 0.8,
+    "perKilowattHour": 0.25,
+    "filler": { "offset": -0.96, "height": 1.1, "forward": -1.1 },
+    "tanks": [
+      { "offset": -0.2, "height": 0.67, "forward": -0.7, "length": 1.0, "width": 0.3, "thickness": 0.3 }
+    ]
+  },
   "driveline": { "fourWheelDrive": true, "diffLocks": true, "lowRangeRatio": 2.72, "lowRangeMaxGear": 3 },
   "tire": { "friction": 1.1, "lateralStiffness": 30 }
 }

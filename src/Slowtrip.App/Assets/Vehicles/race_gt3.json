@@ -70,6 +70,16 @@
     "converterStallRatio": 1.3,
     "stallRpm": 3800
   },
+  // Safety cell at the front, between the wheels' arms: a race car burns a lot, even idling.
+  "fuel": {
+    "capacity": 120,
+    "idleRate": 2.5,
+    "perKilowattHour": 0.35,
+    "filler": { "offset": -0.45, "height": 0.75, "forward": 1.2 },
+    "tanks": [
+      { "offset": 0, "height": 0.33, "forward": 1.35, "length": 0.6, "width": 0.64, "thickness": 0.34 }
+    ]
+  },
   "handling": { "steerRate": 3.2, "steerReturnRate": 5 },
   "tire": { "friction": 1.6, "lateralStiffness": 36, "longitudinalStiffness": 14, "ratedDeflection": 0.015, "treadDepth": 0.003 }
 }

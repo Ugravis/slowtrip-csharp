@@ -69,6 +69,7 @@ public static unsafe class ControlsList
                 Group(TextId.GroupVehicle);
                 Row(Key(keys, SDL_Scancode.SDL_SCANCODE_R), TextId.ControlRecover);
                 Row("Tab"u8, TextId.ControlVehicle);
+                Row(Key(keys, SDL_Scancode.SDL_SCANCODE_E), TextId.FuelPumpFill);
                 Row(Key(keys, SDL_Scancode.SDL_SCANCODE_C), TextId.ControlExit);
                 Group(TextId.GroupCamera);
                 Row(Key(keys, SDL_Scancode.SDL_SCANCODE_V), TextId.ControlView);

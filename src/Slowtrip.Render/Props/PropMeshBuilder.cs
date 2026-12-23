@@ -70,8 +70,11 @@ public ref struct PropMeshBuilder
         AddQuad(c[4], c[5], c[7], c[6], center, color); // +Z
     }
 
-    /// <summary>Box of half size <paramref name="halfExtents"/>, centred on the origin of <paramref name="transform"/>.</summary>
-    public void AddBox(in Matrix4x4 transform, Vector3 halfExtents, Vector3 color)
+    /// <summary>
+    /// Box of half size <paramref name="halfExtents"/>, centred on the origin of <paramref name="transform"/>.
+    /// <paramref name="bottom"/>: false for a translucent box standing on the ground, whose bottom would z-fight with it.
+    /// </summary>
+    public void AddBox(in Matrix4x4 transform, Vector3 halfExtents, Vector3 color, bool bottom = true)
     {
         Span<Vector3> c = stackalloc Vector3[8];
         for (var i = 0; i < 8; i++)
@@ -83,7 +86,11 @@ public ref struct PropMeshBuilder
         var center = transform.Translation;
         AddQuad(c[0], c[2], c[6], c[4], center, color); // -X
         AddQuad(c[1], c[3], c[7], c[5], center, color); // +X
-        AddQuad(c[0], c[1], c[5], c[4], center, color); // -Y
+        if (bottom)
+        {
+            AddQuad(c[0], c[1], c[5], c[4], center, color); // -Y
+        }
+
         AddQuad(c[2], c[3], c[7], c[6], center, color); // +Y
         AddQuad(c[0], c[1], c[3], c[2], center, color); // -Z
         AddQuad(c[4], c[5], c[7], c[6], center, color); // +Z

@@ -105,6 +105,17 @@
     "converterStallRatio": 1.7,
     "stallRpm": 1450
   },
+  // Diesel. A cylinder on each side, between the steered and the rear axles.
+  "fuel": {
+    "capacity": 600,
+    "idleRate": 3.5,
+    "perKilowattHour": 0.24,
+    "filler": { "offset": -1.275, "height": 1.5, "forward": 0.35 },
+    "tanks": [
+      { "shape": "Cylinder", "offset": -0.92, "height": 0.85, "forward": 0.8, "length": 1.55, "width": 0.52 },
+      { "shape": "Cylinder", "offset": 0.92, "height": 0.85, "forward": 0.8, "length": 1.55, "width": 0.52 }
+    ]
+  },
   "driveline": {
     "fourWheelDrive": true,
     "diffLocks": true,

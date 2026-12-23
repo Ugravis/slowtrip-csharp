@@ -42,6 +42,7 @@ public sealed unsafe class PlayerController
     private Camera _cockpitCamera = Camera.Create(Vector3.Zero, 0f, 0f);
     private Camera _footCamera = Camera.Create(Vector3.Zero, 0f, 0f);
     private bool _jumpPressed;
+    private bool _useArmed = true; // False from getting in with E until E is released: it would work a pump nearby.
     private bool _crouchArmed = true; // False from getting out with C until C is released.
 
     public PlayerController(SDL_Window* window, MapSession session)
@@ -138,12 +139,13 @@ public sealed unsafe class PlayerController
     /// <summary>Takes the wheel of <see cref="InteractionTarget"/>. False when there is none.</summary>
     public bool TryEnterTarget()
     {
-        if (_picker.Target < 0)
+        if (InteractionTarget < 0)
         {
             return false;
         }
 
-        _session.EnterVehicle(_picker.Target);
+        _session.EnterVehicle(InteractionTarget);
+        _useArmed = false;
         _picker.Clear();
         OnVehicleChanged();
         return true;
@@ -174,10 +176,13 @@ public sealed unsafe class PlayerController
 
     /// <summary>
     /// Before the simulation steps: driving keys into the vehicle, or on foot mouse look and walking
-    /// keys into the pedestrian. <paramref name="keyboardFree"/> false (a text field has focus) reads no key.
+    /// keys into the pedestrian; the use key (E, held). <paramref name="keyboardFree"/> false (a text field has focus) reads no key.
     /// </summary>
     public void ReadInput(bool keyboardFree)
     {
+        var useHeld = SDL_GetKeyboardState(null)[(int)SDL_Scancode.SDL_SCANCODE_E];
+        _useArmed |= !useHeld;
+        _session.UseHeld = keyboardFree && useHeld && _useArmed;
         if (!OnFoot)
         {
             Vehicle.Controls = keyboardFree ? VehicleInput.Read() : VehicleControls.None;
@@ -214,6 +219,7 @@ public sealed unsafe class PlayerController
     {
         Vehicle.Controls = VehicleControls.None;
         _session.Pedestrian.Input = default;
+        _session.UseHeld = false;
         _jumpPressed = false;
         _mouse.TakeLook();
     }

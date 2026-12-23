@@ -1,0 +1,23 @@
+using System.Numerics;
+
+namespace Slowtrip.Sim.Interactables;
+
+/// <summary>What the player can use on a map.</summary>
+public enum InteractableKind
+{
+    /// <summary>Fills the tank of a vehicle in range while used: see <see cref="FuelStation"/>.</summary>
+    FuelPump,
+}
+
+/// <summary>Something fixed on a map the player uses from nearby, at the wheel.</summary>
+/// <param name="Position">Its foot, on the ground, in world space.</param>
+/// <param name="Heading">Unit XZ direction it faces: where it is used from.</param>
+/// <param name="Range">A vehicle can use it this near, in meters.</param>
+public readonly record struct Interactable(InteractableKind Kind, Vector3 Position, Vector2 Heading, float Range)
+{
+    /// <summary>From its own space (X right, Y up, -Z where it faces, origin at its foot) to the world's.</summary>
+    public Quaternion Rotation => Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.Atan2(-Heading.X, -Heading.Y));
+
+    /// <summary>World position of a point of its own space.</summary>
+    public Vector3 ToWorld(Vector3 local) => Position + Vector3.Transform(local, Rotation);
+}

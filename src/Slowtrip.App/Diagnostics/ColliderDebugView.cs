@@ -89,6 +89,11 @@ public sealed class ColliderDebugView
             }
         }
 
+        foreach (var box in session.InteractableBoxes)
+        {
+            AddBox(box.Center, box.HalfExtents, box.Rotation, PropColor);
+        }
+
         if (session.OnFoot)
         {
             AddPedestrian(session.Pedestrian, alpha);

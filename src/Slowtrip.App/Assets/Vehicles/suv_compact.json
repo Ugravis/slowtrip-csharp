@@ -63,5 +63,15 @@
     "shiftDownRpm": 1700,
     "stallRpm": 2400
   },
+  // Flat tank across the car, under the rear seats, ahead of the rear wheels.
+  "fuel": {
+    "capacity": 50,
+    "idleRate": 0.7,
+    "perKilowattHour": 0.35,
+    "filler": { "offset": 0.91, "height": 0.85, "forward": -1.2 },
+    "tanks": [
+      { "offset": 0.25, "height": 0.42, "forward": -0.7, "length": 0.38, "width": 0.38, "thickness": 0.38 }
+    ]
+  },
   "tire": { "friction": 1.05, "lateralStiffness": 28, "ratedDeflection": 0.022, "treadDepth": 0.008 }
 }

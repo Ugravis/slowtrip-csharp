@@ -54,6 +54,16 @@ station, left of the spawn, has a pit and slopes up to platforms with a differen
 `--winch`). F8 (or `--anchors`) colours every anchor near: green offered, amber left out next to a better one,
 red out of reach, grey on the vehicle itself.
 
+Fuel: the panel at the bottom of the left column shows the litres left, a gauge and the consumption in litres per minute (mean of the last
+3 s, renewed every second). An engine burns its
+idle rate plus fuel in proportion to the power it delivers, so speed, slopes and soft ground count by themselves; it burns five
+times faster than a real one (`FuelConsumption.Pace`). Once working, four-wheel drive adds 35 %, the diff locks 25 %,
+low range 30 % and soft tires up to 20 % at the lowest pressure; they add up. Out of fuel, the engine stops and does not start
+again. The fuel station stands 70 m to the right of the spawn, on the Lab map only (the World holds nothing but the spawn): within
+its painted circle, hold E at the wheel to fill up, a popup shows the progress. An empty tank takes 15 s for a car and 20 s at most: large
+tanks get a higher flow. Tanks hanging below the body collide. The dev panel sets the fuel of the active vehicle; a restart
+fills every tank.
+
 On foot (first person, 1.80 m like the mannequin): WASD walk, Shift runs, C (held) crouches, Space
 jumps (held, it keeps jumping). Vehicles block you with their collision shape (lower body and cab, the
 same boxes as their physics), tilt included; you can stand on the roof, the hood or the bed.
@@ -100,7 +110,7 @@ dotnet publish src/Slowtrip.App -c Release -r <rid>   # win-x64, osx-arm64
 |---|---|
 | `src/Slowtrip.Sim` | Simulation. No reference to rendering, SDL or UI. Testable headless. |
 | `src/Slowtrip.Physics` | Jolt rigid-body physics (JoltPhysicsSharp): world, bodies, ray casts, terrain collider. No SDL, rendering or UI. |
-| `src/Slowtrip.Vehicles` | Vehicle simulation: JSON definitions (`src/Slowtrip.App/Assets/Vehicles`), suspensions, tires, powertrain, parking. Testable headless. |
+| `src/Slowtrip.Vehicles` | Vehicle simulation: JSON definitions (`src/Slowtrip.App/Assets/Vehicles`), suspensions, tires, powertrain, fuel, parking. Testable headless. |
 | `src/Slowtrip.Gameplay` | Player-scale gameplay: walking character (terrain, obstacle boxes), interaction targeting. Pure math, testable headless. |
 | `src/Slowtrip.Render` | SDL_GPU rendering (terrain, props, dev vehicles, Dear ImGui). Reads sim state, never writes it. |
 | `src/Slowtrip.App` | Entry point, window, main loop, input, debug overlay. |

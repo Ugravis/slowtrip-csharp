@@ -33,6 +33,8 @@ public sealed record VehicleDefinition
 
     public required PowertrainDefinition Powertrain { get; init; }
 
+    public required FuelDefinition Fuel { get; init; }
+
     /// <summary>Driver-selectable driveline options; none fitted by default.</summary>
     public DrivelineDefinition Driveline { get; set; } = new();
 
