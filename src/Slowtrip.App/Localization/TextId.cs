@@ -359,6 +359,8 @@ public enum TextId
     BlueprintPartTailLamps,
     BlueprintPartWinch,
     BlueprintPartTowPoint,
+    BlueprintPartSeat,
+    BlueprintPartSteeringWheel,
     BlueprintIndependent,
     BlueprintSolidAxle,
     BlueprintBogie,

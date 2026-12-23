@@ -56,8 +56,8 @@ public sealed class BlueprintPage : IDisposable
     public BlueprintPage(GpuContext gpu)
     {
         _filter = new BlueprintFilter(_catalog);
-        _holograms = new HologramRenderer(gpu, count: 3);
-        _film = new BlueprintFilm(_holograms[2]);
+        _holograms = new HologramRenderer(gpu, count: 4);
+        _film = new BlueprintFilm(_holograms[2], _holograms[3]);
         _main = new BlueprintStage(_holograms[0]);
         _beside = new BlueprintStage(_holograms[1]);
         _blueprints = new VehicleBlueprint?[_catalog.Definitions.Length];
