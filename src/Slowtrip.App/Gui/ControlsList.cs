@@ -117,6 +117,8 @@ public static unsafe class ControlsList
             Row(Key(keys, SDL_Scancode.SDL_SCANCODE_X), TextId.ControlQuickMenu);
         }
 
+        Row(Key(keys, SDL_Scancode.SDL_SCANCODE_B), TextId.BlueprintTitle);
+
         Row(Join(keys, Mac ? "Cmd"u8 : "Ctrl"u8, "|&|"u8, SDL_Scancode.SDL_SCANCODE_R), TextId.MenuRestart);
         Row(Mac ? "Cmd|&|+|-|0"u8 : "Ctrl|&|+|-|0"u8, TextId.UiZoom);
     }

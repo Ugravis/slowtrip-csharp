@@ -18,6 +18,9 @@ public sealed record GameOptions(MapKind Map, ulong Seed)
     /// <summary>Keeps the quick menu open without holding X (benchmarks, dev).</summary>
     public bool ShowQuickMenu { get; init; }
 
+    /// <summary>Opens the blueprints first, over the start menu or the game (benchmarks, dev).</summary>
+    public bool ShowBlueprints { get; init; }
+
     /// <summary>Winch anchors with their verdicts (same as F8).</summary>
     public bool ShowAnchors { get; init; }
 

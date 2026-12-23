@@ -129,6 +129,9 @@ public sealed unsafe partial class GameWorld : IDisposable
 
     private TerrainMap Terrain => _active.Terrain;
 
+    /// <summary>The vehicle driven, or the last one.</summary>
+    public Vehicle PlayerVehicle => ActiveVehicle;
+
     private Vehicle ActiveVehicle => _active.Fleet.Active;
 
     /// <summary>Input, fixed-step simulation and cameras for one frame of <paramref name="dt"/> seconds.</summary>

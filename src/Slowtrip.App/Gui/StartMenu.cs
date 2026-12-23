@@ -7,10 +7,11 @@ public enum StartMenuAction
 {
     None,
     Play,
+    Blueprints,
     Quit,
 }
 
-/// <summary>Start menu: game name, Play, Settings, Controls, Quit (no confirmation) and the credits. Allocation-free.</summary>
+/// <summary>Start menu: game name, Play, Blueprints, Settings, Controls, Quit (no confirmation) and the credits. Allocation-free.</summary>
 public sealed class StartMenu
 {
     private enum Page
@@ -64,6 +65,11 @@ public sealed class StartMenu
         if (MenuWidgets.Button(LucideIcons.Play, UiText.Label(TextId.MenuPlay), MenuButtonStyle.Primary))
         {
             action = StartMenuAction.Play;
+        }
+
+        if (MenuWidgets.Button(LucideIcons.DraftingCompass, UiText.Label(TextId.BlueprintTitle)))
+        {
+            action = StartMenuAction.Blueprints;
         }
 
         if (MenuWidgets.Button(LucideIcons.Settings, UiText.Label(TextId.MenuSettings)))

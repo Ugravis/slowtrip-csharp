@@ -14,7 +14,7 @@ namespace Slowtrip.App;
 
 /// <summary>
 /// Owns the window and runs the main loop: input, then the start menu, the game
-/// (<see cref="GameWorld"/>) or the pause menu over it, then render.
+/// (<see cref="GameWorld"/>), the pause menu over it or the blueprints instead of it, then render.
 /// </summary>
 public sealed unsafe class Game : IDisposable
 {
@@ -26,6 +26,7 @@ public sealed unsafe class Game : IDisposable
         StartMenu,
         Playing,
         Paused,
+        Blueprints,
     }
 
     private readonly SDL_Window* _window;
@@ -39,7 +40,9 @@ public sealed unsafe class Game : IDisposable
     private readonly StartMenu _startMenu = new();
     private readonly PauseMenu _pauseMenu = new();
     private GameWorld? _world; // Created on the first Play, then kept: Play again starts a new game in it.
+    private BlueprintPage? _blueprints; // Created when first opened.
     private Screen _screen = Screen.StartMenu;
+    private Screen _behindBlueprints; // Where they were opened from, and go back to.
     private bool _running = true;
     private bool _menusWarmed;
     private bool _captureOnFocus; // macOS ignores relative mode before the window has focus.
@@ -71,6 +74,11 @@ public sealed unsafe class Game : IDisposable
         {
             Play();
             _captureOnFocus = true;
+        }
+
+        if (options.ShowBlueprints)
+        {
+            OpenBlueprints();
         }
     }
 
@@ -109,7 +117,7 @@ public sealed unsafe class Game : IDisposable
             _uiScale.ApplyRequest();
             var updateStart = Stopwatch.GetTimestamp();
             var dt = (float)Math.Min(frameSeconds, MaxFrameSeconds);
-            var world = _screen == Screen.StartMenu ? null : _world;
+            var world = _screen is Screen.StartMenu or Screen.Blueprints ? null : _world;
             // Not after a background wait either: that time was not played.
             if (_screen == Screen.Playing && !_frozen && !wasIdle)
             {
@@ -119,14 +127,14 @@ public sealed unsafe class Game : IDisposable
             world?.PrepareScene();
             _guiPlatform.NewFrame(dt, _screen == Screen.Playing && world!.OwnsMouse);
             world?.DrawUi(_stats, hud: _screen == Screen.Playing);
-            DrawMenus();
+            DrawMenus(dt);
             ImGui.Render();
             var updateMs = Stopwatch.GetElapsedTime(updateStart).TotalMilliseconds;
 
             _frameRenderer.DrawScene = world != null;
             var timings = _frameRenderer.Render(world?.Camera ?? default, ImGui.GetDrawData());
             // Performance statistics describe play: paused, background and resuming frames stay out.
-            if (!idle && !wasIdle && !_frozen && _screen != Screen.Paused)
+            if (!idle && !wasIdle && !_frozen && (_screen is Screen.StartMenu or Screen.Playing || !_autoPause))
             {
                 _stats.Record(frameSeconds, updateMs, timings.RecordMs, timings.SwapchainWaitMs, timings.SubmitMs);
             }
@@ -145,6 +153,7 @@ public sealed unsafe class Game : IDisposable
     public void Dispose()
     {
         _world?.Dispose();
+        _blueprints?.Dispose();
         _frameRenderer.Dispose();
         _guiRenderer.Dispose();
         _guiPlatform.Dispose();
@@ -153,7 +162,7 @@ public sealed unsafe class Game : IDisposable
         SDL_Quit();
     }
 
-    private void DrawMenus()
+    private void DrawMenus(float dt)
     {
         switch (_screen)
         {
@@ -162,6 +171,9 @@ public sealed unsafe class Game : IDisposable
                 {
                     case StartMenuAction.Play:
                         Play();
+                        break;
+                    case StartMenuAction.Blueprints:
+                        OpenBlueprints();
                         break;
                     case StartMenuAction.Quit:
                         _running = false;
@@ -175,6 +187,9 @@ public sealed unsafe class Game : IDisposable
                     case PauseMenuAction.Resume:
                         Resume();
                         break;
+                    case PauseMenuAction.Blueprints:
+                        OpenBlueprints();
+                        break;
                     case PauseMenuAction.Restart:
                         _world.Restart(); // Captures the cursor: a new start, at the wheel.
                         _screen = Screen.Playing;
@@ -182,6 +197,13 @@ public sealed unsafe class Game : IDisposable
                     case PauseMenuAction.QuitToStartMenu:
                         _screen = Screen.StartMenu;
                         break;
+                }
+
+                break;
+            case Screen.Blueprints:
+                if (_blueprints!.Draw(dt))
+                {
+                    CloseBlueprints();
                 }
 
                 break;
@@ -216,6 +238,73 @@ public sealed unsafe class Game : IDisposable
     {
         _screen = Screen.Playing;
         _world!.Resume();
+    }
+
+    /// <summary>The blueprints, on the vehicle driven when opened from a game, which holds still meanwhile.</summary>
+    private void OpenBlueprints()
+    {
+        if (_blueprints == null)
+        {
+            _blueprints = new BlueprintPage(_gpu);
+            _frameRenderer.Hologram = _blueprints.Hologram;
+        }
+
+        _behindBlueprints = _screen;
+        if (_screen == Screen.StartMenu)
+        {
+            _blueprints.Open();
+        }
+        else
+        {
+            if (_screen == Screen.Playing)
+            {
+                _world!.Pause();
+            }
+
+            var vehicle = _world!.PlayerVehicle;
+            _blueprints.Open(vehicle.Definition.Id, vehicle.FourWheelDrive);
+        }
+
+        _screen = Screen.Blueprints;
+    }
+
+    private void CloseBlueprints()
+    {
+        _blueprints!.Close();
+        _screen = _behindBlueprints;
+        if (_screen == Screen.Playing)
+        {
+            _world!.Resume();
+        }
+    }
+
+    /// <summary>B: opens the blueprints from a game, closes them from anywhere.</summary>
+    private bool HandleBlueprintKey(in SDL_KeyboardEvent key)
+    {
+        if (_screen == Screen.Blueprints)
+        {
+            if (ImGui.GetIO().WantTextInput)
+            {
+                return false; // A value being typed.
+            }
+
+            if (key.scancode == SDL_Scancode.SDL_SCANCODE_B && !key.repeat)
+            {
+                CloseBlueprints();
+                return true;
+            }
+
+            return _blueprints!.HandleKey(key.scancode);
+        }
+
+        if (_screen != Screen.Playing || key.scancode != SDL_Scancode.SDL_SCANCODE_B || key.repeat
+            || (key.mod & (SDL_Keymod.SDL_KMOD_GUI | SDL_Keymod.SDL_KMOD_CTRL)) != 0 || _world!.QuickMenuOpen || ImGui.GetIO().WantCaptureKeyboard)
+        {
+            return false;
+        }
+
+        OpenBlueprints();
+        return true;
     }
 
     /// <summary>The window lost the focus in game: everything holds still, without a menu.</summary>
@@ -265,6 +354,14 @@ public sealed unsafe class Game : IDisposable
                 }
 
                 return true;
+            case Screen.Blueprints:
+                if (ImGui.GetIO().WantTextInput)
+                {
+                    return false;
+                }
+
+                CloseBlueprints();
+                return true;
             default:
                 _startMenu.Back();
                 return true;
@@ -281,6 +378,11 @@ public sealed unsafe class Game : IDisposable
             var type = (SDL_EventType)e.type;
             if (type == SDL_EventType.SDL_EVENT_KEY_DOWN && e.key.scancode == SDL_Scancode.SDL_SCANCODE_ESCAPE && !e.key.repeat
                 && HandleEscape())
+            {
+                continue;
+            }
+
+            if (type == SDL_EventType.SDL_EVENT_KEY_DOWN && HandleBlueprintKey(e.key))
             {
                 continue;
             }

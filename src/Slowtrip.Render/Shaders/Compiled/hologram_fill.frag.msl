@@ -1,0 +1,47 @@
+#include <metal_stdlib>
+#include <simd/simd.h>
+
+using namespace metal;
+
+struct HologramFrame
+{
+    float4x4 ViewProj;
+    float4 EyeTime;
+    float4 Source;
+    float4 Screen;
+};
+
+struct Frame
+{
+    HologramFrame frame;
+};
+
+struct main0_out
+{
+    float4 _entryPointOutput [[color(0)]];
+};
+
+struct main0_in
+{
+    float3 input_World [[user(locn0)]];
+    float3 input_Normal [[user(locn1)]];
+    float4 input_Color [[user(locn2), flat]];
+    float4 input_State [[user(locn3), flat]];
+};
+
+fragment main0_out main0(main0_in in [[stage_in]], constant Frame& _87 [[buffer(0)]], float4 gl_FragCoord [[position]])
+{
+    main0_out out = {};
+    float _346 = _87.frame.Screen.w - in.input_World.y;
+    float _353 = (_346 < 0.0) ? (-1.0) : exp(_346 * (-14.0));
+    if (_353 < 0.0)
+    {
+        discard_fragment();
+    }
+    float _273 = powr(1.0 - abs(dot(fast::normalize(in.input_Normal), fast::normalize(_87.frame.EyeTime.xyz - in.input_World))), 2.5);
+    float4 _379 = _87.frame.EyeTime;
+    float4 _380 = _87.frame.Source;
+    out._entryPointOutput = float4((in.input_Color.xyz * in.input_Color.w) * (((((in.input_State.z * (0.3499999940395355224609375 + (1.60000002384185791015625 * _273))) * (1.0 + (2.2000000476837158203125 * in.input_State.x))) * (0.819999992847442626953125 + (0.180000007152557373046875 * sin(((gl_FragCoord.y * 1.57079994678497314453125) / _87.frame.Screen.z) - (_87.frame.EyeTime.w * 5.0))))) + (((in.input_State.y * _380.w) * powr(0.5 + (0.5 * cos(6.283185482025146484375 * ((distance(in.input_World, _87.frame.Source.xyz) * 0.60000002384185791015625) - (_379.w * 0.89999997615814208984375)))), 6.0)) * (0.119999997317790985107421875 + (0.300000011920928955078125 * _273)))) + ((_353 * 0.3499999940395355224609375) * in.input_State.z)), 0.0);
+    return out;
+}
+

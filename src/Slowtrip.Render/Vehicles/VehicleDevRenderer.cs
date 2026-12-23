@@ -42,11 +42,12 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
     private const float TankAlpha = 0.08f;
     private const float FlapHalfDepth = 0.012f;
     private const int MaxTanksPerVehicle = 4;
-    private const int TankSegments = 16;
+    internal const int TankSegments = 16;
     private const float RailHeight = 0.11f;
     private const float RailInner = 0.40f;
     private const float RailOuter = UnderbodyPart.FrameHalfWidth;
     private const float CrossmemberLength = 0.09f;
+    internal const int MaxFrameBoxes = 4 + (MaxWheelsPerVehicle / 2);
     private const float FrameInset = 0.10f; // Rails end this far inside the body, front and rear.
     private const float SpringX = 0.55f; // Independent corners: coil spring axis, just outside the rails.
 
@@ -518,7 +519,7 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
     }
 
     /// <summary>Local X onto the vehicle's length, at <paramref name="center"/>.</summary>
-    private static Matrix4x4 LyingAlong(Vector3 center) => Matrix4x4.CreateRotationY(MathF.PI * 0.5f) * Matrix4x4.CreateTranslation(center);
+    internal static Matrix4x4 LyingAlong(Vector3 center) => Matrix4x4.CreateRotationY(MathF.PI * 0.5f) * Matrix4x4.CreateTranslation(center);
 
     /// <summary>Lamp faces: head and tail lamps glow while the headlights are on.</summary>
     private static void AddLamps(ref PropMeshBuilder solid, Vehicle vehicle, in Matrix4x4 world)
@@ -535,7 +536,7 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
         solid.Emissive = false;
     }
 
-    private static void AddLamp(ref PropMeshBuilder solid, LampDefinition lamp, float side, in Matrix4x4 world, Vector3 color) =>
+    internal static void AddLamp(ref PropMeshBuilder solid, LampDefinition lamp, float side, in Matrix4x4 world, Vector3 color) =>
         solid.AddBox(Matrix4x4.CreateTranslation(lamp.Position(side)) * world, new Vector3(lamp.Width * 0.5f, lamp.FaceHeight * 0.5f, lamp.Depth * 0.5f), color);
 
     /// <summary>One spot per headlamp, pitched down by <see cref="LightsDefinition.HeadPitch"/>.</summary>
@@ -600,32 +601,42 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
     /// <summary>Ladder frame under the body: two rails, crossmembers at both ends and over each axle.</summary>
     private void AddFrame(ref PropMeshBuilder shell, VehicleDefinition d, in Matrix4x4 world)
     {
+        Span<PartBox> boxes = stackalloc PartBox[MaxFrameBoxes];
+        foreach (ref readonly var box in boxes[..FrameBoxes(d, boxes)])
+        {
+            shell.AddBox(Matrix4x4.CreateTranslation(box.Center) * world, box.HalfExtents, FrameColor);
+            AddEdges(world, box.Min, box.Max, FrameEdgeColor);
+        }
+    }
+
+    /// <summary>Two rails, then the crossmembers at both ends and over each axle. Returns how many boxes were written, at most <see cref="MaxFrameBoxes"/>.</summary>
+    internal static int FrameBoxes(VehicleDefinition d, Span<PartBox> boxes)
+    {
         var c = d.Chassis;
         var top = d.FrameTop;
         var bottom = top - RailHeight;
         var front = -c.BodyForward - (c.Length * 0.5f) + FrameInset;
         var rear = -c.BodyForward + (c.Length * 0.5f) - FrameInset;
-        AddFrameBox(ref shell, world, new Vector3(-RailOuter, bottom, front), new Vector3(-RailInner, top, rear));
-        AddFrameBox(ref shell, world, new Vector3(RailInner, bottom, front), new Vector3(RailOuter, top, rear));
-        AddCrossmember(ref shell, world, front + (CrossmemberLength * 0.5f), bottom, top);
-        AddCrossmember(ref shell, world, rear - (CrossmemberLength * 0.5f), bottom, top);
+        var count = 0;
+        boxes[count++] = Between(new Vector3(-RailOuter, bottom, front), new Vector3(-RailInner, top, rear));
+        boxes[count++] = Between(new Vector3(RailInner, bottom, front), new Vector3(RailOuter, top, rear));
+        boxes[count++] = Crossmember(front + (CrossmemberLength * 0.5f));
+        boxes[count++] = Crossmember(rear - (CrossmemberLength * 0.5f));
         foreach (var axle in d.Axles)
         {
-            AddCrossmember(ref shell, world, -axle.Forward, bottom, top);
+            boxes[count++] = Crossmember(-axle.Forward);
         }
-    }
 
-    private void AddCrossmember(ref PropMeshBuilder shell, in Matrix4x4 world, float z, float bottom, float top) =>
-        AddFrameBox(ref shell, world, new Vector3(-RailInner, bottom, z - (CrossmemberLength * 0.5f)), new Vector3(RailInner, top, z + (CrossmemberLength * 0.5f)));
+        return count;
+
+        PartBox Crossmember(float z) =>
+            Between(new Vector3(-RailInner, bottom, z - (CrossmemberLength * 0.5f)), new Vector3(RailInner, top, z + (CrossmemberLength * 0.5f)));
+
+        static PartBox Between(Vector3 min, Vector3 max) => new((min + max) * 0.5f, (max - min) * 0.5f);
+    }
 
     /// <summary>Top of the coil springs: towers rising a little above the rails.</summary>
     private static float SpringTop(VehicleDefinition d) => d.FrameTop + 0.12f;
-
-    private void AddFrameBox(ref PropMeshBuilder shell, in Matrix4x4 world, Vector3 min, Vector3 max)
-    {
-        shell.AddBox(Matrix4x4.CreateTranslation((min + max) * 0.5f) * world, (max - min) * 0.5f, FrameColor);
-        AddEdges(world, min, max, FrameEdgeColor);
-    }
 
     /// <summary>The 12 edges of the box <paramref name="min"/>..<paramref name="max"/>, in vehicle space.</summary>
     private void AddEdges(in Matrix4x4 world, Vector3 min, Vector3 max, uint color)
@@ -648,7 +659,7 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
         }
     }
 
-    private static void AddAxle(ref PropMeshBuilder solid, ref PropMeshBuilder shell, VehicleDefinition d, int axleIndex, ReadOnlySpan<WheelPose> wheels, ReadOnlySpan<WheelLayout> layout, Vector3 differentialColor, in Matrix4x4 world)
+    internal static void AddAxle(ref PropMeshBuilder solid, ref PropMeshBuilder shell, VehicleDefinition d, int axleIndex, ReadOnlySpan<WheelPose> wheels, scoped ReadOnlySpan<WheelLayout> layout, Vector3 differentialColor, in Matrix4x4 world)
     {
         var axle = d.Axles[axleIndex];
         ref readonly var left = ref wheels[axleIndex * 2];
@@ -743,7 +754,7 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
     /// pack rocks as one axle rises and the other drops, and flattens under load. Torque rods hold each axle:
     /// one per side below, two in a V above the differential. <paramref name="first"/>: the front axle of the pair.
     /// </summary>
-    private static void AddBogie(ref PropMeshBuilder solid, ref PropMeshBuilder shell, VehicleDefinition d, int first, ReadOnlySpan<WheelPose> wheels, in Matrix4x4 world)
+    internal static void AddBogie(ref PropMeshBuilder solid, ref PropMeshBuilder shell, VehicleDefinition d, int first, ReadOnlySpan<WheelPose> wheels, in Matrix4x4 world)
     {
         const int Leaves = 8;
         const int Segments = 12;

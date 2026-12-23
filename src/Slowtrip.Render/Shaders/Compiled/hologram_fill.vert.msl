@@ -1,0 +1,58 @@
+#include <metal_stdlib>
+#include <simd/simd.h>
+
+using namespace metal;
+
+struct Part
+{
+    float4x4 World;
+    float4 Color;
+    float4 State;
+};
+
+struct Parts
+{
+    Part parts[96];
+};
+
+struct HologramFrame
+{
+    float4x4 ViewProj;
+    float4 EyeTime;
+    float4 Source;
+    float4 Screen;
+};
+
+struct Frame
+{
+    HologramFrame frame;
+};
+
+struct main0_out
+{
+    float3 _entryPointOutput_World [[user(locn0)]];
+    float3 _entryPointOutput_Normal [[user(locn1)]];
+    float4 _entryPointOutput_Color [[user(locn2)]];
+    float4 _entryPointOutput_State [[user(locn3)]];
+    float4 gl_Position [[position]];
+};
+
+struct main0_in
+{
+    float3 input_Position [[attribute(0)]];
+    float4 input_Normal [[attribute(1)]];
+    uint input_Part [[attribute(2)]];
+};
+
+vertex main0_out main0(main0_in in [[stage_in]], constant Frame& _68 [[buffer(0)]], constant Parts& _26 [[buffer(1)]])
+{
+    main0_out out = {};
+    float4 _158 = _26.parts[in.input_Part].World * float4(in.input_Position, 1.0);
+    out.gl_Position = _68.frame.ViewProj * float4(_158.xyz, 1.0);
+    out._entryPointOutput_World = _158.xyz;
+    out._entryPointOutput_Normal = (_26.parts[in.input_Part].World * float4(in.input_Normal.xyz, 0.0)).xyz;
+    out._entryPointOutput_Color = _26.parts[in.input_Part].Color;
+    out._entryPointOutput_State = _26.parts[in.input_Part].State;
+    return out;
+}
+

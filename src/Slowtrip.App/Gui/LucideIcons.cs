@@ -117,6 +117,9 @@ public static unsafe class LucideIcons
     /// <summary>Infinity: a stock without limit.</summary>
     public static ReadOnlySpan<byte> Infinity => "\uE1E7"u8;
 
+    /// <summary>Drafting compass: blueprints.</summary>
+    public static ReadOnlySpan<byte> DraftingCompass => "\uE527"u8;
+
     /// <summary>Merges the embedded icon font into the last added font. Call once, at startup.</summary>
     /// <param name="size">Size of the font merged into, in pixels.</param>
     public static void MergeInto(ImFontAtlasPtr atlas, float size)

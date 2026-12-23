@@ -98,6 +98,12 @@ gearbox, transfer case and propshafts follow from its layout (`Longitudinal`, `T
 (`DrivetrainLayout`). Shafts turn with their wheels, times the final drive; the axles left out in two-wheel drive are grey and
 still, a locked differential is red. Above some 30 km/h the stripes of the propshafts blur into one colour: they would seem to turn backwards.
 
+Blueprints: B in game (which holds still meanwhile), or the entry of the start and pause menus, shows every vehicle as a hologram, on the one
+driven when opened from a game. Drag to turn it, wheel to zoom, up and down for another vehicle, space to stop its rotation; B or Esc closes.
+The bar gives plans from the side, the front, above and underneath, the dimensions, an exploded view, and the drivetrain running, with the
+engine's power flowing to the driven wheels, in two- or four-wheel drive. Pointing at a part names it; a click shows its layer alone. The parts are those of the
+game (`VehicleBlueprint`), so a new vehicle's JSON is enough to get its blueprint. `--blueprints` starts there.
+
 On foot (first person, 1.80 m like the mannequin): WASD walk, Shift runs, C (held) crouches, Space
 jumps (held, it keeps jumping). Vehicles block you with their collision shape (lower body and cab, the
 same boxes as their physics), tilt included; you can stand on the roof, the hood or the bed.

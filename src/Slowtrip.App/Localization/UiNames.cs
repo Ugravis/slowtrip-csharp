@@ -3,6 +3,8 @@ using Slowtrip.Sim.Anchors;
 using Slowtrip.Sim.Cargo;
 using Slowtrip.Sim.Courses;
 using Slowtrip.Sim.Terrain;
+using Slowtrip.Vehicles.Display;
+using LayerKind = Slowtrip.Vehicles.Display.BlueprintLayer;
 
 namespace Slowtrip.App.Localization;
 
@@ -36,6 +38,43 @@ public static class UiNames
         CargoKind.SupplyPallet => TextId.CargoSupplyPallet,
         CargoKind.SpareParts => TextId.CargoSpareParts,
         _ => TextId.CargoRockSamples,
+    };
+
+    public static TextId BlueprintLayer(LayerKind layer) => layer switch
+    {
+        LayerKind.Body => TextId.BlueprintLayerBody,
+        LayerKind.Frame => TextId.BlueprintLayerFrame,
+        LayerKind.Engine => TextId.BlueprintLayerEngine,
+        LayerKind.Drivetrain => TextId.BlueprintLayerDrivetrain,
+        LayerKind.RunningGear => TextId.BlueprintLayerRunningGear,
+        LayerKind.Storage => TextId.BlueprintLayerStorage,
+        _ => TextId.BlueprintLayerEquipment,
+    };
+
+    public static TextId BlueprintPart(BlueprintPartKind part) => part switch
+    {
+        BlueprintPartKind.Body => TextId.BlueprintPartBody,
+        BlueprintPartKind.Cab => TextId.BlueprintPartCab,
+        BlueprintPartKind.Frame => TextId.BlueprintPartFrame,
+        BlueprintPartKind.EngineBay => TextId.BlueprintPartEngineBay,
+        BlueprintPartKind.Engine => TextId.BlueprintPartEngine,
+        BlueprintPartKind.Radiator => TextId.BlueprintPartRadiator,
+        BlueprintPartKind.Battery => TextId.BlueprintPartBattery,
+        BlueprintPartKind.Exhaust => TextId.BlueprintPartExhaust,
+        BlueprintPartKind.Gearbox => TextId.BlueprintPartGearbox,
+        BlueprintPartKind.TransferCase => TextId.BlueprintPartTransferCase,
+        BlueprintPartKind.InputShaft => TextId.BlueprintPartInputShaft,
+        BlueprintPartKind.Propshaft => TextId.BlueprintPartPropshaft,
+        BlueprintPartKind.HalfShaft => TextId.BlueprintPartHalfShaft,
+        BlueprintPartKind.Differential => TextId.BlueprintPartDifferential,
+        BlueprintPartKind.Suspension => TextId.BlueprintPartSuspension,
+        BlueprintPartKind.Wheel => TextId.BlueprintPartWheel,
+        BlueprintPartKind.FuelTank => TextId.BlueprintPartFuelTank,
+        BlueprintPartKind.Cargo => TextId.BlueprintPartCargo,
+        BlueprintPartKind.Headlamps => TextId.BlueprintPartHeadlamps,
+        BlueprintPartKind.TailLamps => TextId.BlueprintPartTailLamps,
+        BlueprintPartKind.Winch => TextId.BlueprintPartWinch,
+        _ => TextId.BlueprintPartTowPoint,
     };
 
     public static TextId ViewMode(TerrainViewMode mode) => mode switch
