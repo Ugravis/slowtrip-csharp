@@ -54,7 +54,7 @@ station, left of the spawn, has a pit and slopes up to platforms with a differen
 `--winch`). F8 (or `--anchors`) colours every anchor near: green offered, amber left out next to a better one,
 red out of reach, grey on the vehicle itself.
 
-Fuel: the panel at the bottom of the left column shows the litres left, a gauge and the consumption in litres per minute (mean of the last
+Fuel: the "Condition" panel at the bottom of the left column shows the litres left, a gauge and the consumption in litres per minute (mean of the last
 3 s, renewed every second). An engine burns its
 idle rate plus fuel in proportion to the power it delivers, so speed, slopes and soft ground count by themselves; it burns five
 times faster than a real one (`FuelConsumption.Pace`). Once working, four-wheel drive adds 35 %, the diff locks 25 %,
@@ -63,6 +63,19 @@ again. The fuel station stands 70 m to the right of the spawn, on the Lab map on
 its painted circle, hold E at the wheel to fill up, a popup shows the progress. An empty tank takes 15 s for a car and 20 s at most: large
 tanks get a higher flow. Tanks hanging below the body collide. The dev panel sets the fuel of the active vehicle; a restart
 fills every tank.
+
+Damage: the same panel counts the damage points out of what the vehicle takes (`durability` in its JSON: 600 for the GT3, 1000 for
+the heavy pickups, 1500 for the 6x6, 2000 for the 10x10...). A hit costs the same points to all of them, by the speed it takes away:
+nothing up to 1.5 m/s, then with its square: about 60 points at 6 m/s, 170 at 9. One impact costs 300 points at most for a durability
+of 1000, doubling for each 1000 more (424 for the 6x6, 600 for the 10x10). Hits of the body, the rims and the parts under it count, and suspensions
+bottoming out: landing from about 4.5 m/s (a 1 m fall) for independent ones, 5.5 to 7 for beam axles. Only the static world hurts: other vehicles
+and loose props cost nothing. Crawling over obstacles is free. No contact callback: whatever the physics step does to a
+body's velocity beyond the forces applied is contacts (`Vehicle.Damage.cs`). From 80 % the engine loses 15 to 50 % of its power
+and stalls, every 40 s then every 10 s on average: I starts it again. A hit never breaks the engine at once: it leaves one point (999 out of 1000), a last chance; the next one
+breaks the engine, which does not start until repaired. Short messages under the station bar tell the points of the last impact, a stall, a broken engine or a repair;
+their bottom edge shows the time they have left. The repair station, an open-air bay
+between the fuel station and the lanes of the Lab, repairs everything at a press of E at the wheel; tow a broken vehicle there with another one. The dev panel sets
+the damage of the active vehicle; R (recover) neither hurts nor repairs, a restart repairs every vehicle.
 
 On foot (first person, 1.80 m like the mannequin): WASD walk, Shift runs, C (held) crouches, Space
 jumps (held, it keeps jumping). Vehicles block you with their collision shape (lower body and cab, the
@@ -110,7 +123,7 @@ dotnet publish src/Slowtrip.App -c Release -r <rid>   # win-x64, osx-arm64
 |---|---|
 | `src/Slowtrip.Sim` | Simulation. No reference to rendering, SDL or UI. Testable headless. |
 | `src/Slowtrip.Physics` | Jolt rigid-body physics (JoltPhysicsSharp): world, bodies, ray casts, terrain collider. No SDL, rendering or UI. |
-| `src/Slowtrip.Vehicles` | Vehicle simulation: JSON definitions (`src/Slowtrip.App/Assets/Vehicles`), suspensions, tires, powertrain, fuel, parking. Testable headless. |
+| `src/Slowtrip.Vehicles` | Vehicle simulation: JSON definitions (`src/Slowtrip.App/Assets/Vehicles`), suspensions, tires, powertrain, fuel, damage, parking. Testable headless. |
 | `src/Slowtrip.Gameplay` | Player-scale gameplay: walking character (terrain, obstacle boxes), interaction targeting. Pure math, testable headless. |
 | `src/Slowtrip.Render` | SDL_GPU rendering (terrain, props, dev vehicles, Dear ImGui). Reads sim state, never writes it. |
 | `src/Slowtrip.App` | Entry point, window, main loop, input, debug overlay. |
