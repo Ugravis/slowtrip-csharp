@@ -24,6 +24,9 @@ public sealed record GameOptions(MapKind Map, ulong Seed)
     /// <summary>Starts at the Lab's winching station with the winch panel open (benchmarks, dev).</summary>
     public bool StartAtWinches { get; init; }
 
+    /// <summary>Starts at the Lab's supply depot, half loaded, with the cargo panel open (benchmarks, dev).</summary>
+    public bool StartAtCargo { get; init; }
+
     public TerrainViewMode View { get; init; }
 
     public bool Contours { get; init; }

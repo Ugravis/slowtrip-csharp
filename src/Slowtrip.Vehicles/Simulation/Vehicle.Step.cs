@@ -41,6 +41,7 @@ public sealed partial class Vehicle
     /// </summary>
     public void Step(PhysicsWorld world, float dt)
     {
+        WeighCargo();
         UpdatePressure(dt);
         BurnFuel(dt);
         WearEngine(dt);
@@ -117,7 +118,7 @@ public sealed partial class Vehicle
 
         meanOmega /= Math.Max(drivenWheels, 1);
         UpdateLaunch(dt);
-        var torque = Powertrain.Step(ref _powertrain, Definition.Powertrain, Throttle, meanOmega, ForwardSpeed / _driveRadius, Definition.Mass * _driveRadius * _driveRadius, TransferRatio, TopGear, HandbrakeEngaged, dt, out var reflected);
+        var torque = Powertrain.Step(ref _powertrain, Definition.Powertrain, Throttle, meanOmega, ForwardSpeed / _driveRadius, Mass * _driveRadius * _driveRadius, TransferRatio, TopGear, HandbrakeEngaged, dt, out var reflected);
         for (var i = 0; i < _wheels.Length; i++)
         {
             PrepareTire(i, forward, right, contacts);
@@ -183,13 +184,13 @@ public sealed partial class Vehicle
             return;
         }
 
-        var turning = Definition.Mass * Vector3.Dot(gravity, right);
+        var turning = Mass * Vector3.Dot(gravity, right);
         foreach (var force in _axleSideForce)
         {
             turning += force;
         }
 
-        Body.AddTorque(forward * (share * turning * Definition.Chassis.CenterOfMassHeight));
+        Body.AddTorque(forward * (share * turning * CenterOfMass.Y));
     }
 
     private bool WantsToMove() =>
@@ -430,7 +431,7 @@ public sealed partial class Vehicle
         }
 
         var tire = Definition.Tire;
-        var downforce = Downforce / (Definition.Mass * Gravity);
+        var downforce = Downforce / (Mass * Gravity);
         var lateral = MathF.Min(tire.Friction * (1f + downforce), Definition.Handling.SteerTipShare * _tipThreshold); // In g.
         var turn = MathF.Atan((front.Forward - SteerPivot) * lateral * Gravity / MathF.Max(ForwardSpeed * ForwardSpeed, 1f));
         return MathF.Min((turn + (lateral / tire.LateralStiffness)) / (front.MaxSteer * (MathF.PI / 180f)), 1f);
@@ -440,7 +441,7 @@ public sealed partial class Vehicle
     private int SolveAxle(PhysicsWorld world, int axleIndex, Vector3 position, Quaternion rotation, Vector3 up, float dt)
     {
         var axle = Definition.Axles[axleIndex];
-        var s = axle.Suspension;
+        var s = _suspensions[axleIndex];
         ref var left = ref _wheels[axleIndex * 2];
         ref var right = ref _wheels[(axleIndex * 2) + 1];
         var rawLeft = left.Compression; // May exceed travel (bump stop) or be -inf (no ground).

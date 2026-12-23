@@ -1,5 +1,6 @@
 using Slowtrip.Render.Terrain;
 using Slowtrip.Sim.Anchors;
+using Slowtrip.Sim.Cargo;
 using Slowtrip.Sim.Courses;
 using Slowtrip.Sim.Terrain;
 
@@ -22,6 +23,19 @@ public static class UiNames
         AnchorKind.Rock => TextId.AnchorRock,
         AnchorKind.Stump => TextId.AnchorStump,
         _ => TextId.AnchorTree,
+    };
+
+    public static TextId Cargo(CargoKind kind) => kind switch
+    {
+        CargoKind.FoodCrate => TextId.CargoFoodCrate,
+        CargoKind.WaterCan => TextId.CargoWaterCan,
+        CargoKind.GasBottle => TextId.CargoGasBottle,
+        CargoKind.Bedding => TextId.CargoBedding,
+        CargoKind.Tent => TextId.CargoTent,
+        CargoKind.Generator => TextId.CargoGenerator,
+        CargoKind.SupplyPallet => TextId.CargoSupplyPallet,
+        CargoKind.SpareParts => TextId.CargoSpareParts,
+        _ => TextId.CargoRockSamples,
     };
 
     public static TextId ViewMode(TerrainViewMode mode) => mode switch

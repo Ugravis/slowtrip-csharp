@@ -6,22 +6,38 @@ namespace Slowtrip.Render.Props;
 public static class InteractableMesh
 {
     /// <summary>Vertices <see cref="Build"/> adds to the opaque mesh.</summary>
-    public static int SolidVertices(InteractableKind kind) => kind == InteractableKind.RepairStation ? RepairStationMesh.SolidVertices : FuelStationMesh.SolidVertices;
+    public static int SolidVertices(InteractableKind kind) => kind switch
+    {
+        InteractableKind.FuelPump => FuelStationMesh.SolidVertices,
+        InteractableKind.RepairStation => RepairStationMesh.SolidVertices,
+        InteractableKind.SupplyDepot => SupplyDepotMesh.SolidVertices,
+        InteractableKind.BaseCamp => BaseCampMesh.SolidVertices,
+        _ => throw new ArgumentOutOfRangeException(nameof(kind)),
+    };
 
     /// <summary>Vertices <see cref="Build"/> adds at most to the translucent mesh.</summary>
-    public static int ShellVertices(InteractableKind kind) => kind == InteractableKind.RepairStation ? 0 : FuelStationMesh.ShellVertices;
+    public static int ShellVertices(InteractableKind kind) => kind == InteractableKind.FuelPump ? FuelStationMesh.ShellVertices : 0;
 
     /// <param name="solid">Of an opaque <see cref="PropRenderer"/>.</param>
     /// <param name="shell">Of a translucent one.</param>
     public static void Build(ref PropMeshBuilder solid, ref PropMeshBuilder shell, in Interactable station)
     {
-        if (station.Kind == InteractableKind.RepairStation)
+        switch (station.Kind)
         {
-            RepairStationMesh.Build(ref solid, station);
-        }
-        else
-        {
-            FuelStationMesh.Build(ref solid, ref shell, station);
+            case InteractableKind.FuelPump:
+                FuelStationMesh.Build(ref solid, ref shell, station);
+                break;
+            case InteractableKind.RepairStation:
+                RepairStationMesh.Build(ref solid, station);
+                break;
+            case InteractableKind.SupplyDepot:
+                SupplyDepotMesh.Build(ref solid, station);
+                break;
+            case InteractableKind.BaseCamp:
+                BaseCampMesh.Build(ref solid, station);
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(station));
         }
     }
 }

@@ -77,6 +77,21 @@ their bottom edge shows the time they have left. The repair station, an open-air
 between the fuel station and the lanes of the Lab, repairs everything at a press of E at the wheel; tow a broken vehicle there with another one. The dev panel sets
 the damage of the active vehicle; R (recover) neither hurts nor repairs, a restart repairs every vehicle.
 
+Cargo: every vehicle has a cargo box, drawn with yellow edges and filled up to the share of its volume in use. Its size gives the
+volume it holds, `cargo` in its JSON the weight (150 L and 90 kg for the GT3, 4.1 m³ and 1.5 t for the heavy pickups, 8.7 m³ and 7 t for the 6x6, 21 m³ and 10 t for
+the 10x10). Whichever limit is reached first stops the loading. The "Cargo" panel, last of the left column (scrolled to its end by default), shows both on one bar: the volume
+fills it, the weight is the needle, each a share of its limit. The goods weigh on the vehicle for real: mass, centre of mass and
+inertia of the body change with them (`Vehicle.Cargo.cs`), so it pulls away and brakes slower, and tips sooner.
+A load leveler (`LevelSuspension`) stiffens the springs of each axle for the load it carries: it takes back 70 % of the squat, and the
+body stays about level. Empty, the springs are those of the JSON. On the Lab map
+only, a supply depot stands 100 m to the right of the spawn, past the fuel station, and a base camp at the end of a short road
+with one bend. Stopped in the orange bay, E opens a panel with two tabs: the goods of the vehicle, to unload, and those of the site,
+to load. In both, each row has a quantity and a button that moves so many at once. OK, E or Esc closes the panel, Cancel puts everything back first. The site tab also tells what
+was delivered there since the game started. Each site has its own goods and
+takes only some (`CargoSiteDefinition`: so many units of a good, or `Unlimited` as all are for now): the camp refuses spare parts, and has rock samples to bring back. Volume and weight of each kind
+are in `CargoCatalog`. The dev panel fills the active vehicle to a given level; a restart empties the vehicles and restocks the sites.
+`--cargo` starts at the depot, half loaded, with the panel open.
+
 On foot (first person, 1.80 m like the mannequin): WASD walk, Shift runs, C (held) crouches, Space
 jumps (held, it keeps jumping). Vehicles block you with their collision shape (lower body and cab, the
 same boxes as their physics), tilt included; you can stand on the roof, the hood or the bed.
@@ -123,7 +138,7 @@ dotnet publish src/Slowtrip.App -c Release -r <rid>   # win-x64, osx-arm64
 |---|---|
 | `src/Slowtrip.Sim` | Simulation. No reference to rendering, SDL or UI. Testable headless. |
 | `src/Slowtrip.Physics` | Jolt rigid-body physics (JoltPhysicsSharp): world, bodies, ray casts, terrain collider. No SDL, rendering or UI. |
-| `src/Slowtrip.Vehicles` | Vehicle simulation: JSON definitions (`src/Slowtrip.App/Assets/Vehicles`), suspensions, tires, powertrain, fuel, damage, parking. Testable headless. |
+| `src/Slowtrip.Vehicles` | Vehicle simulation: JSON definitions (`src/Slowtrip.App/Assets/Vehicles`), suspensions, tires, powertrain, fuel, cargo, damage, parking. Testable headless. |
 | `src/Slowtrip.Gameplay` | Player-scale gameplay: walking character (terrain, obstacle boxes), interaction targeting. Pure math, testable headless. |
 | `src/Slowtrip.Render` | SDL_GPU rendering (terrain, props, dev vehicles, Dear ImGui). Reads sim state, never writes it. |
 | `src/Slowtrip.App` | Entry point, window, main loop, input, debug overlay. |

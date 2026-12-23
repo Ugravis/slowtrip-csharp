@@ -322,6 +322,19 @@ public static unsafe class UiWidgets
     public static bool PrimaryButton(ReadOnlySpan<byte> label) =>
         ColoredButton(label, UiTheme.Accent, UiTheme.AccentHovered, UiTheme.AccentActive, ImGui.GetContentRegionAvail().X);
 
+    /// <summary>Discreet button for a destructive action, filling the available width: red outline and text, no fill until hovered.</summary>
+    public static bool DangerOutlineButton(ReadOnlySpan<byte> label)
+    {
+        var fill = UiTheme.Danger;
+        ImGui.PushStyleVar(ImGuiStyleVar.FrameBorderSize, 1f);
+        ImGui.PushStyleColor(ImGuiCol.Border, UiTheme.Danger);
+        ImGui.PushStyleColor(ImGuiCol.Text, UiTheme.DangerHovered);
+        var clicked = ColoredButton(label, Vector4.Zero, fill with { W = 0.18f }, fill with { W = 0.32f }, ImGui.GetContentRegionAvail().X);
+        ImGui.PopStyleColor(2);
+        ImGui.PopStyleVar();
+        return clicked;
+    }
+
     private static bool ColoredButton(ReadOnlySpan<byte> label, Vector4 color, Vector4 hovered, Vector4 pressed, float width)
     {
         ImGui.PushStyleColor(ImGuiCol.Button, color);

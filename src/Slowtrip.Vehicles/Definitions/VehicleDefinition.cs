@@ -17,7 +17,7 @@ public sealed record VehicleDefinition
     /// <summary>Localization key of the display name.</summary>
     public required string NameKey { get; init; }
 
-    /// <summary>Total mass, wheels included.</summary>
+    /// <summary>Total mass, wheels included, without goods.</summary>
     public required float Mass { get; init; }
 
     /// <summary>
@@ -34,6 +34,8 @@ public sealed record VehicleDefinition
     public required PowertrainDefinition Powertrain { get; init; }
 
     public required FuelDefinition Fuel { get; init; }
+
+    public required CargoDefinition Cargo { get; init; }
 
     /// <summary>Damage points the vehicle takes before its engine breaks. A given hit costs the same points to all: the sturdier, the more.</summary>
     public required float Durability { get; init; }
@@ -296,10 +298,10 @@ public sealed record SuspensionDefinition
     public bool IsBeam => Kind != SuspensionKind.Independent;
 
     /// <summary>Spring rate at the spring, N/m. Bogie: at each end of a pack.</summary>
-    public required float Stiffness { get; init; }
+    public required float Stiffness { get; set; }
 
     /// <summary>Damper rate at the spring, N·s/m.</summary>
-    public required float Damping { get; init; }
+    public required float Damping { get; set; }
 
     /// <summary>Wheel travel from full droop to full bump.</summary>
     public required float Travel { get; init; }

@@ -181,7 +181,7 @@ public sealed partial class Vehicle
                 {
                     var impulse = closing * Body.EffectiveMass(c.WallPoint, c.WallNormal) / touching;
                     Body.AddForce(c.WallNormal * (impulse / dt), c.WallPoint);
-                    _rigidStop += impulse / Definition.Mass;
+                    _rigidStop += impulse / Mass;
                 }
             }
 

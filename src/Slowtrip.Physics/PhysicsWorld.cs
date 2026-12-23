@@ -208,7 +208,7 @@ public sealed class PhysicsWorld : IDisposable
         using var creation = new BodyCreationSettings(shape, position, rotation, MotionType.Kinematic, PhysicsLayers.WheelProxies);
         var body = _system.BodyInterface.CreateBody(creation);
         _system.BodyInterface.AddBody(body, Activation.DontActivate);
-        var handle = new PhysicsBody(body, _system.BodyInterface, 0f, [.. shapes, shape]);
+        var handle = new PhysicsBody(body, _system.BodyInterface, 0f, [.. shapes, shape], shape, Vector3.Zero);
         _dynamicBodies.Add(handle);
         return handle;
     }
@@ -254,7 +254,7 @@ public sealed class PhysicsWorld : IDisposable
         };
         var body = _system.BodyInterface.CreateBody(creation);
         _system.BodyInterface.AddBody(body, Activation.Activate);
-        var handle = new PhysicsBody(body, _system.BodyInterface, desc.Mass, [.. boxes, placed, shape]);
+        var handle = new PhysicsBody(body, _system.BodyInterface, desc.Mass, [.. boxes, placed, shape], placed, weighted / volume);
         _dynamicBodies.Add(handle);
         return handle;
     }

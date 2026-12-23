@@ -74,5 +74,7 @@
       { "offset": 0.25, "height": 0.42, "forward": -0.7, "length": 0.38, "width": 0.38, "thickness": 0.38 }
     ]
   },
+  // Boot, behind the rear seats.
+  "cargo": { "maxWeight": 400, "length": 0.85, "width": 1.25, "bottom": 0.55, "top": 1.02, "forward": -1.7 },
   "tire": { "friction": 1.05, "lateralStiffness": 28, "ratedDeflection": 0.022, "treadDepth": 0.008 }
 }

@@ -152,7 +152,7 @@ public sealed partial class Vehicle
     {
         _stepTime = dt;
         _hitWorld = world;
-        _freeVelocity = Body.LinearVelocity + (((Body.AccumulatedForce / Definition.Mass) + world.Gravity) * dt);
+        _freeVelocity = Body.LinearVelocity + (((Body.AccumulatedForce / Mass) + world.Gravity) * dt);
     }
 
     /// <summary>
@@ -169,15 +169,16 @@ public sealed partial class Vehicle
 
         var dt = _stepTime;
         var hit = Vector3.Distance(Body.LinearVelocity, _freeVelocity);
-        if (hit > ImpactMeter.Fade * dt && _hitWorld!.TouchesMovable(Body, LightProp * Definition.Mass)) // Rare: only a hit asks.
+        if (hit > ImpactMeter.Fade * dt && _hitWorld!.TouchesMovable(Body, LightProp * Mass)) // Rare: only a hit asks.
         {
             hit = 0f;
         }
 
+        var laden = Mass / Definition.Mass;
         var points = _hits.Step(hit + _rigidStop, HitFree, HitPoints, dt); // Rims and underbody only meet the static world.
         for (var i = 0; i < _wheels.Length; i++)
         {
-            var lost = _wheels[i].BumpForce * Gravity / _layout[i].StaticLoad * dt; // Of the mass the wheel carries.
+            var lost = _wheels[i].BumpForce * Gravity / (_layout[i].StaticLoad * laden) * dt; // Of the mass the wheel carries.
             var independent = Definition.Axles[_layout[i].Axle].Suspension.Kind == SuspensionKind.Independent;
             points += _bottoming[i].Step(lost, independent ? BottomingFree : AxleBottomingFree, BottomingPoints / _wheels.Length, dt);
         }

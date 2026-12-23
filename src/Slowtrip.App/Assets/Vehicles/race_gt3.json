@@ -82,5 +82,7 @@
     ]
   },
   "handling": { "steerRate": 3.2, "steerReturnRate": 5 },
+  // Passenger side, in place of the seat: a bag or two.
+  "cargo": { "maxWeight": 90, "length": 0.7, "width": 0.5, "bottom": 0.3, "top": 0.73, "forward": -0.25, "offset": 0.38 },
   "tire": { "friction": 1.6, "lateralStiffness": 36, "longitudinalStiffness": 14, "ratedDeflection": 0.015, "treadDepth": 0.003 }
 }

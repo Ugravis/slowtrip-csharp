@@ -84,6 +84,7 @@ public static class VehicleDefinitionLoader
         }
 
         ValidateFuel(d);
+        ValidateCargo(d);
         ValidateTowing(d);
         foreach (var axle in d.Axles)
         {
@@ -127,6 +128,25 @@ public static class VehicleDefinitionLoader
             {
                 throw new InvalidDataException($"{d.Id}: bogie axles come in consecutive pairs on the same leaf springs (same springTrack), with another axle ahead or behind.");
             }
+        }
+    }
+
+    /// <summary>Within the outline of the vehicle, above its underside.</summary>
+    private static void ValidateCargo(VehicleDefinition d)
+    {
+        const float Tolerance = 1e-3f;
+        var c = d.Chassis;
+        var cargo = d.Cargo;
+        if (cargo.MaxWeight <= 0 || cargo.Length <= 0f || cargo.Width <= 0f || cargo.Top <= cargo.Bottom)
+        {
+            throw new InvalidDataException($"{d.Id}: cargo needs a positive maxWeight, length and width, and bottom < top.");
+        }
+
+        if (cargo.Bottom < c.CollisionBottom || cargo.Top > c.OverallHeight + Tolerance
+            || MathF.Abs(cargo.Offset) + (cargo.Width * 0.5f) > (c.Width * 0.5f) + Tolerance
+            || MathF.Abs(cargo.Forward - c.BodyForward) + (cargo.Length * 0.5f) > (c.Length * 0.5f) + Tolerance)
+        {
+            throw new InvalidDataException($"{d.Id}: the cargo box must stay within the vehicle.");
         }
     }
 

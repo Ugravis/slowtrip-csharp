@@ -54,7 +54,7 @@ public sealed partial class Vehicle
 
         // Yaw rates, positive to the left. Travel itself turns under the tires; the heading must turn as
         // fast to hold the slide, faster to open it. Steering right swings the tail out to the left.
-        var mass = Definition.Mass;
+        var mass = Mass;
         var travel = Vector3.Dot(Vector3.Cross(velocity, force), up) / (mass * speedSquared);
         var wanted = -_steer * Definition.Handling.DriftAngle * (MathF.PI / 180f);
         var rate = travel + (DriftGain * (wanted - _slide));

@@ -1,5 +1,6 @@
 using System.Numerics;
 using Slowtrip.Physics;
+using Slowtrip.Sim.Cargo;
 using Slowtrip.Sim.Terrain;
 using Slowtrip.Vehicles.Definitions;
 using Slowtrip.Vehicles.Winching;
@@ -32,8 +33,7 @@ public sealed partial class Vehicle
     private readonly float[] _bogieEnds; // Per wheel, this step: spring seat compression at the other end of its leaf pack.
     private readonly float _fixedSteerPivot;
     private float _rearSteerBlend; // 0..1: how far the rear axles steer.
-    private readonly float _tipThreshold; // Side acceleration that lifts the inner wheels of a rigid vehicle, g.
-    private readonly float _fullBraking;
+    private float _tipThreshold; // Side acceleration that lifts the inner wheels of a rigid vehicle, g.
     private readonly float _driveRadius; // Wheel radius of the first always-driven axle.
     private PowertrainState _powertrain;
     private DrivelineState _driveline;
@@ -62,6 +62,7 @@ public sealed partial class Vehicle
     {
         Definition = definition;
         _layout = BuildLayout(definition, world.Gravity.Length());
+        _suspensions = Array.ConvertAll(definition.Axles, axle => axle.Suspension with { });
         _wheels = new WheelState[definition.WheelCount];
         _pose = new WheelPose[definition.WheelCount];
         _previousPose = new WheelPose[definition.WheelCount];
@@ -84,17 +85,14 @@ public sealed partial class Vehicle
         _wheelShapes = new WheelShape[definition.Axles.Length];
         TirePressure = Simulation.TirePressure.Reference;
         UpdateGrip();
-        NominalWheelLoad = definition.Mass * world.Gravity.Length() / definition.WheelCount;
-        var comHeight = MathF.Max(definition.Chassis.CenterOfMassHeight, 0.01f);
-        var halfTrack = float.MaxValue;
-        var chassis = definition.Chassis;
-        var toAxle = MathF.Min(MathF.Abs(definition.Axles[0].Forward - chassis.CenterOfMassForward), MathF.Abs(definition.Axles[^1].Forward - chassis.CenterOfMassForward));
+        Mass = definition.Mass;
+        CenterOfMass = definition.Chassis.CenterOfMass;
+        Cargo = new CargoHold(definition.Cargo.MaxVolume, definition.Cargo.MaxWeight);
+        UpdateBalance();
         for (var a = 0; a < definition.Axles.Length; a++)
         {
             var axle = definition.Axles[a];
-            halfTrack = MathF.Min(halfTrack, axle.Track * 0.5f);
             _bogiePartner[a] = definition.BogiePartner(a);
-            _fullBraking += 2f * axle.BrakeTorque / (axle.Wheel.Radius * definition.Mass);
             if (axle.Driven && _driveRadius == 0f)
             {
                 _driveRadius = axle.Wheel.Radius;
@@ -106,12 +104,10 @@ public sealed partial class Vehicle
             _pitchCenterHeight[a] = AntiPitch * linkHeight; // Tuning the roll leaves squat, dive and climbing alone.
         }
 
-        _tipThreshold = halfTrack / comHeight;
-        RollTipAngle = MathF.Atan(_tipThreshold);
-        PitchTipAngle = MathF.Atan(toAxle / comHeight);
         _wheelColliders = WheelBoxes();
         var desc = BodyDesc(definition, _wheelColliders);
         _colliders = desc.Boxes;
+        _emptyInertiaBox = desc.InertiaBoxSize;
         Body = world.CreateDynamicBody(desc, position, rotation);
         _underbody = UnderbodyPart.Build(definition, _layout);
         _underbodyContacts = new UnderbodyContact[_underbody.Length];
@@ -151,7 +147,7 @@ public sealed partial class Vehicle
     internal bool WinchPulling { get; set; }
 
     /// <summary>Deceleration all the service brakes would give with grip to spare, m/s².</summary>
-    internal float FullBraking => _fullBraking;
+    internal float FullBraking { get; private set; }
 
     /// <summary>One of its winches is reeling in a vehicle free to roll: off the pedals, the driver brakes. Set by <see cref="WinchSystem"/>.</summary>
     internal bool WinchAnchoring { get; set; }
@@ -246,13 +242,13 @@ public sealed partial class Vehicle
         : Definition.Powertrain.Gears.Length;
 
     /// <summary>Load on each wheel when the vehicle stands level: its weight shared evenly, N.</summary>
-    public float NominalWheelLoad { get; }
+    public float NominalWheelLoad { get; private set; }
 
     /// <summary>Static rollover angle, radians: the roll at which the centre of mass passes over the narrowest track.</summary>
-    public float RollTipAngle { get; }
+    public float RollTipAngle { get; private set; }
 
     /// <summary>Static tip-over angle, radians: the pitch at which the centre of mass passes over the first or the last axle, the nearer one.</summary>
-    public float PitchTipAngle { get; }
+    public float PitchTipAngle { get; private set; }
 
     /// <summary>
     /// Attitude against gravity at the last step, radians: <paramref name="pitch"/> positive nose up,
@@ -347,7 +343,7 @@ public sealed partial class Vehicle
     /// <summary>A driver takes the wheel; the vehicle stays parked until they start it.</summary>
     public void Unfreeze() => Frozen = false;
 
-    /// <summary>Back to the initial state at a pose: frozen, parked, engine and lights off, tanks full, no damage.</summary>
+    /// <summary>Back to the initial state at a pose: frozen, parked, engine and lights off, tanks full, no goods, no damage.</summary>
     public void ResetState(Vector3 position, Quaternion rotation)
     {
         Controls = VehicleControls.None;
@@ -357,6 +353,8 @@ public sealed partial class Vehicle
         _fuel = Definition.Fuel.Capacity;
         FuelRate = 0f;
         Repair();
+        Cargo.Contents.Clear();
+        WeighCargo();
         HeadlightsOn = false;
         _driveline = InitialDriveline;
         _rearSteerBlend = 0f;
@@ -591,7 +589,7 @@ public sealed partial class Vehicle
     private static WheelLayout[] BuildLayout(VehicleDefinition d, float gravity)
     {
         var layout = new WheelLayout[d.WheelCount];
-        StaticShares(d, out var share, out var slope);
+        StaticShares(d, d.Chassis.CenterOfMassForward, out var share, out var slope);
         for (var a = 0; a < d.Axles.Length; a++)
         {
             var axle = d.Axles[a];
@@ -626,10 +624,11 @@ public sealed partial class Vehicle
 
     /// <summary>
     /// Share of the weight on each axle of the level vehicle: <paramref name="share"/> + <paramref name="slope"/>
-    /// × <see cref="SupportForward"/>. In balance about the centre of mass; with two axles, the lever rule.
+    /// × <see cref="SupportForward"/>. In balance about a centre of mass
+    /// <paramref name="centerForward"/> ahead of the origin; with two axles, the lever rule.
     /// With more, the most even split that balances: the springs are set for it.
     /// </summary>
-    private static void StaticShares(VehicleDefinition d, out float share, out float slope)
+    private static void StaticShares(VehicleDefinition d, float centerForward, out float share, out float slope)
     {
         var count = d.Axles.Length;
         var mean = 0f;
@@ -645,7 +644,7 @@ public sealed partial class Vehicle
             spread += offset * offset;
         }
 
-        slope = (d.Chassis.CenterOfMassForward - mean) / spread;
+        slope = (centerForward - mean) / spread;
         share = (1f / count) - (slope * mean);
     }
 
