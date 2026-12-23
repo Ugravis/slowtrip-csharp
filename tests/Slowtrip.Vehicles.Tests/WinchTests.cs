@@ -661,6 +661,25 @@ public class WinchTests
         Assert.Equal(b, points[1]);
     }
 
+    /// <summary>Reeled in up to its ring, the game used to crash on a cable of one point.</summary>
+    [Fact]
+    public void CableShape_ReeledInToItsEnd_IsNotDrawn()
+    {
+        using var world = new TestWorld();
+        var points = new Vector3[CableShape.MaxPoints];
+        var path = new CablePath();
+        var a = new Vector3(0f, 1f, 0f);
+        path.Update(world.World, a, a + new Vector3(0f, 0f, 0.4f), 0.3f);
+        foreach (var apart in new[] { 0f, 0.002f, 0.009f, 0.02f, 0.1f })
+        {
+            foreach (var slack in new[] { 0f, 0.5f, 3f })
+            {
+                var count = CableShape.Sample(path, a, a + new Vector3(0f, 0f, apart), slack, 0.01f, world.World, points);
+                Assert.True(apart < 0.01f ? count == 0 : count >= 2, $"{apart} m apart, {slack} m slack: {count} points");
+            }
+        }
+    }
+
     /// <summary>Hanging over the gap between two banks, it neither goes through them nor jumps while its end moves.</summary>
     [Fact]
     public void CableShape_Loose_StaysOutOfObstacles_AndMovesSmoothly()

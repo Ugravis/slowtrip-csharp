@@ -27,7 +27,7 @@ public static class CableShape
     /// <summary>
     /// Fills <paramref name="points"/> along <paramref name="path"/>, its ends moved to <paramref name="from"/> and
     /// <paramref name="to"/>, and returns how many it used. A shallow arc of length L over a span d sags by about
-    /// sqrt(3/8 d (L - d)). Rays into <paramref name="world"/>, only when loose. Allocation-free.
+    /// sqrt(3/8 d (L - d)). 0 when its ends touch: nothing to draw. Rays into <paramref name="world"/>, only when loose. Allocation-free.
     /// </summary>
     /// <param name="slack">Cable let out beyond the taut path, m.</param>
     /// <param name="radius">Of the cable, m: how high it lies.</param>
@@ -43,6 +43,11 @@ public static class CableShape
         }
 
         var total = ends[stretches];
+        if (total < MinStep)
+        {
+            return 0;
+        }
+
         var sag = MathF.Sqrt(0.375f * total * MathF.Max(slack, 0f));
         if (sag <= radius)
         {
@@ -139,6 +144,11 @@ public static class CableShape
             }
 
             level += flat;
+        }
+
+        if (count < 2)
+        {
+            return 0; // Every stretch shorter than a step.
         }
 
         points[count - 1] = to;
