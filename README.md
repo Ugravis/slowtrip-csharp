@@ -120,6 +120,8 @@ state: damage, fuel, goods, driveline; its tanks and cargo area are as bright as
 Animation (`BlueprintFilm`) drives the hologram round a track (`BlueprintRide`, `RideTrack`): real springs, two laps, a jump in slow
 motion and, for a vehicle with a front winch, a hill it winches itself up. The cuts follow the place on the track, not the clock. Its time bar goes
 to any moment, space pauses it, left and right skip 3 s.
+The steering wheel and the front wheels turn over the moguls, seen over the driver's shoulder on the second lap; the exhausts smoke once the engine is
+in place (`RideSmoke`: worked out once with the ride, one draw call, no upload).
 The legend unfolds each layer into its parts: the eye hides, a click on the name isolates, and a slider leaves a ghost of what is hidden; it can
 also name the parts on the drawing. The centre of mass is a part like the others. Pointing at a part names it; a click isolates it; the bodywork counts as one. The parts are those of the game
 (`VehicleBlueprint`), so a new vehicle's JSON is enough to get its blueprint. `--blueprints` starts there.
