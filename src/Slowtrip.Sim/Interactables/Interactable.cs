@@ -11,6 +11,12 @@ public enum InteractableKind
 
     /// <summary>Repairs a vehicle in range at once: see <see cref="RepairStation"/>.</summary>
     RepairStation,
+
+    /// <summary>Goods to load into a vehicle: see <see cref="SupplyDepot"/>.</summary>
+    SupplyDepot,
+
+    /// <summary>Where to deliver them: see <see cref="BaseCamp"/>.</summary>
+    BaseCamp,
 }
 
 /// <summary>Something fixed on a map the player uses from nearby, at the wheel.</summary>

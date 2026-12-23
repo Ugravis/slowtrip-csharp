@@ -59,15 +59,5 @@ public static class RepairStation
     }
 
     /// <summary>What vehicles bump into. Allocates.</summary>
-    public static CourseMesh BuildSolid(in Interactable station)
-    {
-        var mesh = new CourseMesh();
-        var axes = Matrix4x4.CreateFromQuaternion(station.Rotation);
-        foreach (var box in Shapes)
-        {
-            mesh.AddBox(station.ToWorld(box.Center), axes, box.HalfExtents, Vector3.One);
-        }
-
-        return mesh;
-    }
+    public static CourseMesh BuildSolid(in Interactable station) => InteractableShape.BuildBoxes(station);
 }

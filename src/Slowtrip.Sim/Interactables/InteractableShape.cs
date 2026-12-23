@@ -14,6 +14,8 @@ public static class InteractableShape
     {
         InteractableKind.FuelPump => FuelStation.Boxes,
         InteractableKind.RepairStation => RepairStation.Boxes,
+        InteractableKind.SupplyDepot => SupplyDepot.Boxes,
+        InteractableKind.BaseCamp => BaseCamp.Boxes,
         _ => throw new ArgumentOutOfRangeException(nameof(kind)),
     };
 
@@ -22,6 +24,7 @@ public static class InteractableShape
     {
         InteractableKind.FuelPump => FuelStation.BuildPaint(station, grid),
         InteractableKind.RepairStation => RepairStation.BuildPaint(station, grid),
+        InteractableKind.SupplyDepot or InteractableKind.BaseCamp => CargoBay.BuildPaint(station, grid),
         _ => throw new ArgumentOutOfRangeException(nameof(station)),
     };
 
@@ -30,6 +33,20 @@ public static class InteractableShape
     {
         InteractableKind.FuelPump => FuelStation.BuildSolid(station),
         InteractableKind.RepairStation => RepairStation.BuildSolid(station),
+        InteractableKind.SupplyDepot or InteractableKind.BaseCamp => BuildBoxes(station),
         _ => throw new ArgumentOutOfRangeException(nameof(station)),
     };
+
+    /// <summary>Its <see cref="Boxes"/> as a mesh. Allocates.</summary>
+    internal static CourseMesh BuildBoxes(in Interactable station)
+    {
+        var mesh = new CourseMesh();
+        var axes = Matrix4x4.CreateFromQuaternion(station.Rotation);
+        foreach (var box in Boxes(station.Kind))
+        {
+            mesh.AddBox(station.ToWorld(box.Center), axes, box.HalfExtents, Vector3.One);
+        }
+
+        return mesh;
+    }
 }
