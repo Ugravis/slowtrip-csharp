@@ -95,6 +95,8 @@ public class VehicleBlueprintTests
         Assert.Equal(blueprint.Definition.WheelCount, blueprint.CountOf(BlueprintPartKind.Wheel));
         Assert.Equal(blueprint.Definition.WheelCount, blueprint.CountOf(BlueprintPartKind.Tire));
         Assert.Equal(1, blueprint.CountOf(BlueprintPartKind.FuelFiller));
+        Assert.Equal(1, blueprint.CountOf(BlueprintPartKind.Seat));
+        Assert.Equal(1, blueprint.CountOf(BlueprintPartKind.SteeringWheel));
         Assert.InRange(total, 1, 93); // HologramRenderer.MaxParts, with the floor and the beams.
         Assert.Equal(1, blueprint.CountOf(BlueprintPartKind.CenterOfMass));
     }

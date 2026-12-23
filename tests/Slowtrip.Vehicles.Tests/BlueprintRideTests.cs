@@ -133,6 +133,92 @@ public class BlueprintRideTests(ITestOutputHelper output)
         float Away(int i) => Vector3.Distance(blueprint.Parts[i].Center, Vector3.Transform(blueprint.Parts[i].Center, ride.Parts[i]));
     }
 
+    [Theory]
+    [MemberData(nameof(Models))]
+    public void TheSteeringWheelTurnsWithTheFrontWheels(string model)
+    {
+        var blueprint = new VehicleBlueprint(TestWorld.Load(model));
+        var ride = new BlueprintRide(blueprint);
+        var parts = blueprint.Parts.ToArray();
+        var steering = Array.FindIndex(parts, p => p.Kind == BlueprintPartKind.SteeringWheel);
+        var front = Array.FindIndex(parts, p => p.Kind == BlueprintPartKind.Wheel);
+        var most = 0f;
+        var last = 0f;
+        while (ride.Laps < 2)
+        {
+            ride.Advance(Frame);
+            ride.Arrange(1f);
+            Assert.InRange(MathF.Abs(ride.Steering - last) * blueprint.Definition.Driver.Wheel.LockAngle * MathF.PI / 180f, 0f, SteeringMotion.MaxWheelSpeed * Frame);
+            last = ride.Steering;
+            most = MathF.Max(most, MathF.Abs(last));
+            Assert.True(Vector3.Distance(Vector3.Transform(parts[steering].Center, ride.Parts[steering]), Vector3.Transform(parts[steering].Center, ride.Body)) < 1e-3f);
+            if (MathF.Abs(last) > 0.02f)
+            {
+                var ahead = Vector3.TransformNormal(-Vector3.UnitZ, ride.Parts[front]) - Vector3.TransformNormal(-Vector3.UnitZ, ride.Body);
+                Assert.Equal(MathF.Sign(last), MathF.Sign(ahead.X)); // Right is +X.
+            }
+        }
+
+        output.WriteLine($"{model}: {most:F2} of the lock at most");
+        Assert.InRange(most, 0.05f, 0.4f);
+    }
+
+    [Theory]
+    [MemberData(nameof(Models))]
+    public void ItSmokesFromThePipesOnceTheEngineRuns(string model)
+    {
+        var blueprint = new VehicleBlueprint(TestWorld.Load(model));
+        var ride = new BlueprintRide(blueprint);
+        var exhaust = blueprint.Definition.Engine.Exhaust;
+        var most = 0;
+        while (ride.Laps < 2)
+        {
+            ride.Advance(Frame);
+            ride.Arrange(1f);
+            ride.PlaceSmoke(0f);
+            most = Math.Max(most, ride.Smoke.Length);
+            if (ride.Time < 2.5f)
+            {
+                Assert.Equal(0, ride.Smoke.Length);
+            }
+            else if (ride.Time > 3f && ride.Laps == 0)
+            {
+                Assert.True(ride.Smoke.Length > 0);
+                var tip = Vector3.Transform(exhaust.Path[^1].Position, ride.Body);
+                Assert.InRange(Vector3.Distance(ride.Smoke[0].Center, tip), 0f, 1f); // The newest first.
+            }
+
+            foreach (var puff in ride.Smoke)
+            {
+                Assert.InRange(puff.Opacity, 0f, 1f);
+                Assert.InRange(puff.Radius, 0.05f, 2f);
+            }
+        }
+
+        output.WriteLine($"{model}: {most} puffs at most");
+        Assert.InRange(most, 1, RideSmoke.MaxPuffs);
+        Assert.InRange(RideSmoke.MaxPuffs, 1, 96); // HologramRenderer.MaxParts.
+    }
+
+    [Fact]
+    public void TheSmokeOfAnyMomentIsTheSameAsWhenPlayed()
+    {
+        var played = Ride("race_gt3"); // Two pipes.
+        var sought = Ride("race_gt3");
+        while (played.Time < played.Duration * 0.7f)
+        {
+            played.Advance(1f / 240f);
+        }
+
+        sought.Seek(played.Time);
+        played.Arrange(1f);
+        sought.Arrange(1f);
+        played.PlaceSmoke(0.5f);
+        sought.PlaceSmoke(0.5f);
+        Assert.InRange(Math.Abs(played.Smoke.Length - sought.Smoke.Length), 0, 2);
+        Assert.True(Vector3.Distance(played.Smoke[^1].Center, sought.Smoke[^1].Center) < 0.3f);
+    }
+
     [Fact]
     public void TheTrackClosesOnItself()
     {
@@ -155,6 +241,7 @@ public class BlueprintRideTests(ITestOutputHelper output)
         {
             ride.Advance(Frame);
             ride.Arrange(0.5f);
+            ride.PlaceSmoke(0.5f);
             ride.Seek(i * 0.5f);
         }
 
