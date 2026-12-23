@@ -118,6 +118,7 @@ public sealed partial class Vehicle
         _underbodyShapes = Array.ConvertAll(_underbody, p => world.CreateWheelShape(p.Radius, p.HalfWidth));
         _underbodyColliders = UnderbodyBoxes();
         _wheelProxy = world.CreateWheelProxy([.. _wheelColliders, .. _underbodyColliders], position, rotation);
+        _fuel = definition.Fuel.Capacity;
         _winches = Array.ConvertAll(definition.Winches, w => new Winch(this, w));
         Teleport(position, rotation);
     }
@@ -293,8 +294,14 @@ public sealed partial class Vehicle
 
     public ReadOnlySpan<WheelState> Wheels => _wheels;
 
+    /// <summary>Starts or stops the engine; it does not start without fuel.</summary>
     public void ToggleEngine()
     {
+        if (!_powertrain.Running && FuelEmpty)
+        {
+            return;
+        }
+
         _powertrain.Running = !_powertrain.Running;
         _powertrain.Gear = _powertrain.Running ? 1 : PowertrainState.Neutral;
         _powertrain.ShiftTimer = 0f;
@@ -329,13 +336,15 @@ public sealed partial class Vehicle
     /// <summary>A driver takes the wheel; the vehicle stays parked until they start it.</summary>
     public void Unfreeze() => Frozen = false;
 
-    /// <summary>Back to the initial state at a pose: frozen, parked, engine and lights off.</summary>
+    /// <summary>Back to the initial state at a pose: frozen, parked, engine and lights off, tanks full.</summary>
     public void ResetState(Vector3 position, Quaternion rotation)
     {
         Controls = VehicleControls.None;
         HandbrakeEngaged = true;
         StopEngine();
         _powertrain.EngineRpm = 0f;
+        _fuel = Definition.Fuel.Capacity;
+        FuelRate = 0f;
         HeadlightsOn = false;
         _driveline = InitialDriveline;
         _rearSteerBlend = 0f;
@@ -650,6 +659,15 @@ public sealed partial class Vehicle
             if (!axle.Suspension.IsBeam && d.HasDifferential(a))
             {
                 boxes = [.. boxes, new(new Vector3(0f, axle.Wheel.Radius + UnderbodyPart.FrameDifferentialLift, -axle.Forward), new Vector3(UnderbodyPart.FrameDifferentialRadius))];
+            }
+        }
+
+        foreach (var tank in d.Fuel.Tanks)
+        {
+            // Hanging below the body: hits rocks and ledges like it.
+            if (tank.Position.Y - tank.HalfExtents.Y < bottom - 0.01f)
+            {
+                boxes = [.. boxes, new(tank.Position, tank.HalfExtents)];
             }
         }
 

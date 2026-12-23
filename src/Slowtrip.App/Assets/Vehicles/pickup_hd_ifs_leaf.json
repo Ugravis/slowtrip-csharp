@@ -68,6 +68,16 @@
     "shiftDownRpm": 2000,
     "stallRpm": 2400
   },
+  // Long tank inside the left frame rail, ahead of the rear axle.
+  "fuel": {
+    "capacity": 130,
+    "idleRate": 2.0,
+    "perKilowattHour": 0.35,
+    "filler": { "offset": -1.07, "height": 1.34, "forward": -1.2 },
+    "tanks": [
+      { "offset": -0.2, "height": 0.77, "forward": -0.65, "length": 1.5, "width": 0.36, "thickness": 0.26 }
+    ]
+  },
   "driveline": { "fourWheelDrive": true, "diffLocks": true, "lowRangeRatio": 2.72, "lowRangeMaxGear": 3 },
   "tire": { "friction": 1.1, "lateralStiffness": 30 }
 }

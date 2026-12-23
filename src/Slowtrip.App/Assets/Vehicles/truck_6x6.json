@@ -83,6 +83,16 @@
     "converterStallRatio": 1.9,
     "stallRpm": 1500
   },
+  // Diesel. Square tank hung outside the left rail, between the front axle and the bogie.
+  "fuel": {
+    "capacity": 300,
+    "idleRate": 2.0,
+    "perKilowattHour": 0.24,
+    "filler": { "offset": -1.15, "height": 1.25, "forward": 1.2 },
+    "tanks": [
+      { "offset": -0.81, "height": 0.65, "forward": 0.7, "length": 1.6, "width": 0.56, "thickness": 0.36 }
+    ]
+  },
   "driveline": { "fourWheelDrive": true, "diffLocks": true, "lowRangeRatio": 2.2, "lowRangeMaxGear": 7 },
   "handling": { "rollAssist": 0.2, "steerTipShare": 0.6, "driftAngle": 0, "steerRate": 1.6, "steerReturnRate": 2.5 },
   "tire": { "friction": 1.0, "lateralStiffness": 26, "ratedDeflection": 0.035, "treadDepth": 0.03 }

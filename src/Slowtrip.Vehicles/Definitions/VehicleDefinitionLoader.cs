@@ -78,6 +78,7 @@ public static class VehicleDefinitionLoader
             throw new InvalidDataException($"{d.Id}: handling needs 0 <= rollAssist <= 1, 0 < steerTipShare <= 1, positive steering rates, 0 <= driftAngle <= 60 and 0 < driftGrip <= 1.");
         }
 
+        ValidateFuel(d);
         ValidateTowing(d);
         foreach (var axle in d.Axles)
         {
@@ -121,6 +122,49 @@ public static class VehicleDefinitionLoader
             {
                 throw new InvalidDataException($"{d.Id}: bogie axles come in consecutive pairs on the same leaf springs (same springTrack), with another axle ahead or behind.");
             }
+        }
+    }
+
+    private static void ValidateFuel(VehicleDefinition d)
+    {
+        const float MostSpare = 1.25f; // Of the shapes' volume over the capacity.
+        var fuel = d.Fuel;
+        if (fuel.Capacity <= 0f || fuel.IdleRate <= 0f || fuel.PerKilowattHour <= 0f || fuel.Tanks.Length == 0)
+        {
+            throw new InvalidDataException($"{d.Id}: fuel needs a positive capacity, idleRate and perKilowattHour, and at least one tank.");
+        }
+
+        foreach (var tank in fuel.Tanks)
+        {
+            var half = tank.HalfExtents;
+            var lengthwise = MathF.Abs(tank.Forward - d.Chassis.BodyForward);
+            if (half.X <= 0f || half.Y <= 0f || half.Z <= 0f || tank.Height - half.Y <= 0f
+                || MathF.Abs(tank.Offset) + half.X > d.Chassis.Width * 0.5f || lengthwise + half.Z > d.Chassis.Length * 0.5f)
+            {
+                throw new InvalidDataException($"{d.Id}: fuel tanks need positive sizes, above the ground and within the body's length and width.");
+            }
+        }
+
+        ValidateFiller(d);
+
+        if (fuel.ShapeVolume < fuel.Capacity || fuel.ShapeVolume > MostSpare * fuel.Capacity)
+        {
+            throw new InvalidDataException($"{d.Id}: {fuel.Capacity} L of fuel do not match tanks of {fuel.ShapeVolume:F0} L.");
+        }
+    }
+
+    /// <summary>The flap lies on the lower body, whole, on its top or a side.</summary>
+    private static void ValidateFiller(VehicleDefinition d)
+    {
+        const float Half = FuelFillerDefinition.Size * 0.5f;
+        var c = d.Chassis;
+        var filler = d.Fuel.Filler;
+        var onBody = filler.IsOnTop(c)
+            ? MathF.Abs(filler.Offset) + Half <= c.Width * 0.5f
+            : filler.IsOnSide(c) && filler.Height - Half >= d.BodyBottom && filler.Height + Half <= c.BeltHeight;
+        if (!onBody || MathF.Abs(filler.Forward - c.BodyForward) + Half > c.Length * 0.5f)
+        {
+            throw new InvalidDataException($"{d.Id}: the fuel filler goes on top of the lower body (beltHeight) or on its side (half its width).");
         }
     }
 

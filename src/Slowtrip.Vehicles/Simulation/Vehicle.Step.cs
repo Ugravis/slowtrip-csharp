@@ -42,6 +42,7 @@ public sealed partial class Vehicle
     public void Step(PhysicsWorld world, float dt)
     {
         UpdatePressure(dt);
+        BurnFuel(dt);
         if (!Body.IsActive)
         {
             if (!WantsToMove())
