@@ -149,14 +149,21 @@ public sealed partial class Vehicle
     /// <summary>One of its winches is pulling it along: off the pedals, the brakes stay released. Set by <see cref="WinchSystem"/>.</summary>
     internal bool WinchPulling { get; set; }
 
+    /// <summary>A taut cable pulls on it, its own or another's. Set by <see cref="WinchSystem"/>.</summary>
+    internal bool CablePulling { get; set; }
+
     /// <summary>Deceleration all the service brakes would give with grip to spare, m/s².</summary>
     internal float FullBraking { get; private set; }
 
     /// <summary>One of its winches is reeling in a vehicle free to roll: off the pedals, the driver brakes. Set by <see cref="WinchSystem"/>.</summary>
     internal bool WinchAnchoring { get; set; }
 
-    /// <summary>Driver inputs, read every step. Zero for vehicles nobody drives.</summary>
-    public VehicleControls Controls { get; set; }
+    /// <summary>Driver inputs, read every step. Zero for vehicles nobody drives, and while <see cref="Dropping"/>.</summary>
+    public VehicleControls Controls
+    {
+        get => Dropping ? VehicleControls.None : _controls;
+        set => _controls = value;
+    }
 
     public bool HandbrakeEngaged { get; set; } = true;
 
@@ -439,6 +446,7 @@ public sealed partial class Vehicle
         _wheelProxy.Reset(position, rotation);
         _wheelProxyMoving = true; // Reset wakes it: the next step settles it.
         ForgetHits();
+        _dropLeft = 0f;
         for (var i = 0; i < _wheels.Length; i++)
         {
             _wheels[i] = new WheelState

@@ -65,8 +65,9 @@ public sealed partial class Vehicle
     private void UpdateIgnition(float dt)
     {
         // Only as the pedal goes down: held, it neither undoes a stop nor insists on a dead engine.
-        var pedal = Controls.Drive != 0f;
-        if (pedal && !_pedalDown && !Frozen && !EngineRunning && !Cranking)
+        // Nor does one held to shift a dropped vehicle.
+        var pedal = _controls.Drive != 0f;
+        if (pedal && !_pedalDown && !Dropping && !Frozen && !EngineRunning && !Cranking)
         {
             Crank();
         }

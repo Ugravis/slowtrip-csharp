@@ -68,7 +68,7 @@ public sealed record WinchDefinition
     public required float CableLength { get; init; }
 
     /// <summary>Cable speed with a light load, m/s; it falls as the load grows. Slack comes in and out faster.</summary>
-    public float ReelSpeed { get; set; } = 0.6f;
+    public float ReelSpeed { get; set; } = 0.7f;
 
     /// <summary>Where the cable comes out, in vehicle space.</summary>
     public Vector3 Position => new(0f, Height, -Forward);

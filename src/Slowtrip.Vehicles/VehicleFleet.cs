@@ -178,7 +178,7 @@ public sealed class VehicleFleet
     /// <summary>Unhooks the vehicle's own cables, and those of others hooked to it. Moving a vehicle by hand does it first.</summary>
     public void ReleaseCables(Vehicle vehicle) => WinchSystem.Release(_vehicles, vehicle);
 
-    /// <summary>Recovery: puts a vehicle back on its wheels, <see cref="RecoverHeight"/> above the ground where it is, same heading.</summary>
+    /// <summary>Recovery: puts a vehicle back on its wheels, <see cref="RecoverHeight"/> above the ground where it is, same heading. The driver can shift it while it falls (<see cref="Vehicle.Drop"/>).</summary>
     public void Recover(Vehicle vehicle)
     {
         ReleaseCables(vehicle);
@@ -186,7 +186,7 @@ public sealed class VehicleFleet
         var forward = Vector3.Transform(-Vector3.UnitZ, vehicle.Body.Rotation);
         var yaw = MathF.Atan2(-forward.X, -forward.Z); // About +Y, 0 facing -Z.
         position.Y = GroundHeight(position.X, position.Z) + RecoverHeight;
-        vehicle.Teleport(position, Quaternion.CreateFromAxisAngle(Vector3.UnitY, yaw));
+        vehicle.Drop(position, Quaternion.CreateFromAxisAngle(Vector3.UnitY, yaw));
     }
 
     /// <summary>

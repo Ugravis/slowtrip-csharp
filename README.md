@@ -30,11 +30,11 @@ Each launch uses a random terrain seed (shown in the dev panel); pass `--seed <n
 Driving: the game starts in a vehicle (the heavy pickup, coil axle at the front, leaf axle at the rear), parked with the others
 on the spawn, lightest on the left. WASD (ZQSD on AZERTY) or the arrows drive: forward/back are
 throttle or brake depending on the direction of travel (automatic gearbox, reverse engaged at
-standstill), left/right steer, Shift (held) drifts. I starts or stops the engine (either throttle starts it too), P toggles the parking brake
+standstill), left/right steer, Shift (held) drifts. I starts or stops the engine (either throttle starts it too), P toggles the parking brake, which also holds on every wheel on a slope
 (throttle under it revs the engine, clutch open: release it to launch), Tab /
-Shift+Tab switch to the next / previous vehicle. The camera follows behind; drag to orbit, wheel to
+Shift+Tab switch to the next / previous vehicle, also on foot. The camera follows behind; drag to orbit, wheel to
 zoom. V switches between this chase view and the driver's eyes (first person: look around the cab
-with the mouse, the view rolls with the vehicle and swings back to the road while driving). C gets out, at any speed: the vehicle freezes
+with the mouse, the view rolls with the vehicle and swings back to the road while driving) and, for long vehicles (the 10x10), a third one centred on the last axle, left when changing vehicle or getting out. Getting in, out or into another vehicle always captures the mouse again. R puts the vehicle back on its wheels, dropped from 1.5 m: the driving keys shift it by up to about a metre as it falls. C gets out, at any speed: the vehicle freezes
 (engine off, parking brake on).
 
 Winches: every vehicle but the compact SUV and the GT3 has one at the front; the 6x6 truck has a second one at

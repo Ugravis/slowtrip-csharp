@@ -31,8 +31,8 @@
   },
   // Pull of about 1.3 times its weight: enough to climb a 45° slope and get over its edge.
   "winches": [
-    { "side": "Front", "height": 1.22, "forward": 4, "pull": 115000, "cableLength": 40, "reelSpeed": 0.75 },
-    { "side": "Rear", "height": 1.22, "forward": -3.2, "pull": 115000, "cableLength": 40, "reelSpeed": 0.75 }
+    { "side": "Front", "height": 1.22, "forward": 4, "pull": 115000, "cableLength": 40, "reelSpeed": 0.9 },
+    { "side": "Rear", "height": 1.22, "forward": -3.2, "pull": 115000, "cableLength": 40, "reelSpeed": 0.9 }
   ],
   "towPoints": [
     { "side": "Front", "height": 0.98, "forward": 4 },

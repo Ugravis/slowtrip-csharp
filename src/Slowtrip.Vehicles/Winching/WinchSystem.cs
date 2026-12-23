@@ -28,6 +28,7 @@ internal static class WinchSystem
 
         foreach (var vehicle in vehicles)
         {
+            vehicle.CablePulling = any && IsPulledOn(vehicles, vehicle);
             vehicle.WinchPulling = any && PullsItself(vehicles, vehicle);
             vehicle.WinchAnchoring = any && vehicle == driven && !vehicle.WinchPulling && ReelsIn(vehicles, vehicle);
             var towed = vehicle.Assist.Active;
@@ -52,6 +53,22 @@ internal static class WinchSystem
                 }
             }
         }
+    }
+
+    private static bool IsPulledOn(ReadOnlySpan<Vehicle> vehicles, Vehicle vehicle)
+    {
+        foreach (var other in vehicles)
+        {
+            foreach (var winch in other.Winches)
+            {
+                if (winch.Tension > 0f && (other == vehicle || winch.Target.Vehicle == vehicle))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     /// <summary>A winch is pulling it towards something that holds, its own or that of a braked vehicle: braking would fight it.</summary>

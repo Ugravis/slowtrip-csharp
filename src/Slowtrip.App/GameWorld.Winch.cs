@@ -209,7 +209,9 @@ public sealed unsafe partial class GameWorld
         _hoveredAnchor = default;
         if (attached != 0)
         {
-            _winchPanel.Show(); // The cursor stays as it is.
+            _winchPanel.Show(); // The cursor stays as it is: nothing to give back when it closes.
+            _winchFreedCursor = false;
+            _winchWantsCursor = false;
         }
     }
 

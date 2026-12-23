@@ -47,6 +47,45 @@ public class VehicleDynamicsTests
     }
 
     [Theory]
+    [MemberData(nameof(Vehicles))]
+    public void Handbrake_LoadedNoseDownOnSteepSlope_HoldsTheVehicle(string id)
+    {
+        using var world = new TestWorld(slopeDegrees: 35f);
+        var vehicle = SpawnNoseDown(world, id);
+        world.Run(vehicle, 1.5f);
+        var settled = vehicle.Body.Position;
+        world.Run(vehicle, 5f);
+
+        Assert.True(Vector3.Distance(settled, vehicle.Body.Position) < 0.05f, $"Slid {Vector3.Distance(settled, vehicle.Body.Position):F3} m.");
+    }
+
+    [Theory]
+    [MemberData(nameof(Vehicles))]
+    public void Handbrake_PulledWhileRollingDownASlope_StopsAndHoldsTheVehicle(string id)
+    {
+        using var world = new TestWorld(slopeDegrees: 25f);
+        var vehicle = SpawnNoseDown(world, id);
+        vehicle.ToggleHandbrake();
+        world.Run(vehicle, 0.6f);
+        Assert.True(vehicle.ForwardSpeed > 1f);
+        vehicle.ToggleHandbrake();
+        world.Run(vehicle, 5f);
+        var stopped = vehicle.Body.Position;
+        world.Run(vehicle, 4f);
+
+        Assert.True(Vector3.Distance(stopped, vehicle.Body.Position) < 0.05f, $"Slid {Vector3.Distance(stopped, vehicle.Body.Position):F3} m.");
+    }
+
+    /// <summary>Full of goods, facing down the slope.</summary>
+    private static Vehicle SpawnNoseDown(TestWorld world, string id)
+    {
+        var rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitX, world.Slope) * Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI);
+        var vehicle = new Vehicle(TestWorld.Load(id), world.World, new Vector3(0f, 0.05f, 0f), rotation);
+        vehicle.Cargo.FillTo(1f);
+        return vehicle;
+    }
+
+    [Theory]
     [InlineData("race_gt3", 170f, 220f)]
     [InlineData("suv_compact", 80f, 130f)]
     [InlineData("pickup_ifs", 60f, 140f)] // A loaded diesel pickup: roughly 0-100 km/h in 10-13 s.
@@ -314,6 +353,31 @@ public class VehicleDynamicsTests
         {
             Assert.True(w.InContact);
         }
+    }
+
+    [Theory]
+    [InlineData(1f, 0f)]
+    [InlineData(0f, 1f)]
+    [InlineData(-1f, -1f)]
+    public void Drop_KeysHeld_ShiftsALittleThenStaysPut(float drive, float steer)
+    {
+        using var world = new TestWorld();
+        var vehicle = world.Spawn(TestWorld.Load("pickup_ifs"));
+        vehicle.Unfreeze();
+        vehicle.Drop(new Vector3(0f, VehicleFleet.RecoverHeight, 0f), Quaternion.Identity);
+        vehicle.Controls = new VehicleControls { Drive = drive, Steer = steer };
+        world.Run(vehicle, 0.2f);
+        Assert.True(vehicle.Dropping);
+        world.Run(vehicle, 2f);
+
+        Assert.False(vehicle.Dropping);
+        Assert.False(vehicle.EngineRunning || vehicle.Cranking, "Shifting it started the engine.");
+        var position = vehicle.Body.Position;
+        var shift = new Vector2(position.X, -position.Z);
+        Assert.InRange(shift.Length(), 0.5f, 1.8f);
+        Assert.True(Vector2.Dot(Vector2.Normalize(shift), Vector2.Normalize(new Vector2(steer, drive))) > 0.98f, $"Went to {shift}.");
+        Assert.True(vehicle.Body.LinearVelocity.Length() < 0.1f);
+        Assert.Equal(0f, vehicle.Damage);
     }
 
     /// <summary>Settled, engine running, handbrake off, accelerated to <paramref name="speed"/> m/s.</summary>
