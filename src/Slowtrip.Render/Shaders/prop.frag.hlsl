@@ -1,14 +1,5 @@
 // SDL_GPU binding model (SPIR-V): fragment uniform buffers live in set 3.
-// Layout must match TerrainLighting (TerrainRenderer.cs): props are lit like the terrain.
-[[vk::binding(0, 3)]]
-cbuffer Lighting : register(b0, space3)
-{
-    float4 SunDirection; // xyz: direction towards the sun, normalized. w: ambient.
-    float4 CameraPosition; // xyz: world position. w: fog density.
-    float4 FogColor; // rgb.
-};
-
-#include "lighting.hlsli"
+#include "surface.hlsli"
 
 // Normal interpolated: flat where a face's vertices share it (boxes), smooth on spheres. No shadows.
 struct Input
@@ -56,13 +47,6 @@ float4 main(Input input) : SV_Target0
         albedo *= 1.0 - 0.45 * SurfaceGrid(input.World, n); // Darker lines in the surface's own color.
     }
 
-    float sun = saturate(dot(n, SunDirection.xyz) * 0.5 + 0.5); // Half-Lambert: faces turned away are not black.
-    float3 sky = lerp(float3(0.30, 0.28, 0.25), float3(0.55, 0.65, 0.80), n.y * 0.5 + 0.5);
-    float3 color = emissive
-        ? albedo
-        : albedo * (sun * FogColor.w * float3(1.0, 0.95, 0.85) + sky * SunDirection.w + SpotLighting(input.World, n));
-
-    float dist = length(input.World - CameraPosition.xyz);
-    float fog = 1.0 - exp(-dist * CameraPosition.w);
-    return float4(lerp(color, FogColor.rgb, fog), input.Albedo.a);
+    float3 color = emissive ? albedo : LitSurface(albedo, input.World, n);
+    return float4(WithFog(color, input.World), input.Albedo.a);
 }

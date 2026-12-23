@@ -1,0 +1,63 @@
+#include <metal_stdlib>
+#include <simd/simd.h>
+
+using namespace metal;
+
+struct Lights
+{
+    float4 LightInfo;
+    float4 Spots[24];
+};
+
+struct Lighting
+{
+    float4 SunDirection;
+    float4 CameraPosition;
+    float4 FogColor;
+};
+
+struct main0_out
+{
+    float4 _entryPointOutput [[color(0)]];
+};
+
+struct main0_in
+{
+    float3 input_World [[user(locn0)]];
+    float3 input_Normal [[user(locn1)]];
+    float2 input_Wind [[user(locn2)]];
+    float4 input_Base [[user(locn3), flat]];
+    float3 input_Stripe [[user(locn4), flat]];
+};
+
+fragment main0_out main0(main0_in in [[stage_in]], constant Lighting& _147 [[buffer(0)]], constant Lights& _43 [[buffer(1)]])
+{
+    main0_out out = {};
+    float _331 = (in.input_Wind.x * 2.0) + (in.input_Wind.y * 5.0);
+    float _334 = fast::max(fwidth(_331), 9.9999997473787516355514526367188e-05);
+    float3 _355 = fast::normalize(in.input_Normal);
+    float3 _320 = _355;
+    int _427 = int(_43.LightInfo.x);
+    float3 _549;
+    _549 = float3(0.0);
+    float3 _494;
+    for (int _548 = 0; _548 < _427; _549 = _494, _548++)
+    {
+        int _435 = _548 * 3;
+        float4 _415 = _43.Spots[_435];
+        int _440 = (_548 * 3) + 1;
+        float4 _416 = _43.Spots[_440];
+        int _445 = (_548 * 3) + 2;
+        float4 _417 = _43.Spots[_445];
+        float3 _451 = _43.Spots[_435].xyz - in.input_World;
+        float _454 = dot(_451, _451);
+        float3 _459 = _451 * rsqrt(fast::max(_454, 9.9999997473787516355514526367188e-05));
+        float _465 = fast::clamp(1.0 - (_454 * _415.w), 0.0, 1.0);
+        float _477 = fast::clamp((dot(-_459, _43.Spots[_440].xyz) - _416.w) * _417.w, 0.0, 1.0);
+        _494 = _549 + (_43.Spots[_445].xyz * ((((fast::clamp(dot(_355, _459), 0.0, 1.0) * _465) * _465) * _477) * _477));
+    }
+    float3 _523 = mix(mix(in.input_Base.xyz, in.input_Stripe, float3(mix(0.5, fast::clamp(0.5 - ((abs(fract(_331) - 0.5) - 0.25) / _334), 0.0, 1.0), in.input_Base.w * fast::clamp(1.5 - _334, 0.0, 1.0)))) * (((float3(1.0, 0.949999988079071044921875, 0.85000002384185791015625) * (fast::clamp((dot(_355, _147.SunDirection.xyz) * 0.5) + 0.5, 0.0, 1.0) * _147.FogColor.w)) + (mix(float3(0.300000011920928955078125, 0.2800000011920928955078125, 0.25), float3(0.550000011920928955078125, 0.64999997615814208984375, 0.800000011920928955078125), float3((_320.y * 0.5) + 0.5)) * _147.SunDirection.w)) + _549), _147.FogColor.xyz, float3(1.0 - exp((-length(in.input_World - _147.CameraPosition.xyz)) * _147.CameraPosition.w)));
+    out._entryPointOutput = float4(_523, 1.0);
+    return out;
+}
+

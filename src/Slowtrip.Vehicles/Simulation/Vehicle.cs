@@ -58,6 +58,9 @@ public sealed partial class Vehicle
     private readonly TireContact[] _tires; // Per wheel, this step: what its tire meets.
     private readonly TireGrip[] _grip = new TireGrip[Enum.GetValues<SurfaceKind>().Length]; // At the current pressure, per SurfaceKind.
 
+    /// <summary>Wheels' spin angles (<see cref="WheelPose.Spin"/>) go back by this much once past it, rad: small angles keep their precision.</summary>
+    public const float SpinWrap = 64f * MathF.Tau;
+
     public Vehicle(VehicleDefinition definition, PhysicsWorld world, Vector3 position, Quaternion rotation)
     {
         Definition = definition;
@@ -525,13 +528,12 @@ public sealed partial class Vehicle
 
     private void Snapshot()
     {
-        const float WrapAt = 64f * MathF.Tau; // Keeps spin angles small for float precision.
         for (var i = 0; i < _wheels.Length; i++)
         {
             ref var w = ref _wheels[i];
-            if (MathF.Abs(w.SpinAngle) > WrapAt)
+            if (MathF.Abs(w.SpinAngle) > SpinWrap)
             {
-                var wrap = MathF.CopySign(WrapAt, w.SpinAngle);
+                var wrap = MathF.CopySign(SpinWrap, w.SpinAngle);
                 w.SpinAngle -= wrap;
                 _previousPose[i].Spin -= wrap;
             }

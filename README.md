@@ -92,6 +92,12 @@ takes only some (`CargoSiteDefinition`: so many units of a good, or `Unlimited` 
 are in `CargoCatalog`. The dev panel fills the active vehicle to a given level; a restart empties the vehicles and restocks the sites.
 `--cargo` starts at the depot, half loaded, with the panel open.
 
+Engine and drivetrain: every vehicle shows its engine (green running, red broken), gearbox, transfer case, shafts, radiator and fan,
+battery and exhaust. Looks only: they neither collide nor change how it drives. `engine` in the vehicle's JSON places the engine; the
+gearbox, transfer case and propshafts follow from its layout (`Longitudinal`, `Transverse`, `Mid`) and the axles
+(`DrivetrainLayout`). Shafts turn with their wheels, times the final drive; the axles left out in two-wheel drive are grey and
+still, a locked differential is red. Above some 30 km/h the stripes of the propshafts blur into one colour: they would seem to turn backwards.
+
 On foot (first person, 1.80 m like the mannequin): WASD walk, Shift runs, C (held) crouches, Space
 jumps (held, it keeps jumping). Vehicles block you with their collision shape (lower body and cab, the
 same boxes as their physics), tilt included; you can stand on the roof, the hood or the bed.

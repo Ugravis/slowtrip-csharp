@@ -33,6 +33,9 @@ public sealed record VehicleDefinition
 
     public required PowertrainDefinition Powertrain { get; init; }
 
+    /// <summary>Looks only: the performance is in <see cref="Powertrain"/>.</summary>
+    public required EngineDefinition Engine { get; init; }
+
     public required FuelDefinition Fuel { get; init; }
 
     public required CargoDefinition Cargo { get; init; }
