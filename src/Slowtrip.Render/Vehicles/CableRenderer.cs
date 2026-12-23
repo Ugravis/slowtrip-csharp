@@ -19,7 +19,8 @@ public sealed unsafe class CableRenderer : IDisposable
 {
     private const int Points = CableShape.MaxPoints;
     private const int Sides = 5;
-    private const float ReferencePull = 25_000f; // N. Stronger winches carry a thicker cable.
+    private const float ReferencePull = 25_000f; // N. Stronger winches carry a thicker cable...
+    private const float PullThickening = 0.2f; // ...by the pull ratio to this power: 1.6 times for ten times the pull.
     private const float Radius = 0.013f;
     private const int RingPoints = 11;
     private const int RingSides = 5;
@@ -70,7 +71,7 @@ public sealed unsafe class CableRenderer : IDisposable
                     continue;
                 }
 
-                var radius = Radius * MathF.Sqrt(winch.Definition.Pull / ReferencePull);
+                var radius = Radius * MathF.Pow(winch.Definition.Pull / ReferencePull, PullThickening);
                 var last = LastBend(winch, alpha);
                 var end = winch.Target.Vehicle != null ? AddLink(ref cables, vehicles, winch, to, last, alpha) : AddStrap(ref cables, slot, winch.Target, last, world);
                 var count = CableShape.Sample(winch.Path, from, end, winch.SlackAt(alpha), radius, world, points);
