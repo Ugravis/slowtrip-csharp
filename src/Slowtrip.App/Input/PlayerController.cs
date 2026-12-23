@@ -286,8 +286,9 @@ public sealed unsafe class PlayerController
         if (!OnFoot && View == VehicleView.Cockpit)
         {
             _cockpit.Look(look);
-            var eye = position + Vector3.Transform(Vehicle.Definition.Driver.EyePosition, rotation);
-            _cockpit.Update(ref _cockpitCamera, eye, rotation, Vehicle.ForwardSpeed, dt);
+            var definition = Vehicle.Definition;
+            var head = new HeadMount(definition.Driver.NeckPivot, definition.Driver.EyePosition, -definition.CabHalfWidth);
+            _cockpit.Update(ref _cockpitCamera, head, position, rotation, Vehicle.ForwardSpeed, dt);
         }
 
         if (OnFoot)
