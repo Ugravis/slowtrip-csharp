@@ -93,6 +93,7 @@ public sealed partial class Vehicle
             _axleSideForce[a] = 0f; // Re-accumulated by the tires below, used by the next step.
         }
 
+        SteerDrop(contacts, forward, right, dt);
         foreach (ref readonly var w in _wheels.AsSpan())
         {
             settling |= MathF.Abs(w.Compression - w.PreviousCompression) > SettleSpeed * dt;

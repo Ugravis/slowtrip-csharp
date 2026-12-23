@@ -316,6 +316,31 @@ public class VehicleDynamicsTests
         }
     }
 
+    [Theory]
+    [InlineData(1f, 0f)]
+    [InlineData(0f, 1f)]
+    [InlineData(-1f, -1f)]
+    public void Drop_KeysHeld_ShiftsALittleThenStaysPut(float drive, float steer)
+    {
+        using var world = new TestWorld();
+        var vehicle = world.Spawn(TestWorld.Load("pickup_ifs"));
+        vehicle.Unfreeze();
+        vehicle.Drop(new Vector3(0f, VehicleFleet.RecoverHeight, 0f), Quaternion.Identity);
+        vehicle.Controls = new VehicleControls { Drive = drive, Steer = steer };
+        world.Run(vehicle, 0.2f);
+        Assert.True(vehicle.Dropping);
+        world.Run(vehicle, 2f);
+
+        Assert.False(vehicle.Dropping);
+        Assert.False(vehicle.EngineRunning || vehicle.Cranking, "Shifting it started the engine.");
+        var position = vehicle.Body.Position;
+        var shift = new Vector2(position.X, -position.Z);
+        Assert.InRange(shift.Length(), 0.5f, 1.8f);
+        Assert.True(Vector2.Dot(Vector2.Normalize(shift), Vector2.Normalize(new Vector2(steer, drive))) > 0.98f, $"Went to {shift}.");
+        Assert.True(vehicle.Body.LinearVelocity.Length() < 0.1f);
+        Assert.Equal(0f, vehicle.Damage);
+    }
+
     /// <summary>Settled, engine running, handbrake off, accelerated to <paramref name="speed"/> m/s.</summary>
     private static Vehicle StartDriving(TestWorld world, string id, float speed)
     {
