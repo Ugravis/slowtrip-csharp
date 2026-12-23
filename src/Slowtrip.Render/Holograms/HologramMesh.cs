@@ -129,6 +129,33 @@ public sealed class HologramMesh
         }
     }
 
+    /// <summary>Soft disc of radius 1 facing +Z, bright in the middle, nothing at the edge.</summary>
+    public void AddDisc(int part)
+    {
+        const int Sides = 12;
+        const float Middle = 0.5f; // Radius of a ring half as bright, for a smooth fall.
+        const float MiddleFade = 0.293f; // The light goes with the square of what is left.
+        var normal = VertexPacking.PackSnorm(Vector3.UnitZ) & 0xFFFFFFu;
+        for (var i = 0; i < Sides; i++)
+        {
+            Add(0f, 0, 0f);
+            Add(Middle, i, MiddleFade);
+            Add(Middle, i + 1, MiddleFade);
+            Add(Middle, i, MiddleFade);
+            Add(1f, i, 1f);
+            Add(1f, i + 1, 1f);
+            Add(Middle, i, MiddleFade);
+            Add(1f, i + 1, 1f);
+            Add(Middle, i + 1, MiddleFade);
+        }
+
+        void Add(float radius, int side, float fade)
+        {
+            var (sin, cos) = MathF.SinCos(MathF.Tau * side / Sides);
+            _faces.Add(new HologramVertex { Position = new Vector3(cos, sin, 0f) * radius, Normal = normal | ((uint)MathF.Round(fade * 127f) << 24), Part = (uint)part });
+        }
+    }
+
     public void AddLine(int part, Vector3 a, Vector3 b, float brightness = 1f, bool dashed = false) =>
         _lines.Add(new HologramLine
         {

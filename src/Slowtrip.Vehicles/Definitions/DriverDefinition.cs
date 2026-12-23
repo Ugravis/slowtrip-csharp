@@ -98,6 +98,24 @@ public sealed record SteeringWheelDefinition
     public SteeringWheelShape Shape { get; set; }
 }
 
+/// <summary>Of the driver's seat, from the hip joints, meters.</summary>
+public static class SeatSize
+{
+    public const float HalfWidth = 0.25f;
+
+    /// <summary>Sides of a <see cref="SeatShape.Bucket"/>, outside the seat's width.</summary>
+    public const float BolsterHalfWidth = 0.03f;
+
+    /// <summary>Front of the cushion.</summary>
+    public const float CushionAhead = 0.36f;
+
+    /// <summary>Top of the backrest, along the back...</summary>
+    public const float BackTop = SeatedBody.TorsoLength + 0.12f;
+
+    /// <summary>...and its far side, behind it.</summary>
+    public const float BackReach = 0.2f;
+}
+
 /// <summary>Proportions of the seated 1.80 m adult, meters.</summary>
 public static class SeatedBody
 {

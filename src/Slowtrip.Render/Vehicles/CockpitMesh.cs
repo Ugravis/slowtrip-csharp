@@ -8,19 +8,15 @@ namespace Slowtrip.Render.Vehicles;
 /// <summary>Stand-ins for the driver's seat and steering wheel, where <see cref="DriverDefinition"/> puts them. Allocation-free.</summary>
 public static class CockpitMesh
 {
-    private const float SeatHalfWidth = 0.25f;
     private const float CushionDrop = 0.1f; // Hip joints to the top of the cushion.
     private const float CushionHalfThickness = 0.05f;
-    private const float CushionAhead = 0.36f; // Of the hips, and behind them.
-    private const float CushionBehind = 0.14f;
-    private const float CushionHalfLength = (CushionAhead + CushionBehind) * 0.5f;
-    private const float BackHalfThickness = 0.045f;
+    private const float CushionBehind = 0.14f; // The hips.
+    private const float CushionHalfLength = (SeatSize.CushionAhead + CushionBehind) * 0.5f;
+    private const float BackHalfThickness = (SeatSize.BackReach - SeatedMannequinMesh.TorsoHalfDepth) * 0.5f;
     private const float BackBottom = -0.02f; // Along the back, from the hips.
-    private const float BackTop = SeatedBody.TorsoLength + 0.12f;
     private const float LeastBase = 0.03f; // Lower, the cushion lies on the floor.
 
-    private const float BolsterHalfWidth = 0.03f; // Bucket: sides of the cushion and of the backrest...
-    private const float CushionBolsterRise = 0.09f; // ...above the cushion...
+    private const float CushionBolsterRise = 0.09f; // Bucket: its sides stand above the cushion...
     private const float BackBolsterReach = 0.14f; // ...and ahead of the backrest.
 
     private const int RimSegments = 24;
@@ -49,22 +45,22 @@ public static class CockpitMesh
     {
         var bucket = driver.Seat == SeatShape.Bucket;
         var hip = driver.Hip;
-        var cushion = hip + new Vector3(0f, -CushionDrop - CushionHalfThickness, (CushionBehind - CushionAhead) * 0.5f);
-        solid.AddBox(Matrix4x4.CreateTranslation(cushion) * world, new Vector3(SeatHalfWidth, CushionHalfThickness, CushionHalfLength), SeatColor);
+        var cushion = hip + new Vector3(0f, -CushionDrop - CushionHalfThickness, (CushionBehind - SeatSize.CushionAhead) * 0.5f);
+        solid.AddBox(Matrix4x4.CreateTranslation(cushion) * world, new Vector3(SeatSize.HalfWidth, CushionHalfThickness, CushionHalfLength), SeatColor);
 
         var baseHalf = (cushion.Y - CushionHalfThickness - driver.FloorHeight) * 0.5f;
         if (baseHalf * 2f > LeastBase)
         {
             var center = new Vector3(cushion.X, driver.FloorHeight + baseHalf, cushion.Z + 0.04f);
-            solid.AddBox(Matrix4x4.CreateTranslation(center) * world, new Vector3(SeatHalfWidth * 0.8f, baseHalf, CushionHalfLength * 0.7f), SeatColor);
+            solid.AddBox(Matrix4x4.CreateTranslation(center) * world, new Vector3(SeatSize.HalfWidth * 0.8f, baseHalf, CushionHalfLength * 0.7f), SeatColor);
         }
 
         // A frame leaning with the back: Y up it, Z behind.
         var lean = Matrix4x4.CreateRotationX(driver.Recline * (MathF.PI / 180f)) * Matrix4x4.CreateTranslation(hip) * world;
         const float Behind = SeatedMannequinMesh.TorsoHalfDepth + BackHalfThickness;
-        const float BackMiddle = (BackTop + BackBottom) * 0.5f;
-        const float BackHalf = (BackTop - BackBottom) * 0.5f;
-        solid.AddBox(Matrix4x4.CreateTranslation(0f, BackMiddle, Behind) * lean, new Vector3(SeatHalfWidth, BackHalf, BackHalfThickness), SeatColor);
+        const float BackMiddle = (SeatSize.BackTop + BackBottom) * 0.5f;
+        const float BackHalf = (SeatSize.BackTop - BackBottom) * 0.5f;
+        solid.AddBox(Matrix4x4.CreateTranslation(0f, BackMiddle, Behind) * lean, new Vector3(SeatSize.HalfWidth, BackHalf, BackHalfThickness), SeatColor);
         if (!bucket)
         {
             return;
@@ -72,11 +68,11 @@ public static class CockpitMesh
 
         for (var side = -1f; side <= 1f; side += 2f)
         {
-            var x = side * (SeatHalfWidth + BolsterHalfWidth);
+            var x = side * (SeatSize.HalfWidth + SeatSize.BolsterHalfWidth);
             var low = cushion + new Vector3(x, CushionBolsterRise * 0.5f, 0f);
-            solid.AddBox(Matrix4x4.CreateTranslation(low) * world, new Vector3(BolsterHalfWidth, CushionHalfThickness + (CushionBolsterRise * 0.5f), CushionHalfLength), SeatColor);
+            solid.AddBox(Matrix4x4.CreateTranslation(low) * world, new Vector3(SeatSize.BolsterHalfWidth, CushionHalfThickness + (CushionBolsterRise * 0.5f), CushionHalfLength), SeatColor);
             var high = Matrix4x4.CreateTranslation(x, BackMiddle, Behind - (BackBolsterReach * 0.5f));
-            solid.AddBox(high * lean, new Vector3(BolsterHalfWidth, BackHalf, BackHalfThickness + (BackBolsterReach * 0.5f)), SeatColor);
+            solid.AddBox(high * lean, new Vector3(SeatSize.BolsterHalfWidth, BackHalf, BackHalfThickness + (BackBolsterReach * 0.5f)), SeatColor);
         }
     }
 

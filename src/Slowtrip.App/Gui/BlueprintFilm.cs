@@ -10,7 +10,7 @@ namespace Slowtrip.App.Gui;
 /// bursts into its parts, and is blown away at the end. Everything follows from the place on the track, so any moment can
 /// be gone to at once. Allocates only when started.
 /// </summary>
-internal sealed class BlueprintFilm(Hologram ground)
+internal sealed class BlueprintFilm(Hologram ground, Hologram smoke)
 {
     private const float GatherTime = 3.6f; // s.
     private const float ScatterFrom = 109f; // On the last lap, units of the track.
@@ -24,6 +24,7 @@ internal sealed class BlueprintFilm(Hologram ground)
     private const float AnchorShot = 113.6f;
     private const float TipShot = 119f;
     private const float CrestShot = 129f;
+    private const float SmokeEaseRate = 9f; // Per second.
     private const float GroundClearance = 0.22f; // m, of the camera.
 
     private const float LightsFrom = 23f; // On the first lap: they flicker on, once it is whole...
@@ -36,6 +37,8 @@ internal sealed class BlueprintFilm(Hologram ground)
     private readonly HologramMesh _mesh = new();
     private VehicleBlueprint? _blueprint;
     private BlueprintRide? _ride;
+    private HologramMesh? _smokeMesh; // The same for every vehicle.
+    private float _smokeShown; // Eased: with the exhaust, 0 to 1.
 
     /// <summary>It is on, paused or not.</summary>
     public bool Playing { get; private set; }
@@ -70,12 +73,18 @@ internal sealed class BlueprintFilm(Hologram ground)
             ground.SetMesh(_mesh);
         }
 
-        Playing = ground.Visible = true;
+        if (_smokeMesh == null)
+        {
+            SmokeHologram.Build(_smokeMesh = new HologramMesh());
+            smoke.SetMesh(_smokeMesh);
+        }
+
+        Playing = ground.Visible = smoke.Visible = true;
         Paused = Held = false;
         _ride!.Restart();
     }
 
-    public void Stop() => Playing = ground.Visible = false;
+    public void Stop() => Playing = ground.Visible = smoke.Visible = false;
 
     /// <summary>Goes to a moment, s; clamped to the film.</summary>
     public void Seek(float time) => _ride!.Seek(time);
@@ -108,6 +117,12 @@ internal sealed class BlueprintFilm(Hologram ground)
         frame.Screen.W = float.MaxValue;
         var landed = MathF.Min(ride.SinceLanding, WaveTime);
         TrackHologram.Place(ride, ground.Parts, BlueprintColors.Floor * 1.5f, BlueprintColors.Of(BlueprintPartKind.Winch), landed * WaveSpeed, 1f - (landed / WaveTime));
+
+        ride.PlaceSmoke(Options.Explode);
+        var exhaust = (Options.Kinds & VehicleBlueprint.MaskOf(BlueprintPartKind.Exhaust)) != 0 ? 1f : Options.Ghost;
+        _smokeShown += (exhaust - _smokeShown) * (1f - MathF.Exp(-SmokeEaseRate * dt));
+        smoke.Frame = frame;
+        SmokeHologram.Place(ride.Smoke, view.Eye, BlueprintColors.Smoke, _smokeShown, smoke.Parts);
     }
 
     private void Shoot(BlueprintRide ride, HologramView view, Vector2 center, Vector2 window)
@@ -185,9 +200,9 @@ internal sealed class BlueprintFilm(Hologram ground)
                 roll = (1f - t) * 0.5f;
             }
         }
-        else if (place < 22f) // Through it, from the grille to the tail.
+        else if (place < 20f) // Through it, from the grille to the tail.
         {
-            var t = place / 22f;
+            var t = place / 20f;
             var engine = _blueprint.Layout.Engine.Center;
             var z = float.Lerp(nose - (size.Z * 0.55f), nose + (size.Z * 0.92f), t);
             eye = new Vector3(MathF.Sin(t * MathF.PI) * size.X * 0.12f, float.Lerp(engine.Y, size.Y * 0.62f, t), z);
@@ -195,15 +210,25 @@ internal sealed class BlueprintFilm(Hologram ground)
             fov = 1.25f;
             roll = MathF.Sin(t * MathF.PI) * 0.35f;
         }
-        else if (place < 38f) // Head on, from far: the axles cross.
+        else if (place < 30f) // Head on, from far: the axles cross.
         {
-            eye = middle + new Vector3(size.X * 0.25f, size.Y * 0.15f, -size.Z * float.Lerp(5.2f, 4.2f, (place - 22f) / 16f));
+            eye = middle + new Vector3(size.X * 0.25f, size.Y * 0.15f, -size.Z * float.Lerp(5.2f, 4.2f, (place - 20f) / 10f));
             fov = 0.24f;
             Lights = 1f;
         }
+        else if (place < 43f) // Over the driver's shoulder: the steering wheel works on the moguls.
+        {
+            var driver = _blueprint.Definition.Driver;
+            var wheel = SteeringGrip.WheelToVehicle(driver).Translation;
+            var t = Ease((place - 30f) / 13f);
+            eye = Vector3.Transform(driver.EyePosition + new Vector3(float.Lerp(0.5f, 0.3f, t), float.Lerp(0.2f, 0.08f, t), float.Lerp(0.75f, 0.45f, t)), ride.Body);
+            target = Vector3.Transform(wheel + new Vector3(0.05f, 0.02f, 0f), ride.Body);
+            lift = Vector3.Zero;
+            fov = 0.95f;
+        }
         else if (place < 58f) // From the engine along the power to the wheels, the rest a ghost.
         {
-            var t = Ease((place - 38f) / 20f);
+            var t = Ease((place - 43f) / 15f);
             var engine = _blueprint.Layout.Engine.Center;
             var last = _blueprint.Wheels[^1].Center;
             target = Vector3.Lerp(engine, last with { X = 0f }, t);

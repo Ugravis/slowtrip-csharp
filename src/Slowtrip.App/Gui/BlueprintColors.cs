@@ -20,6 +20,9 @@ public static class BlueprintColors
     public static readonly Vector3 HeadBeam = new(1f, 0.93f, 0.72f);
     public static readonly Vector3 TailBeam = new(1f, 0.10f, 0.08f);
 
+    /// <summary>Out of the exhausts, in the film.</summary>
+    public static readonly Vector3 Smoke = new(0.62f, 0.74f, 0.88f);
+
     /// <summary>Broken engine, locked differential.</summary>
     public static readonly Vector3 Alert = new(1f, 0.22f, 0.18f);
 
@@ -45,6 +48,8 @@ public static class BlueprintColors
         BlueprintPartKind.FuelTank or BlueprintPartKind.FuelFiller => new(1f, 0.52f, 0.20f),
         BlueprintPartKind.AxleBeam => new(0.74f, 0.70f, 1f),
         BlueprintPartKind.Headlamps => new(1f, 0.95f, 0.75f),
+        BlueprintPartKind.Seat => new(1f, 0.50f, 0.66f),
+        BlueprintPartKind.SteeringWheel => new(1f, 0.66f, 0.78f),
         _ => Of(BlueprintPart.LayerOf(kind)),
     };
 
@@ -57,7 +62,7 @@ public static class BlueprintColors
         BlueprintPartKind.Frame => 0.10f,
         BlueprintPartKind.CenterOfMass => 0.45f,
         BlueprintPartKind.Suspension => 0.05f, // Stacked leaves add up.
-        BlueprintPartKind.AxleBeam => 0.12f,
+        BlueprintPartKind.AxleBeam or BlueprintPartKind.Seat => 0.12f,
         BlueprintPartKind.FuelTank or BlueprintPartKind.Radiator => 0.16f,
         _ => 0.26f,
     };

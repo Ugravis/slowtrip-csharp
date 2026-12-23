@@ -80,6 +80,8 @@ public static class UiNames
         BlueprintPartKind.Headlamps => TextId.BlueprintPartHeadlamps,
         BlueprintPartKind.TailLamps => TextId.BlueprintPartTailLamps,
         BlueprintPartKind.Winch => TextId.BlueprintPartWinch,
+        BlueprintPartKind.Seat => TextId.BlueprintPartSeat,
+        BlueprintPartKind.SteeringWheel => TextId.BlueprintPartSteeringWheel,
         BlueprintPartKind.CenterOfMass => TextId.BlueprintCenterOfMass,
         _ => TextId.BlueprintPartTowPoint,
     };

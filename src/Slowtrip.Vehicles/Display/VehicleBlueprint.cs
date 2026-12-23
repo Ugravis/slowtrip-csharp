@@ -45,6 +45,8 @@ public enum BlueprintPartKind
     TailLamps,
     Winch,
     TowPoint,
+    Seat,
+    SteeringWheel,
     CenterOfMass,
 }
 
@@ -407,6 +409,8 @@ public sealed class VehicleBlueprint
             AddBox(BlueprintPartKind.TowPoint, i, point.Position + (point.Side.Outward() * point.Reach * 0.5f), new Vector3(0.07f), (up * 0.55f) + (point.Side.Outward() * 0.3f));
         }
 
+        AddCockpit(d.Driver, up * 1.2f); // Between the engine and the body.
+
         // Empty and as new; it does not move apart: nothing is there.
         AddBox(BlueprintPartKind.CenterOfMass, 0, c.CenterOfMass, new Vector3(CenterOfMassRadius), Vector3.Zero);
         return [.. parts];
@@ -434,6 +438,24 @@ public sealed class VehicleBlueprint
             new Vector3(0f, lamp.Height, -lamp.Forward),
             new Vector3(lamp.Offset + (lamp.Width * 0.5f), lamp.FaceHeight * 0.5f, lamp.Depth * 0.5f),
             up * 1.35f); // With the body.
+
+        void AddCockpit(DriverDefinition driver, Vector3 explode)
+        {
+            var hip = driver.Hip;
+            var half = SeatSize.HalfWidth + (driver.Seat == SeatShape.Bucket ? 2f * SeatSize.BolsterHalfWidth : 0f);
+            var back = hip.Z + (driver.BackDirection.Z * SeatSize.BackTop) + SeatSize.BackReach;
+            Add(
+                BlueprintPartKind.Seat,
+                0,
+                new Vector3(hip.X - half, driver.FloorHeight, hip.Z - SeatSize.CushionAhead),
+                new Vector3(hip.X + half, hip.Y + (driver.BackDirection.Y * SeatSize.BackTop), back),
+                explode);
+
+            var wheel = driver.Wheel;
+            var (sin, cos) = MathF.SinCos(wheel.Tilt * (MathF.PI / 180f));
+            var rim = new Vector3(wheel.Radius, wheel.Radius * cos, wheel.Radius * sin) + new Vector3(wheel.Thickness * 0.5f);
+            AddBox(BlueprintPartKind.SteeringWheel, 0, SteeringGrip.WheelToVehicle(driver).Translation, rim, explode + new Vector3(0f, 0f, -0.35f));
+        }
 
         void AddExhaust(ExhaustDefinition exhaust, Vector3 explode)
         {
