@@ -8,7 +8,7 @@ namespace Slowtrip.Render.Vehicles;
 
 /// <summary>
 /// The parts between the engine and the wheels, and those around the engine: see-through blocks, but for the
-/// transfer case and the pinions. The colours tell the state: engine green running, red broken; differentials blue
+/// transfer case and the pinions. The colours tell the state: engine green running, red broken, flickering on the starter; differentials blue
 /// driven, red locked, grey left out. Shafts have their own renderer (<see cref="ShaftRenderer"/>).
 /// </summary>
 internal static class DrivetrainMesh
@@ -53,10 +53,10 @@ internal static class DrivetrainMesh
     /// <summary>The engine and its sump, in the colour of its state.</summary>
     public static void AddEngine(ref PropMeshBuilder translucent, DrivetrainLayout layout, Vehicle vehicle, in Matrix4x4 world)
     {
-        var lit = vehicle.EngineBroken || vehicle.EngineRunning;
-        var color = vehicle.EngineBroken ? EngineBroken : vehicle.EngineRunning ? EngineOn : EngineOff;
+        var lit = vehicle.Cranking ? IgnitionFlicker.Level(vehicle) : vehicle.EngineBroken || vehicle.EngineRunning ? 1f : 0f;
+        var color = Vector3.Lerp(EngineOff, vehicle.EngineBroken ? EngineBroken : EngineOn, lit);
         var before = translucent.Alpha;
-        translucent.Alpha = lit ? EngineLitAlpha : EngineAlpha;
+        translucent.Alpha = float.Lerp(EngineAlpha, EngineLitAlpha, lit);
         AddBox(ref translucent, layout.Engine, color, world);
         if (layout.Sump is { } sump)
         {

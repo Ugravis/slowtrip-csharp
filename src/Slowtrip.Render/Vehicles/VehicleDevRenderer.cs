@@ -90,6 +90,8 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
     private readonly ShaftPose[] _shafts = new ShaftPose[MaxShaftsPerVehicle];
     private readonly DrivetrainLayout?[] _layouts; // Per vehicle index, from its first frame on.
     private readonly DrivetrainMotion?[] _motions;
+    private readonly ExhaustSmoke _smoke;
+    private readonly SmokeRenderer _smokeRenderer;
     private int _vehicleCount;
     private readonly WheelPose[] _wheels = new WheelPose[MaxWheelsPerVehicle];
 
@@ -118,6 +120,8 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
         _shaftCounts = new int[maxVehicles];
         _layouts = new DrivetrainLayout?[maxVehicles];
         _motions = new DrivetrainMotion?[maxVehicles];
+        _smoke = new ExhaustSmoke(maxVehicles);
+        _smokeRenderer = new SmokeRenderer(gpu, _smoke.Puffs.Length);
     }
 
     public int Triangles
@@ -132,7 +136,7 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
                 shafts += _shaftCounts[v];
             }
 
-            return _solid.Triangles + _shell.Triangles + _contents.Triangles + (wheels * _wheelRenderer.TrianglesPerWheel) + (shafts * _shaftRenderer.TrianglesPerShaft);
+            return _solid.Triangles + _shell.Triangles + _contents.Triangles + (wheels * _wheelRenderer.TrianglesPerWheel) + (shafts * _shaftRenderer.TrianglesPerShaft) + _smokeRenderer.Triangles;
         }
     }
 
@@ -205,6 +209,8 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
         }
 
         _contents.EndMesh(contents);
+        _smoke.Update(vehicles, alpha, dt);
+        _smokeRenderer.Build(_smoke, eye);
 
         lights.Clear();
         foreach (var vehicle in vehicles)
@@ -225,6 +231,7 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
         _lines.Upload(copyPass);
         _wheelRenderer.Upload(copyPass);
         _shaftRenderer.Upload(copyPass);
+        _smokeRenderer.Upload(copyPass);
     }
 
     /// <summary>Opaque parts. Draw with the other opaque geometry.</summary>
@@ -244,12 +251,13 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
         }
     }
 
-    /// <summary>Translucent frame, then the body and frame edges on top. Draw after all opaque geometry.</summary>
+    /// <summary>Translucent frame, then the body and frame edges on top, then the exhaust smoke. Draw after all opaque geometry.</summary>
     public void DrawTranslucent(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, in Matrix4x4 viewProjection, in TerrainLighting lighting, in SceneLights lights)
     {
         _contents.Draw(cmd, pass, viewProjection, lighting, lights); // Seen through the walls around it.
         _shell.Draw(cmd, pass, viewProjection, lighting, lights);
         _lines.Draw(cmd, pass, viewProjection);
+        _smokeRenderer.Draw(cmd, pass, viewProjection, lighting);
     }
 
     public void Dispose()
@@ -260,6 +268,7 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
         _lines.Dispose();
         _wheelRenderer.Dispose();
         _shaftRenderer.Dispose();
+        _smokeRenderer.Dispose();
     }
 
     /// <summary>What the kept wheels of a vehicle were built from.</summary>
