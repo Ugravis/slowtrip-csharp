@@ -149,6 +149,9 @@ public sealed partial class Vehicle
     /// <summary>One of its winches is pulling it along: off the pedals, the brakes stay released. Set by <see cref="WinchSystem"/>.</summary>
     internal bool WinchPulling { get; set; }
 
+    /// <summary>A taut cable pulls on it, its own or another's. Set by <see cref="WinchSystem"/>.</summary>
+    internal bool CablePulling { get; set; }
+
     /// <summary>Deceleration all the service brakes would give with grip to spare, m/s².</summary>
     internal float FullBraking { get; private set; }
 

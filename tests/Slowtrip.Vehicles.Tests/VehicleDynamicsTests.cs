@@ -47,6 +47,45 @@ public class VehicleDynamicsTests
     }
 
     [Theory]
+    [MemberData(nameof(Vehicles))]
+    public void Handbrake_LoadedNoseDownOnSteepSlope_HoldsTheVehicle(string id)
+    {
+        using var world = new TestWorld(slopeDegrees: 35f);
+        var vehicle = SpawnNoseDown(world, id);
+        world.Run(vehicle, 1.5f);
+        var settled = vehicle.Body.Position;
+        world.Run(vehicle, 5f);
+
+        Assert.True(Vector3.Distance(settled, vehicle.Body.Position) < 0.05f, $"Slid {Vector3.Distance(settled, vehicle.Body.Position):F3} m.");
+    }
+
+    [Theory]
+    [MemberData(nameof(Vehicles))]
+    public void Handbrake_PulledWhileRollingDownASlope_StopsAndHoldsTheVehicle(string id)
+    {
+        using var world = new TestWorld(slopeDegrees: 25f);
+        var vehicle = SpawnNoseDown(world, id);
+        vehicle.ToggleHandbrake();
+        world.Run(vehicle, 0.6f);
+        Assert.True(vehicle.ForwardSpeed > 1f);
+        vehicle.ToggleHandbrake();
+        world.Run(vehicle, 5f);
+        var stopped = vehicle.Body.Position;
+        world.Run(vehicle, 4f);
+
+        Assert.True(Vector3.Distance(stopped, vehicle.Body.Position) < 0.05f, $"Slid {Vector3.Distance(stopped, vehicle.Body.Position):F3} m.");
+    }
+
+    /// <summary>Full of goods, facing down the slope.</summary>
+    private static Vehicle SpawnNoseDown(TestWorld world, string id)
+    {
+        var rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitX, world.Slope) * Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI);
+        var vehicle = new Vehicle(TestWorld.Load(id), world.World, new Vector3(0f, 0.05f, 0f), rotation);
+        vehicle.Cargo.FillTo(1f);
+        return vehicle;
+    }
+
+    [Theory]
     [InlineData("race_gt3", 170f, 220f)]
     [InlineData("suv_compact", 80f, 130f)]
     [InlineData("pickup_ifs", 60f, 140f)] // A loaded diesel pickup: roughly 0-100 km/h in 10-13 s.

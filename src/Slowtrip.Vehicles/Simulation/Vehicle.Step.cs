@@ -22,6 +22,7 @@ public sealed partial class Vehicle
     private const float EmergencyBrake = 0.65f; // Parking brake pulled while moving: share of the service brakes, on every axle.
     private const float EmergencyFrom = 1f; // m/s. Below it only the parking brake's own axle holds...
     private const float EmergencyRise = 0.25f; // ...and the other brakes fade in or out over this many seconds.
+    private const float ParkMargin = 1.5f; // On a slope, the parking brake holds this many times what pulls the vehicle down, on every wheel.
     private const float AntiPitch = 0.6f; // Share of the axle's link height (wheel centre, or arms) at which drive and brake forces act.
     private const float LaunchGrip = 0.5f; // Extra friction of the driven tires when launching from full revs...
     private const float LaunchTime = 1.5f; // ...fading out over this many seconds.
@@ -34,6 +35,7 @@ public sealed partial class Vehicle
     private float _coastSpeed = float.MaxValue; // Speed the off-pedal brake eases down to.
     private float _holdBlend; // 0..1, hold brake once stopped.
     private float _emergencyBlend; // 0..1, every axle braking under the parking brake.
+    private float _parkHold; // Force the parking brake holds on each wheel, share of its load.
 
     /// <summary>
     /// Applies suspension, tire and drag forces for the coming physics step of <paramref name="dt"/>
@@ -68,6 +70,7 @@ public sealed partial class Vehicle
 
         UpdateRange(dt);
         UpdateDriver(dt);
+        _parkHold = ParkHold(forward, up);
         UpdateDrift(velocity, forward, right, dt);
         UpdateSteering(dt);
         var settling = false;
@@ -358,6 +361,14 @@ public sealed partial class Vehicle
         return MathF.Max(MathF.Min((speed - _coastSpeed) * CoastGain, HoldBrake), _holdBlend * HoldBrake);
     }
 
+    /// <summary>
+    /// The parking brake's own axles are not enough on a steep slope, loaded or nose down: nearly stopped, every wheel
+    /// holds its share of the slope. Nothing on the flat, faster (the emergency brake takes over) or with a cable
+    /// pulling: a winch drags a braked vehicle as before.
+    /// </summary>
+    private float ParkHold(Vector3 forward, Vector3 up) =>
+        HandbrakeEngaged && !CablePulling && up.Y > 0f ? ParkMargin * MathF.Abs(forward.Y) / MathF.Max(up.Y, 0.5f) * (1f - _emergencyBlend) : 0f;
+
     private void ResetCoast()
     {
         _coastSpeed = float.MaxValue;
@@ -573,6 +584,7 @@ public sealed partial class Vehicle
         var axle = Definition.Axles[_layout[i].Axle];
         var inertia = axle.Wheel.Inertia;
         var brake = (MathF.Max(Brake, _emergencyBlend * EmergencyBrake) * axle.BrakeTorque) + (HandbrakeEngaged ? axle.HandbrakeTorque : 0f);
+        brake = MathF.Max(brake, _parkHold * MathF.Max(w.Load, 0f) * axle.Wheel.Radius);
         brake += Assist.Active ? Definition.TowDrag * MathF.Max(w.Load, 0f) * axle.Wheel.Radius : 0f;
         if (!w.InContact || w.Load <= 0f)
         {
