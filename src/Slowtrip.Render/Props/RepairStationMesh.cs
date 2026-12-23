@@ -9,22 +9,18 @@ public static class RepairStationMesh
     private const int Ribs = 11; // Along each long side of the container.
     private const int DoorBars = 4;
     private const int DoorBoxes = 2;
-    private const int BoxesPerCrate = 5;
     private const int ToolboxBoxes = 5;
     private const float RibDepth = 0.03f;
-    private const float Plank = 0.05f;
 
     private static readonly Vector3 ContainerColor = new(0.13f, 0.30f, 0.42f);
     private static readonly Vector3 RibColor = new(0.16f, 0.36f, 0.50f);
     private static readonly Vector3 MetalColor = new(0.62f, 0.64f, 0.67f);
-    private static readonly Vector3 WoodColor = new(0.58f, 0.43f, 0.25f);
-    private static readonly Vector3 PlankColor = new(0.70f, 0.54f, 0.33f);
     private static readonly Vector3 ToolboxColor = new(0.75f, 0.10f, 0.08f);
     private static readonly Vector3 TrayColor = new(0.09f, 0.10f, 0.12f);
 
     /// <summary>Vertices <see cref="Build"/> adds.</summary>
     public static int SolidVertices =>
-        (1 + (2 * Ribs) + DoorBoxes + DoorBars + ((RepairStation.Boxes.Length - 1) * BoxesPerCrate) + ToolboxBoxes) * PropMeshBuilder.BoxVertexCount;
+        (1 + (2 * Ribs) + DoorBoxes + DoorBars + ((RepairStation.Boxes.Length - 1) * CrateMesh.Boxes) + ToolboxBoxes) * PropMeshBuilder.BoxVertexCount;
 
     /// <param name="solid">Of an opaque <see cref="PropRenderer"/>.</param>
     public static void Build(ref PropMeshBuilder solid, in Interactable station)
@@ -32,10 +28,10 @@ public static class RepairStationMesh
         var world = Matrix4x4.CreateFromQuaternion(station.Rotation) * Matrix4x4.CreateTranslation(station.Position);
         var boxes = RepairStation.Boxes;
         AddContainer(ref solid, boxes[RepairStation.Container], world);
-        AddCrate(ref solid, boxes[RepairStation.Workbench], world);
+        CrateMesh.Add(ref solid, boxes[RepairStation.Workbench], world);
         for (var i = RepairStation.FirstCrate; i < boxes.Length; i++)
         {
-            AddCrate(ref solid, boxes[i], world);
+            CrateMesh.Add(ref solid, boxes[i], world);
         }
 
         var bench = boxes[RepairStation.Workbench];
@@ -65,19 +61,6 @@ public static class RepairStationMesh
             {
                 Box(ref solid, box.Center + new Vector3(half.X - (RibDepth * 0.25f), 0f, side * half.Z * bar), new Vector3(RibDepth * 0.25f, half.Y - 0.08f, 0.02f), MetalColor, world);
             }
-        }
-    }
-
-    /// <summary>A box with a lighter plank round each edge of its front and back, a finger proud.</summary>
-    private static void AddCrate(ref PropMeshBuilder solid, in LocalBox box, in Matrix4x4 world)
-    {
-        const float Proud = 0.012f;
-        var half = box.HalfExtents;
-        Box(ref solid, box.Center, half - new Vector3(Proud), WoodColor, world);
-        for (var side = -1f; side <= 1f; side += 2f)
-        {
-            Box(ref solid, box.Center + new Vector3(0f, side * (half.Y - Plank), 0f), new Vector3(half.X, Plank, half.Z), PlankColor, world);
-            Box(ref solid, box.Center + new Vector3(side * (half.X - Plank), 0f, 0f), new Vector3(Plank, half.Y - (2f * Plank), half.Z), PlankColor, world);
         }
     }
 
