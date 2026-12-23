@@ -14,6 +14,7 @@ struct Input
     [[vk::location(1)]] float3 Normal : TEXCOORD1;
     [[vk::location(2)]] nointerpolation float4 Color : TEXCOORD2;
     [[vk::location(3)]] nointerpolation float4 State : TEXCOORD3;
+    [[vk::location(4)]] float Fade : TEXCOORD4;
 };
 
 float4 main(Input input) : SV_Target0
@@ -31,5 +32,6 @@ float4 main(Input input) : SV_Target0
     float glow = input.State.z * (0.35 + 1.6 * rim) * (1.0 + 2.2 * input.State.x) * scan;
     glow += Flow(input.World, frame, input.State.y) * (0.12 + 0.3 * rim);
     glow += edge * 0.35 * input.State.z;
-    return float4(input.Color.rgb * input.Color.a * glow, 0.0);
+    float left = 1.0 - input.Fade;
+    return float4(input.Color.rgb * input.Color.a * glow * left * left, 0.0);
 }

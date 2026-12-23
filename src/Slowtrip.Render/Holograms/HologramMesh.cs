@@ -63,13 +63,14 @@ public sealed class HologramMesh
     /// <summary>Faces of <paramref name="part"/>, and the lines where they meet.</summary>
     /// <param name="brightness">Of those lines, 0 for none.</param>
     /// <param name="shortest">Shorter lines than this are left out, m: many small faces close together would make a blaze.</param>
-    /// <param name="colour">Only the vertices of this packed colour, or all but them if <paramref name="except"/>.</param>
-    public void AddSolid(int part, ReadOnlySpan<PropVertex> triangles, float brightness = 1f, bool dashed = false, float shortest = 0f, uint? colour = null, bool except = false)
+    /// <param name="only">Only the vertices of this packed colour.</param>
+    /// <param name="without">All but the vertices of these packed colours.</param>
+    public void AddSolid(int part, ReadOnlySpan<PropVertex> triangles, float brightness = 1f, bool dashed = false, float shortest = 0f, uint? only = null, ReadOnlySpan<uint> without = default)
     {
         _edges.Clear();
         for (var i = 0; i + 2 < triangles.Length; i += 3)
         {
-            if (colour is { } wanted && (triangles[i].Color == wanted) == except)
+            if ((only is { } wanted && triangles[i].Color != wanted) || without.Contains(triangles[i].Color))
             {
                 continue;
             }
@@ -87,6 +88,43 @@ public sealed class HologramMesh
             if (!edge.Smooth && brightness > 0f && Vector3.DistanceSquared(edge.A, edge.B) >= shortest * shortest)
             {
                 AddLine(part, edge.A, edge.B, brightness, dashed);
+            }
+        }
+    }
+
+    /// <summary>A beam of light: a cone of oval section with no lines, that fades out along its length.</summary>
+    /// <param name="right">Half width at the start, with the direction it widens to...</param>
+    /// <param name="up">...and half height.</param>
+    /// <param name="spread">Half width and half height at the far end.</param>
+    public void AddBeam(int part, Vector3 from, Vector3 to, Vector3 right, Vector3 up, Vector2 spread)
+    {
+        const int Sides = 24;
+        const int Rings = 6;
+        var along = to - from;
+        for (var i = 0; i < Rings; i++)
+        {
+            for (var k = 0; k < Sides; k++)
+            {
+                AddFace(Corner(i, k), Corner(i, k + 1), Corner(i + 1, k + 1));
+                AddFace(Corner(i, k), Corner(i + 1, k + 1), Corner(i + 1, k));
+            }
+        }
+
+        (Vector3 At, Vector3 Normal, float Share) Corner(int ring, int side)
+        {
+            var share = (float)ring / Rings;
+            var (sin, cos) = MathF.SinCos(MathF.Tau * side / Sides);
+            var width = float.Lerp(right.Length(), spread.X, share);
+            var height = float.Lerp(up.Length(), spread.Y, share);
+            var (x, y) = (Vector3.Normalize(right), Vector3.Normalize(up));
+            return (from + (along * share) + (x * width * cos) + (y * height * sin), Vector3.Normalize((x * height * cos) + (y * width * sin)), share);
+        }
+
+        void AddFace((Vector3 At, Vector3 Normal, float Share) a, (Vector3 At, Vector3 Normal, float Share) b, (Vector3 At, Vector3 Normal, float Share) c)
+        {
+            foreach (var (at, normal, share) in (ReadOnlySpan<(Vector3, Vector3, float)>)[a, b, c])
+            {
+                _faces.Add(new HologramVertex { Position = at, Normal = (VertexPacking.PackSnorm(normal) & 0xFFFFFFu) | ((uint)MathF.Round(share * 127f) << 24), Part = (uint)part });
             }
         }
     }

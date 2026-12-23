@@ -35,21 +35,13 @@ public struct HologramPart
 }
 
 /// <summary>
-/// Draws one hologram: light added over the background, so in any order and without depth. The geometry stays on the
-/// GPU until <see cref="SetMesh"/>; moving, hiding or lighting a part only changes its <see cref="HologramPart"/>. Two draws.
+/// One hologram. The geometry stays on the GPU until <see cref="SetMesh"/>; moving, hiding or lighting a part only
+/// changes its <see cref="HologramPart"/>. Created by <see cref="HologramRenderer"/>.
 /// </summary>
-public sealed unsafe class HologramRenderer : IDisposable
+public sealed unsafe class Hologram
 {
-    /// <summary>As in <c>hologram_parts.hlsli</c>.</summary>
-    public const int MaxParts = 96;
-
-    /// <summary>Behind it: dark navy, as a blueprint.</summary>
-    public static readonly Vector3 Background = new(0.020f, 0.043f, 0.086f);
-
-    private readonly GpuContext _gpu;
-    private readonly SDL_GPUGraphicsPipeline* _fillPipeline;
-    private readonly SDL_GPUGraphicsPipeline* _linePipeline;
-    private readonly HologramPart[] _parts = new HologramPart[MaxParts];
+    private readonly HologramPart[] _parts = new HologramPart[HologramRenderer.MaxParts];
+    private HologramFrame _frame;
     private SDL_GPUBuffer* _faces;
     private SDL_GPUBuffer* _lines;
     private uint _faceCapacity; // Bytes.
@@ -58,27 +50,25 @@ public sealed unsafe class HologramRenderer : IDisposable
     private uint _lineCount;
     private HologramMesh? _pending; // Until it is uploaded.
 
-    public HologramRenderer(GpuContext gpu)
+    internal Hologram()
     {
-        _gpu = gpu;
-        _fillPipeline = CreatePipeline(gpu, lines: false);
-        _linePipeline = CreatePipeline(gpu, lines: true);
     }
 
-    /// <summary>False: nothing is drawn.</summary>
+    /// <summary>False: not drawn.</summary>
     public bool Visible { get; set; }
+
+    /// <summary>Part of the window it may cover, shares from the top left: left, top, right, bottom.</summary>
+    public Vector4 Clip { get; set; } = new(0f, 0f, 1f, 1f);
 
     /// <summary>State of the parts, by index; refill as needed.</summary>
     public Span<HologramPart> Parts => _parts;
 
     public ref HologramFrame Frame => ref _frame;
 
-    private HologramFrame _frame;
-
     /// <summary>Shows other geometry from the next frame on; <paramref name="mesh"/> must not change until then.</summary>
     public void SetMesh(HologramMesh mesh) => _pending = mesh;
 
-    public void Upload(SDL_GPUCopyPass* copyPass)
+    internal void Upload(SDL_GPUDevice* device, SDL_GPUCopyPass* copyPass)
     {
         if (_pending is not { } mesh)
         {
@@ -91,18 +81,22 @@ public sealed unsafe class HologramRenderer : IDisposable
         fixed (HologramVertex* faces = mesh.Faces)
         fixed (HologramLine* lines = mesh.Lines)
         {
-            Send(copyPass, ref _faces, ref _faceCapacity, faces, _faceCount * HologramVertex.Size);
-            Send(copyPass, ref _lines, ref _lineCapacity, lines, _lineCount * HologramLine.Size);
+            Send(device, copyPass, ref _faces, ref _faceCapacity, faces, _faceCount * HologramVertex.Size);
+            Send(device, copyPass, ref _lines, ref _lineCapacity, lines, _lineCount * HologramLine.Size);
         }
     }
 
-    public void Draw(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, uint width, uint height)
+    internal void Draw(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, uint width, uint height, SDL_GPUGraphicsPipeline* fill, SDL_GPUGraphicsPipeline* line)
     {
-        if (_faceCount == 0 || _lineCount == 0)
+        var left = (int)(Math.Clamp(Clip.X, 0f, 1f) * width);
+        var top = (int)(Math.Clamp(Clip.Y, 0f, 1f) * height);
+        var scissor = new SDL_Rect { x = left, y = top, w = (int)(Math.Clamp(Clip.Z, 0f, 1f) * width) - left, h = (int)(Math.Clamp(Clip.W, 0f, 1f) * height) - top };
+        if (_lineCount == 0 || scissor.w <= 0 || scissor.h <= 0)
         {
             return;
         }
 
+        SDL_SetGPUScissor(pass, &scissor);
         var frame = _frame;
         frame.Screen.X = width;
         frame.Screen.Y = height;
@@ -110,46 +104,120 @@ public sealed unsafe class HologramRenderer : IDisposable
         SDL_PushGPUFragmentUniformData(cmd, 0, (IntPtr)(&frame), (uint)sizeof(HologramFrame));
         fixed (HologramPart* parts = _parts)
         {
-            SDL_PushGPUVertexUniformData(cmd, 1, (IntPtr)parts, (uint)(MaxParts * sizeof(HologramPart)));
+            SDL_PushGPUVertexUniformData(cmd, 1, (IntPtr)parts, (uint)(_parts.Length * sizeof(HologramPart)));
         }
 
-        SDL_BindGPUGraphicsPipeline(pass, _fillPipeline);
         var binding = new SDL_GPUBufferBinding { buffer = _faces };
-        SDL_BindGPUVertexBuffers(pass, 0, &binding, 1);
-        SDL_DrawGPUPrimitives(pass, _faceCount, 1, 0, 0);
+        if (_faceCount > 0)
+        {
+            SDL_BindGPUGraphicsPipeline(pass, fill);
+            SDL_BindGPUVertexBuffers(pass, 0, &binding, 1);
+            SDL_DrawGPUPrimitives(pass, _faceCount, 1, 0, 0);
+        }
 
-        SDL_BindGPUGraphicsPipeline(pass, _linePipeline);
+        SDL_BindGPUGraphicsPipeline(pass, line);
         binding.buffer = _lines;
         SDL_BindGPUVertexBuffers(pass, 0, &binding, 1);
         SDL_DrawGPUPrimitives(pass, 6, _lineCount, 0, 0);
     }
 
-    public void Dispose()
+    internal void Release(SDL_GPUDevice* device)
     {
-        SDL_ReleaseGPUBuffer(_gpu.Device, _faces);
-        SDL_ReleaseGPUBuffer(_gpu.Device, _lines);
-        SDL_ReleaseGPUGraphicsPipeline(_gpu.Device, _fillPipeline);
-        SDL_ReleaseGPUGraphicsPipeline(_gpu.Device, _linePipeline);
+        SDL_ReleaseGPUBuffer(device, _faces);
+        SDL_ReleaseGPUBuffer(device, _lines);
     }
 
-    private void Send(SDL_GPUCopyPass* copyPass, ref SDL_GPUBuffer* buffer, ref uint capacity, void* data, uint size)
+    private static void Send(SDL_GPUDevice* device, SDL_GPUCopyPass* copyPass, ref SDL_GPUBuffer* buffer, ref uint capacity, void* data, uint size)
     {
+        if (size == 0)
+        {
+            return; // Only lines, or only faces.
+        }
+
         if (size > capacity)
         {
-            SDL_ReleaseGPUBuffer(_gpu.Device, buffer); // Freed once no frame uses it.
+            SDL_ReleaseGPUBuffer(device, buffer); // Freed once no frame uses it.
             var info = new SDL_GPUBufferCreateInfo { usage = SDL_GPUBufferUsageFlags.SDL_GPU_BUFFERUSAGE_VERTEX, size = size };
-            buffer = SDL_CreateGPUBuffer(_gpu.Device, &info);
+            buffer = SDL_CreateGPUBuffer(device, &info);
             capacity = size;
         }
 
         var transferInfo = new SDL_GPUTransferBufferCreateInfo { usage = SDL_GPUTransferBufferUsage.SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, size = size };
-        var transfer = SDL_CreateGPUTransferBuffer(_gpu.Device, &transferInfo);
-        Buffer.MemoryCopy(data, (void*)SDL_MapGPUTransferBuffer(_gpu.Device, transfer, false), size, size);
-        SDL_UnmapGPUTransferBuffer(_gpu.Device, transfer);
+        var transfer = SDL_CreateGPUTransferBuffer(device, &transferInfo);
+        Buffer.MemoryCopy(data, (void*)SDL_MapGPUTransferBuffer(device, transfer, false), size, size);
+        SDL_UnmapGPUTransferBuffer(device, transfer);
         var source = new SDL_GPUTransferBufferLocation { transfer_buffer = transfer };
         var region = new SDL_GPUBufferRegion { buffer = buffer, size = size };
         SDL_UploadToGPUBuffer(copyPass, &source, &region, true);
-        SDL_ReleaseGPUTransferBuffer(_gpu.Device, transfer); // Freed once the copy is done.
+        SDL_ReleaseGPUTransferBuffer(device, transfer); // Freed once the copy is done.
+    }
+}
+
+/// <summary>
+/// Draws holograms: light added over the background, so in any order and without depth. Each has its own geometry,
+/// view and part of the window. Two draws per hologram.
+/// </summary>
+public sealed unsafe class HologramRenderer : IDisposable
+{
+    /// <summary>Per hologram, as in <c>hologram_parts.hlsli</c>.</summary>
+    public const int MaxParts = 96;
+
+    /// <summary>Behind them: dark navy, as a blueprint.</summary>
+    public static readonly Vector3 Background = new(0.020f, 0.043f, 0.086f);
+
+    private readonly GpuContext _gpu;
+    private readonly SDL_GPUGraphicsPipeline* _fillPipeline;
+    private readonly SDL_GPUGraphicsPipeline* _linePipeline;
+    private readonly Hologram[] _holograms;
+
+    public HologramRenderer(GpuContext gpu, int count = 1)
+    {
+        _gpu = gpu;
+        _fillPipeline = CreatePipeline(gpu, lines: false);
+        _linePipeline = CreatePipeline(gpu, lines: true);
+        _holograms = new Hologram[count];
+        for (var i = 0; i < count; i++)
+        {
+            _holograms[i] = new Hologram();
+        }
+    }
+
+    /// <summary>False: none is drawn, whatever their own setting.</summary>
+    public bool Visible { get; set; }
+
+    public Hologram this[int index] => _holograms[index];
+
+    public void Upload(SDL_GPUCopyPass* copyPass)
+    {
+        foreach (var hologram in _holograms)
+        {
+            hologram.Upload(_gpu.Device, copyPass);
+        }
+    }
+
+    public void Draw(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, uint width, uint height)
+    {
+        foreach (var hologram in _holograms)
+        {
+            if (hologram.Visible)
+            {
+                hologram.Draw(cmd, pass, width, height, _fillPipeline, _linePipeline);
+            }
+        }
+
+        var whole = new SDL_Rect { w = (int)width, h = (int)height };
+        SDL_SetGPUScissor(pass, &whole);
+    }
+
+    public void Dispose()
+    {
+        foreach (var hologram in _holograms)
+        {
+            hologram.Release(_gpu.Device);
+        }
+
+        SDL_ReleaseGPUGraphicsPipeline(_gpu.Device, _fillPipeline);
+        SDL_ReleaseGPUGraphicsPipeline(_gpu.Device, _linePipeline);
     }
 
     private static SDL_GPUGraphicsPipeline* CreatePipeline(GpuContext gpu, bool lines)

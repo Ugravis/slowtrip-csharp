@@ -9,10 +9,10 @@ namespace Slowtrip.Render.Holograms;
 public sealed class HologramView
 {
     private const float PerspectiveFov = 0.55f;
+    private const float Quickness = 7f; // How fast it follows what is asked of it, per second.
     private const float FlatFov = 0.02f;
     private const float MaxPitch = (MathF.PI * 0.5f) - 0.0005f;
     private const float MinPitch = -MaxPitch;
-    private const float SmoothRate = 7f; // Per second.
     private const float TurnRate = 0.28f; // rad/s, on its own.
 
     private float _targetYaw;
@@ -55,9 +55,12 @@ public sealed class HologramView
         _targetZoom = 1f;
         if (snap)
         {
-            (Yaw, Pitch, Flatness, _zoom) = (_targetYaw, _targetPitch, _targetFlatness, 1f);
+            Settle();
         }
     }
+
+    /// <summary>Is at once where it was going.</summary>
+    public void Settle() => (Yaw, Pitch, Flatness, _zoom) = (_targetYaw, _targetPitch, _targetFlatness, _targetZoom);
 
     /// <summary>Turns by hand; a plan gets its perspective back.</summary>
     public void Drag(float yaw, float pitch)
@@ -70,47 +73,81 @@ public sealed class HologramView
     /// <summary>Closer by <paramref name="steps"/> notches of the wheel.</summary>
     public void Zoom(float steps) => _targetZoom = Math.Clamp(_targetZoom * MathF.Pow(1.12f, steps), 0.6f, 5f);
 
-    /// <summary>One frame on, the hologram fitted in the region.</summary>
-    /// <param name="middle">Point looked at, on the ground.</param>
-    /// <param name="size">Width, height and length of what is shown.</param>
-    /// <param name="margin">Kept free around it, m, both sides together.</param>
+    /// <summary>One frame on.</summary>
     /// <param name="held">The user is turning it: it does not turn on its own.</param>
-    /// <param name="center">Of the region.</param>
-    public void Update(float dt, Vector3 middle, Vector3 size, float margin, bool held, Vector2 center, Vector2 region, Vector2 window)
+    public void Update(float dt, bool held)
     {
         if (Turning && !held && _targetFlatness == 0f)
         {
             _targetYaw += TurnRate * dt;
         }
 
-        var ease = 1f - MathF.Exp(-SmoothRate * dt);
+        var ease = 1f - MathF.Exp(-Quickness * dt);
         Yaw += (_targetYaw - Yaw) * ease;
         Pitch += (_targetPitch - Pitch) * ease;
         Flatness += (_targetFlatness - Flatness) * ease;
         _zoom += (_targetZoom - _zoom) * ease;
+    }
 
-        // Large enough for any yaw in perspective, tight round the side shown in a plan.
+    /// <summary>Seen the same way as another one.</summary>
+    public void Follow(HologramView other) => (Yaw, Pitch, Flatness, _zoom) = (other.Yaw, other.Pitch, other.Flatness, other._zoom);
+
+    /// <summary>Width and height a hologram takes in the window, m: enough for any yaw in perspective, tight round the side shown in a plan.</summary>
+    /// <param name="size">Width, height and length of what is shown.</param>
+    /// <param name="margin">Kept free around it, m, both sides together.</param>
+    /// <param name="floor">Diameter of the floor to keep whole, m; 0 when it may run past the rest.</param>
+    public Vector2 Extent(Vector3 size, float margin, float floor)
+    {
         var (sinYaw, cosYaw) = (MathF.Abs(MathF.Sin(Yaw)), MathF.Abs(MathF.Cos(Yaw)));
-        var sinPitch = MathF.Abs(MathF.Sin(Pitch));
-        var across = float.Lerp(MathF.Sqrt((size.Z * size.Z) + (size.X * size.X)), (size.Z * sinYaw) + (size.X * cosYaw), Flatness) + margin;
+        const float NearEdge = 1.25f; // The near side of the floor looks larger, in perspective.
+        const float PlanShare = 0.8f; // A plan of the front is no closer than if it were this share of the length wide.
+        var across = float.Lerp(MathF.Sqrt((size.Z * size.Z) + (size.X * size.X)), MathF.Max((size.Z * sinYaw) + (size.X * cosYaw), size.Z * PlanShare), Flatness) + margin;
         var depth = float.Lerp(across - margin, (size.Z * cosYaw) + (size.X * sinYaw), Flatness) + margin;
-        var up = ((size.Y + (margin * Flatness)) * MathF.Cos(Pitch)) + (depth * sinPitch);
-        var scale = MathF.Min(region.X / across, region.Y / up) * _zoom; // Window units per metre.
+        across = MathF.Max(across, floor);
+        depth = MathF.Max(depth, floor * float.Lerp(NearEdge, 1f, Flatness));
+        var up = ((size.Y + (margin * Flatness)) * MathF.Cos(Pitch)) + (depth * MathF.Abs(MathF.Sin(Pitch)));
+        return new Vector2(across, up);
+    }
+
+    /// <summary>Sets the eye for the frame.</summary>
+    /// <param name="middle">Point looked at.</param>
+    /// <param name="scale">Before the zoom: see <see cref="Extent"/>.</param>
+    /// <param name="center">Where the middle shows in the window.</param>
+    public void Place(Vector3 middle, float scale, Vector2 center, Vector2 window)
+    {
+        scale *= _zoom;
 
         // Same size whatever the angle of view: the eye steps back as it narrows.
         var fov = PerspectiveFov * MathF.Pow(FlatFov / PerspectiveFov, Flatness);
         var distance = window.Y * 0.5f / (MathF.Tan(fov * 0.5f) * MathF.Max(scale, 1f));
-        var target = middle + new Vector3(0f, size.Y * 0.5f, 0f);
         var camera = Camera.Create(default, Yaw, Pitch);
         camera.FovY = fov;
         camera.Near = distance * 0.02f;
-        camera.Position = Eye = target - (camera.Forward * distance);
+        camera.Position = Eye = middle - (camera.Forward * distance);
 
+        SetProjection(camera.ViewProjection(window.X / window.Y), center, window);
+    }
+
+    private void SetProjection(in Matrix4x4 viewProjection, Vector2 center, Vector2 window)
+    {
         _center = center;
         _window = window;
         var shift = ((center / window) - new Vector2(0.5f)) * new Vector2(2f, -2f); // From the middle of the window to the region's.
-        _viewProjection = camera.ViewProjection(window.X / window.Y) * Matrix4x4.CreateTranslation(shift.X, shift.Y, 0f);
+        _viewProjection = viewProjection * Matrix4x4.CreateTranslation(shift.X, shift.Y, 0f);
         Matrix4x4.Invert(_viewProjection, out _inverse);
+    }
+
+    /// <summary>Sets the eye for the frame, wherever it is wanted: a camera of its own. The view asked for by <see cref="Look"/> does not change.</summary>
+    /// <param name="roll">rad, clockwise.</param>
+    /// <param name="fov">Vertical, of the whole window, rad.</param>
+    /// <param name="center">Where <paramref name="target"/> shows in the window.</param>
+    public void Shoot(Vector3 eye, Vector3 target, float roll, float fov, Vector2 center, Vector2 window)
+    {
+        const float Closest = 0.05f; // m: it goes through the parts.
+        Eye = eye;
+        var ahead = Vector3.Normalize(target - eye);
+        var up = Vector3.Transform(MathF.Abs(ahead.Y) < 0.999f ? Vector3.UnitY : -Vector3.UnitZ, Quaternion.CreateFromAxisAngle(ahead, roll));
+        SetProjection(Matrix4x4.CreateLookTo(eye, ahead, up) * Camera.ReversedInfinitePerspective(fov, window.X / window.Y, Closest), center, window);
     }
 
     /// <summary>Where a point shows in the window; false behind the eye.</summary>

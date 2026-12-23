@@ -15,6 +15,7 @@ struct Output
     [[vk::location(1)]] float3 Normal : TEXCOORD1;
     [[vk::location(2)]] nointerpolation float4 Color : TEXCOORD2;
     [[vk::location(3)]] nointerpolation float4 State : TEXCOORD3;
+    [[vk::location(4)]] float Fade : TEXCOORD4; // 0 in full, 1 gone.
 };
 
 Output main(Input input)
@@ -27,5 +28,6 @@ Output main(Input input)
     o.Normal = mul(part.World, float4(input.Normal.xyz, 0.0)).xyz;
     o.Color = part.Color;
     o.State = part.State;
+    o.Fade = input.Normal.w;
     return o;
 }

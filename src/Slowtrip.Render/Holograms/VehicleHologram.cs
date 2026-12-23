@@ -9,16 +9,22 @@ namespace Slowtrip.Render.Holograms;
 
 /// <summary>
 /// Hologram geometry of a <see cref="VehicleBlueprint"/>: the same shapes as the vehicle in game, one hologram part
-/// per blueprint part, in the same order, then the projector's floor.
+/// per blueprint part, in the same order, then the projector's floor and the light of its lamps.
 /// </summary>
 public sealed class VehicleHologram
 {
     private const int ScratchVertices = 40_000; // Largest part: a bogie's springs.
     private const int PipeSides = 12;
     private const float GridCell = 1f; // m.
+    private const float HeadReach = 6.5f; // m.
+    private const float TailReach = 1.3f;
+    private const float Graduations = 0.35f; // m, round the floor.
 
     // Only tells the differential's faces from its axle's, drawn together (VehicleDevRenderer.AddAxle).
     private static readonly Vector3 DifferentialMark = new(1f, 0f, 1f);
+
+    private static readonly uint DifferentialPacked = VertexPacking.PackUnorm(DifferentialMark);
+    private static readonly uint BeamPacked = VertexPacking.PackUnorm(VehicleDevRenderer.AxleColor);
 
     private static readonly Vector3 Plain = Vector3.One;
 
@@ -28,8 +34,16 @@ public sealed class VehicleHologram
     /// <summary>Hologram part of the floor of <paramref name="blueprint"/>.</summary>
     public static int FloorPart(VehicleBlueprint blueprint) => blueprint.Parts.Length;
 
-    /// <summary>Radius of the projector's floor, m.</summary>
-    public static float FloorRadius(VehicleBlueprint blueprint) => MathF.Ceiling((blueprint.Size.Z * 0.5f) + 1f);
+    /// <summary>The beams of its headlamps...</summary>
+    public static int HeadBeams(VehicleBlueprint blueprint) => blueprint.Parts.Length + 1;
+
+    /// <summary>...and the glow of its tail lamps.</summary>
+    public static int TailBeams(VehicleBlueprint blueprint) => blueprint.Parts.Length + 2;
+
+    /// <summary>Across the projector's floor with its graduations, m.</summary>
+    public static float FloorDiameter(VehicleBlueprint blueprint) => 2f * (FloorRadius(blueprint) + Graduations);
+
+    private static float FloorRadius(VehicleBlueprint blueprint) => MathF.Ceiling(blueprint.Size.Z + 1.2f) * 0.5f;
 
     public void Build(VehicleBlueprint blueprint, HologramMesh mesh)
     {
@@ -46,6 +60,17 @@ public sealed class VehicleHologram
         }
 
         AddFloor(mesh, blueprint);
+        AddBeams(mesh, HeadBeams(blueprint), d.Lights.Head, new Vector3(0f, -MathF.Sin(d.Lights.HeadPitch * MathF.PI / 180f), -1f) * HeadReach, new Vector2(1.7f, 0.75f));
+        AddBeams(mesh, TailBeams(blueprint), d.Lights.Tail, Vector3.UnitZ * TailReach, new Vector2(0.45f, 0.35f));
+    }
+
+    private static void AddBeams(HologramMesh mesh, int part, LampDefinition lamp, Vector3 reach, Vector2 spread)
+    {
+        for (var side = -1f; side <= 1f; side += 2f)
+        {
+            var from = lamp.Position(side) + new Vector3(0f, 0f, MathF.Sign(reach.Z) * lamp.Depth * 0.5f);
+            mesh.AddBeam(part, from, from + reach, new Vector3(lamp.Width * 0.5f, 0f, 0f), new Vector3(0f, lamp.FaceHeight * 0.5f, 0f), spread);
+        }
     }
 
     private void AddPart(HologramMesh mesh, VehicleBlueprint blueprint, int index, VehicleDefinition d)
@@ -79,16 +104,21 @@ public sealed class VehicleHologram
                 break;
             case BlueprintPartKind.Radiator:
                 solid.AddBox(part.Center - part.HalfExtents, part.Center + part.HalfExtents, Plain);
-                DrivetrainMesh.AddFan(ref solid, d.Engine.Radiator, 0f, Matrix4x4.Identity);
+                break;
+            case BlueprintPartKind.Fan:
+                DrivetrainMesh.AddFan(ref solid, blueprint.Layout.Fan, 0f, Matrix4x4.Identity);
+                mesh.AddCircle(index, part.Center, Vector3.UnitZ, part.HalfExtents.X, 32, 0.6f);
                 break;
             case BlueprintPartKind.Exhaust:
-                AddExhaust(ref solid, mesh, index, d.Engine.Exhaust, 1f);
-                if (d.Engine.Exhaust.Mirrored)
+                DrivetrainMesh.AddExhaust(ref solid, d.Engine.Exhaust, Plain, Matrix4x4.Identity);
+                mesh.AddSolid(index, _solid.AsSpan(0, solid.Count), 0f);
+                Span<(Vector3 A, Vector3 B)> edges = stackalloc (Vector3, Vector3)[DrivetrainMesh.MaxExhaustEdges];
+                foreach (var (from, to) in edges[..DrivetrainMesh.ExhaustEdges(d.Engine.Exhaust, edges)])
                 {
-                    AddExhaust(ref solid, mesh, index, d.Engine.Exhaust, -1f);
+                    mesh.AddLine(index, from, to);
                 }
 
-                break;
+                return;
             case BlueprintPartKind.InputShaft:
                 AddShaft(ref solid, mesh, index, blueprint.Shafts[blueprint.Layout.InputShaft]);
                 break;
@@ -100,17 +130,20 @@ public sealed class VehicleHologram
                 break;
             case BlueprintPartKind.Differential:
                 AddPinions(ref solid, blueprint, part.Index);
-                for (var axis = 0; axis < 3; axis++) // A ball has no edges: three great circles draw it.
-                {
-                    mesh.AddCircle(index, part.Center, axis == 0 ? Vector3.UnitX : axis == 1 ? Vector3.UnitY : Vector3.UnitZ, part.HalfExtents.X, 24, 0.7f);
-                }
-
+                AddGreatCircles(mesh, index, part, 0.7f);
                 break;
-            case BlueprintPartKind.Suspension:
-                return; // With its axle.
+            case BlueprintPartKind.AxleBeam or BlueprintPartKind.Suspension:
+                return; // With their axle.
             case BlueprintPartKind.Wheel:
                 AddWheel(mesh, index, part, d.Axles[part.Index / 2].Wheel);
                 return;
+            case BlueprintPartKind.Tire:
+                AddTire(mesh, index, part, d.Axles[part.Index / 2].Wheel);
+                return;
+            case BlueprintPartKind.FuelFiller:
+                solid.AddBox(part.Center - part.HalfExtents, part.Center + part.HalfExtents, Plain);
+                mesh.AddLine(index, d.Fuel.Filler.Position, d.Fuel.NeckEnd);
+                break;
             case BlueprintPartKind.FuelTank:
                 if (d.Fuel.Tanks[part.Index].Shape == FuelTankShape.Cylinder)
                 {
@@ -133,16 +166,52 @@ public sealed class VehicleHologram
                 break;
             case BlueprintPartKind.Winch:
                 TowingMesh.AddWinch(ref solid, d.Winches[part.Index], Matrix4x4.Identity);
+                AddCoils(mesh, index, part);
                 break;
             case BlueprintPartKind.TowPoint:
                 TowingMesh.AddTowPoint(ref solid, d.TowPoints[part.Index], Matrix4x4.Identity);
                 break;
+            case BlueprintPartKind.CenterOfMass:
+                solid.AddSphere(part.Center, part.HalfExtents.X, 12, 24, Plain);
+                mesh.AddSolid(index, _solid.AsSpan(0, solid.Count), 0f);
+                AddGreatCircles(mesh, index, part, 1f);
+                return;
             default:
                 solid.AddBox(part.Center - part.HalfExtents, part.Center + part.HalfExtents, Plain);
                 break;
         }
 
         mesh.AddSolid(index, _solid.AsSpan(0, solid.Count));
+    }
+
+    /// <summary>The cable wound on a drum, and spokes on its ends: they show it turning.</summary>
+    private static void AddCoils(HologramMesh mesh, int index, in BlueprintPart part)
+    {
+        const int Coils = 9;
+        const int Spokes = 3;
+        for (var i = 1; i < Coils; i++)
+        {
+            var along = part.HalfExtents.X * ((2f * i / Coils) - 1f);
+            mesh.AddCircle(index, part.Center + new Vector3(along, 0f, 0f), Vector3.UnitX, part.HalfExtents.Y, 24, 0.35f);
+        }
+
+        for (var i = 0; i < Spokes; i++)
+        {
+            var end = new Vector3(part.HalfExtents.X, 0f, 0f);
+            var rim = Radial(i, Spokes) * part.HalfExtents.Y;
+            mesh.AddLine(index, part.Center - end, part.Center - end + rim, 0.8f);
+            mesh.AddLine(index, part.Center + end, part.Center + end + rim, 0.8f);
+            mesh.AddLine(index, part.Center - end + rim, part.Center + end + rim, 0.8f);
+        }
+    }
+
+    /// <summary>A ball has no edges: these draw it.</summary>
+    private static void AddGreatCircles(HologramMesh mesh, int index, in BlueprintPart part, float brightness)
+    {
+        for (var axis = 0; axis < 3; axis++)
+        {
+            mesh.AddCircle(index, part.Center, axis == 0 ? Vector3.UnitX : axis == 1 ? Vector3.UnitY : Vector3.UnitZ, part.HalfExtents.X, 24, brightness);
+        }
     }
 
     /// <summary>The lower body and the boxes on it, but for the cab.</summary>
@@ -177,20 +246,34 @@ public sealed class VehicleHologram
         var solid = new PropMeshBuilder(_solid);
         var shell = new PropMeshBuilder(_shell);
         VehicleDevRenderer.AddAxle(ref solid, ref shell, d, axle, blueprint.Wheels, sides, DifferentialMark, Matrix4x4.Identity);
+        var beam = solid.Count; // A bogie's hubs, in the same colour, go with its springs.
         if (d.BogiePartner(axle) > axle)
         {
             VehicleDevRenderer.AddBogie(ref solid, ref shell, d, axle, blueprint.Wheels, Matrix4x4.Identity);
         }
 
-        const float Brightness = 0.4f;
+        const float Brightness = 0.5f;
         const float Shortest = 0.1f; // Leaves keep their edges, not the joints between their segments.
-        var mark = VertexPacking.PackUnorm(DifferentialMark);
         var suspension = IndexOf(blueprint, BlueprintPartKind.Suspension, axle);
-        mesh.AddSolid(suspension, _solid.AsSpan(0, solid.Count), Brightness, shortest: Shortest, colour: mark, except: true);
+        mesh.AddSolid(suspension, _solid.AsSpan(0, beam), Brightness, shortest: Shortest, without: [DifferentialPacked, BeamPacked]);
+        mesh.AddSolid(suspension, _solid.AsSpan(beam, solid.Count - beam), Brightness * 0.5f, shortest: Shortest); // Thicker packs.
         mesh.AddSolid(suspension, _shell.AsSpan(0, shell.Count), Brightness, shortest: Shortest);
+        if (d.Axles[axle].Suspension.IsBeam)
+        {
+            var index = IndexOf(blueprint, BlueprintPartKind.AxleBeam, axle);
+            mesh.AddSolid(index, _solid.AsSpan(0, beam), 0.8f, only: BeamPacked);
+            ref readonly var part = ref blueprint.Parts[index];
+            for (var side = -1f; side <= 1f; side += 2f) // A tube has no lines of its own along it: two, as in a drawing.
+            {
+                var along = new Vector3(part.HalfExtents.X, 0f, 0f);
+                var edge = part.Center + new Vector3(0f, side * part.HalfExtents.Y, 0f);
+                mesh.AddLine(index, edge - along, edge + along, 0.8f);
+            }
+        }
+
         if (d.HasDifferential(axle))
         {
-            mesh.AddSolid(IndexOf(blueprint, BlueprintPartKind.Differential, axle), _solid.AsSpan(0, solid.Count), 0f, colour: mark);
+            mesh.AddSolid(IndexOf(blueprint, BlueprintPartKind.Differential, axle), _solid.AsSpan(0, solid.Count), 0f, only: DifferentialPacked);
         }
     }
 
@@ -251,71 +334,80 @@ public sealed class VehicleHologram
         mesh.AddCircle(index, shaft.End - (axis * 0.02f), axis, shaft.Radius * 1.6f, 16, 0.9f);
     }
 
-    private static void AddExhaust(ref PropMeshBuilder solid, HologramMesh mesh, int index, ExhaustDefinition exhaust, float side)
-    {
-        var mirror = new Vector3(side, 1f, 1f);
-        Span<Vector3> path = stackalloc Vector3[exhaust.Path.Length];
-        for (var i = 0; i < path.Length; i++)
-        {
-            path[i] = exhaust.Path[i].Position * mirror;
-            if (i > 0)
-            {
-                mesh.AddLine(index, path[i - 1], path[i], 0.6f);
-            }
-        }
-
-        solid.AddTube(path, exhaust.Radius, PipeSides, Plain);
-        var from = path[exhaust.MufflerAfter];
-        var to = path[exhaust.MufflerAfter + 1];
-        var half = Vector3.Normalize(to - from) * exhaust.MufflerLength * 0.5f;
-        solid.AddRod(((from + to) * 0.5f) - half, ((from + to) * 0.5f) + half, exhaust.MufflerRadius, PipeSides, Plain);
-    }
-
-    /// <summary>Tire as rings joined by its lugs, a rim with five spokes on each face.</summary>
-    private void AddWheel(HologramMesh mesh, int index, in BlueprintPart part, WheelDefinition wheel)
+    /// <summary>Tread as rings joined by its lugs, and the sidewalls down to the rim; the inboard one is left plain, for clarity.</summary>
+    private void AddTire(HologramMesh mesh, int index, in BlueprintPart part, WheelDefinition wheel)
     {
         const int Segments = 40;
         const int Lugs = 20;
-        const int Spokes = 5;
         var center = part.Center;
         var half = wheel.Width * 0.5f;
+        var outboard = MathF.Sign(center.X);
         var shoulder = float.Lerp(wheel.RimFlangeRadius, wheel.Radius, 0.88f);
         var solid = new PropMeshBuilder(_solid);
-        solid.AddCylinder(Matrix4x4.CreateTranslation(center), wheel.Radius, half * 0.8f, Segments, Plain, Plain, Plain);
-        mesh.AddSolid(index, _solid.AsSpan(0, solid.Count), 0f);
         for (var side = -1f; side <= 1f; side += 2f)
         {
             var face = new Vector3(side * half, 0f, 0f);
             var tread = new Vector3(side * half * 0.75f, 0f, 0f);
-            mesh.AddCircle(index, center + tread, Vector3.UnitX, wheel.Radius, Segments);
-            mesh.AddCircle(index, center + face, Vector3.UnitX, shoulder, Segments, 0.45f);
-            mesh.AddCircle(index, center + face, Vector3.UnitX, wheel.RimFlangeRadius, Segments, 0.9f);
-            mesh.AddCircle(index, center + (face * 0.8f), Vector3.UnitX, wheel.RimFlangeRadius * 0.25f, 16, 0.7f);
-            for (var i = 0; i < Lugs; i++)
+            for (var i = 0; i < Segments; i++)
             {
-                var out0 = Radial(i, Lugs);
-                mesh.AddLine(index, center + (tread * 0.15f) + (Radial(i + (side * 0.25f), Lugs) * wheel.Radius), center + tread + (out0 * wheel.Radius), 0.5f);
-                mesh.AddLine(index, center + tread + (out0 * wheel.Radius), center + face + (out0 * shoulder), 0.35f);
+                var a = Radial(i, Segments);
+                var b = Radial(i + 1, Segments);
+                var inside = center + ((a + b) * wheel.RimFlangeRadius * 0.5f);
+                solid.AddQuad(center + (a * wheel.Radius), center + (b * wheel.Radius), center + tread + (b * wheel.Radius), center + tread + (a * wheel.Radius), inside, Plain);
+                solid.AddQuad(center + tread + (a * wheel.Radius), center + tread + (b * wheel.Radius), center + face + (b * shoulder), center + face + (a * shoulder), inside, Plain);
+                solid.AddQuad(center + face + (a * shoulder), center + face + (b * shoulder), center + face + (b * wheel.RimFlangeRadius), center + face + (a * wheel.RimFlangeRadius), inside, Plain);
             }
 
-            for (var i = 0; i < Spokes; i++)
+            mesh.AddCircle(index, center + tread, Vector3.UnitX, wheel.Radius, Segments, outboard == side ? 1f : 0.45f);
+            if (side == outboard)
             {
-                for (var edge = -1f; edge <= 1f; edge += 2f)
+                mesh.AddCircle(index, center + face, Vector3.UnitX, shoulder, Segments, 0.45f);
+            }
+
+            for (var i = 0; i < Lugs; i++)
+            {
+                var lug = Radial(i, Lugs);
+                mesh.AddLine(index, center + (tread * 0.15f) + (Radial(i + (side * 0.25f), Lugs) * wheel.Radius), center + tread + (lug * wheel.Radius), 0.5f);
+                if (side == outboard)
                 {
-                    mesh.AddLine(
-                        index,
-                        center + (face * 0.8f) + (Radial(i + (edge * 0.12f), Spokes) * wheel.RimFlangeRadius * 0.25f),
-                        center + (face * 0.95f) + (Radial(i + (edge * 0.06f), Spokes) * wheel.RimFlangeRadius),
-                        0.7f);
+                    mesh.AddLine(index, center + tread + (lug * wheel.Radius), center + face + (lug * shoulder), 0.35f);
                 }
             }
         }
 
-        static Vector3 Radial(float step, int steps)
+        mesh.AddSolid(index, _solid.AsSpan(0, solid.Count), 0f);
+    }
+
+    /// <summary>Rim with five spokes, on its outboard face only: seen through one another, two would be a tangle.</summary>
+    private void AddWheel(HologramMesh mesh, int index, in BlueprintPart part, WheelDefinition wheel)
+    {
+        const int Segments = 40;
+        const int Spokes = 5;
+        var center = part.Center;
+        var half = wheel.Width * 0.5f;
+        var solid = new PropMeshBuilder(_solid);
+        solid.AddCylinder(Matrix4x4.CreateTranslation(center), wheel.RimFlangeRadius, half * 0.8f, Segments, Plain, Plain, Plain);
+        mesh.AddSolid(index, _solid.AsSpan(0, solid.Count), 0f);
+        var face = new Vector3(MathF.Sign(center.X) * half, 0f, 0f);
+        mesh.AddCircle(index, center + face, Vector3.UnitX, wheel.RimFlangeRadius, Segments, 0.9f);
+        mesh.AddCircle(index, center + (face * 0.8f), Vector3.UnitX, wheel.RimFlangeRadius * 0.25f, 16, 0.7f);
+        for (var i = 0; i < Spokes; i++)
         {
-            var (sin, cos) = MathF.SinCos(MathF.Tau * step / steps);
-            return new Vector3(0f, cos, sin);
+            for (var edge = -1f; edge <= 1f; edge += 2f)
+            {
+                mesh.AddLine(
+                    index,
+                    center + (face * 0.8f) + (Radial(i + (edge * 0.12f), Spokes) * wheel.RimFlangeRadius * 0.25f),
+                    center + (face * 0.95f) + (Radial(i + (edge * 0.06f), Spokes) * wheel.RimFlangeRadius),
+                    0.7f);
+            }
         }
+    }
+
+    private static Vector3 Radial(float step, int steps)
+    {
+        var (sin, cos) = MathF.SinCos(MathF.Tau * step / steps);
+        return new Vector3(0f, cos, sin);
     }
 
     /// <summary>A round grid of 1 m squares, in a graduated ring.</summary>
@@ -324,7 +416,7 @@ public sealed class VehicleHologram
         var part = FloorPart(blueprint);
         var radius = FloorRadius(blueprint);
         var middle = blueprint.Middle;
-        for (var x = -radius + GridCell; x < radius; x += GridCell)
+        for (var x = GridCell * MathF.Ceiling((-radius + 0.1f) / GridCell); x < radius - 0.1f; x += GridCell)
         {
             var reach = MathF.Sqrt((radius * radius) - (x * x));
             var brightness = x == 0f ? 0.45f : 0.2f;
@@ -333,12 +425,12 @@ public sealed class VehicleHologram
         }
 
         mesh.AddCircle(part, middle, Vector3.UnitY, radius, 96, 0.9f);
-        mesh.AddCircle(part, middle, Vector3.UnitY, radius + 0.35f, 96, 0.35f);
+        mesh.AddCircle(part, middle, Vector3.UnitY, radius + Graduations, 96, 0.35f);
         for (var i = 0; i < 72; i++)
         {
             var (sin, cos) = MathF.SinCos(MathF.Tau * i / 72f);
             var out0 = new Vector3(sin, 0f, cos);
-            mesh.AddLine(part, middle + (out0 * (radius + 0.05f)), middle + (out0 * (radius + (i % 6 == 0 ? 0.35f : 0.18f))), i % 6 == 0 ? 0.8f : 0.4f);
+            mesh.AddLine(part, middle + (out0 * (radius + 0.05f)), middle + (out0 * (radius + (i % 6 == 0 ? Graduations : 0.18f))), i % 6 == 0 ? 0.8f : 0.4f);
         }
     }
 }
