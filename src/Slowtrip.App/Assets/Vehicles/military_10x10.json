@@ -117,6 +117,8 @@
       { "shape": "Cylinder", "offset": 0.92, "height": 0.85, "forward": 0.8, "length": 1.55, "width": 0.52 }
     ]
   },
+  // Inside the cargo box.
+  "cargo": { "maxWeight": 10000, "length": 6.4, "width": 2.3, "bottom": 2.06, "top": 3.5, "forward": -1.55 },
   "driveline": {
     "fourWheelDrive": true,
     "diffLocks": true,

@@ -240,7 +240,7 @@ public sealed partial class Vehicle
     {
         ref readonly var contact = ref _tires[i];
         ref var w = ref _wheels[i];
-        var s = Definition.Axles[_layout[i].Axle].Suspension;
+        var s = _suspensions[_layout[i].Axle];
         var touched = w.InContact;
         w.PreviousCompression = w.Compression;
         w.InContact = contact.Touches;
@@ -352,7 +352,7 @@ public sealed partial class Vehicle
         }
         else
         {
-            _rigidStop += MathF.Max(stop - push - (rate * squash), 0f) * dt / Definition.Mass; // What the rubber does not take.
+            _rigidStop += MathF.Max(stop - push - (rate * squash), 0f) * dt / Mass; // What the rubber does not take.
         }
 
         Body.AddForce(wall * stop, w.WallPoint);
