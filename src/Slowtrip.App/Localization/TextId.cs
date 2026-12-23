@@ -144,6 +144,8 @@ public enum TextId
     NoticeRepaired,
     NoticeStalled,
     NoticeEngineBroken,
+    IgnitionStarting,
+    IgnitionStarted,
     FitMap,
     MapWorld,
     MapLab,

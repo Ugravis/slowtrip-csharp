@@ -43,6 +43,7 @@ public sealed partial class Vehicle
     {
         WeighCargo();
         UpdatePressure(dt);
+        UpdateIgnition(dt);
         BurnFuel(dt);
         WearEngine(dt);
         if (!Body.IsActive)
@@ -287,8 +288,9 @@ public sealed partial class Vehicle
         // engine revs in the gear chosen, and releasing the handbrake launches the vehicle.
         if (!EngineRunning)
         {
-            // Nothing to drive with: either pedal axis only brakes.
-            brake = drive == 0f && WinchAnchoring ? AnchorBrake : MathF.Abs(drive);
+            // Nothing to drive with: either pedal axis only brakes. But restarted while rolling, the pedal asks to go on.
+            var goingOn = Cranking && drive * ForwardSpeed > HoldSpeed;
+            brake = drive == 0f && WinchAnchoring ? AnchorBrake : goingOn ? 0f : MathF.Abs(drive);
         }
         else if (drive == 0f)
         {

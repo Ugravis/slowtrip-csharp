@@ -1,6 +1,7 @@
 using System.Numerics;
 using Hexa.NET.ImGui;
 using Slowtrip.App.Localization;
+using Slowtrip.Vehicles.Display;
 using Slowtrip.Vehicles.Simulation;
 
 namespace Slowtrip.App.Gui;
@@ -60,7 +61,9 @@ public static unsafe class VehicleHud
             // Lights blink while the driver asks to move but the engine is off or the handbrake on.
             var asking = vehicle.Controls.Drive != 0f;
             var blinkOn = (ImGui.GetTime() * BlinkHz * 2.0 % 2.0) < 1.0;
-            var engineFill = vehicle.EngineRunning ? EngineOnU32 : asking && blinkOn ? HandbrakeOnU32 : 0u; // Blinks red while off.
+            var engineFill = vehicle.EngineRunning ? EngineOnU32
+                : vehicle.Cranking ? (IgnitionFlicker.Level(vehicle) < 0.5f ? 0u : vehicle.EngineBroken ? HandbrakeOnU32 : EngineOnU32)
+                : asking && blinkOn ? HandbrakeOnU32 : 0u; // Blinks red while off.
             var handbrakeLit = vehicle.HandbrakeEngaged && (!asking || blinkOn);
 
             var origin = ImGui.GetCursorScreenPos();

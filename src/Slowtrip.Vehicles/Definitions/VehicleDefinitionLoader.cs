@@ -167,10 +167,10 @@ public static class VehicleDefinitionLoader
         }
 
         var exhaust = engine.Exhaust;
-        if (exhaust.Path.Length < 2 || exhaust.Radius <= 0f || exhaust.MufflerRadius <= 0f || exhaust.MufflerLength <= 0f
+        if (exhaust.Path.Length < 2 || exhaust.Radius <= 0f || exhaust.MufflerRadius <= 0f || exhaust.MufflerLength <= 0f || exhaust.Soot is < 0f or > 1f
             || exhaust.MufflerAfter < 0 || exhaust.MufflerAfter > exhaust.Path.Length - 2)
         {
-            throw new InvalidDataException($"{d.Id}: the exhaust needs a path of two points or more, positive sizes, and mufflerAfter on one of its stretches.");
+            throw new InvalidDataException($"{d.Id}: the exhaust needs a path of two points or more, positive sizes, soot within 0..1, and mufflerAfter on one of its stretches.");
         }
 
         if (engine.TransferDrop < 0f)

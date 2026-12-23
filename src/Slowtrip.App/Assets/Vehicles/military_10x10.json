@@ -116,7 +116,7 @@
     "transferDrop": 0.57,
     // Up behind the cab on the right.
     "exhaust": {
-      "radius": 0.065, "mufflerAfter": 2, "mufflerLength": 0.9, "mufflerRadius": 0.13,
+      "radius": 0.065, "soot": 1, "mufflerAfter": 2, "mufflerLength": 0.9, "mufflerRadius": 0.13,
       "path": [
         { "offset": 0.48, "height": 1.7, "forward": 3.2 },
         { "offset": 0.75, "height": 1.75, "forward": 2.9 },

@@ -83,6 +83,9 @@ public sealed record ExhaustDefinition
 
     public required float MufflerRadius { get; init; }
 
+    /// <summary>How dark and thick its smoke is, 0 (petrol: a light haze) to 1 (big diesel).</summary>
+    public float Soot { get; init; }
+
     /// <summary>A second one, mirrored on the other side.</summary>
     public bool Mirrored { get; init; }
 }
