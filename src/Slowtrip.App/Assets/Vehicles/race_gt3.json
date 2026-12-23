@@ -3,6 +3,7 @@
   "id": "race_gt3",
   "nameKey": "VehicleRaceGt3",
   "mass": 1300,
+  "durability": 600,
   "chassis": {
     "length": 4.6,
     "width": 2.04,

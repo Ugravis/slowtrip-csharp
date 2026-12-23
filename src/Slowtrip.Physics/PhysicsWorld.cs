@@ -126,6 +126,23 @@ public sealed class PhysicsWorld : IDisposable
     public void Step(float dt) => _system.Update(dt, 1, _temp, _jobs);
 
     /// <summary>
+    /// Whether a movable body of at least <paramref name="minMass"/> kg touched <paramref name="body"/> during the last
+    /// step. A lookup per movable body: ask only when the answer matters. Allocation-free.
+    /// </summary>
+    public bool TouchesMovable(PhysicsBody body, float minMass)
+    {
+        foreach (var other in _dynamicBodies)
+        {
+            if (other != body && other.Mass >= minMass && _system.WereBodiesInContact(body.Id, other.Id))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
     /// Adds an immovable triangle mesh. Triangles are wound counter-clockwise seen from their front
     /// (normal = (b - a) x (c - a)); rays hit front faces only.
     /// </summary>

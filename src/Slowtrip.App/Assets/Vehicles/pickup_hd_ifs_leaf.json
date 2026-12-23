@@ -3,6 +3,7 @@
   "id": "pickup_hd_ifs_leaf",
   "nameKey": "VehiclePickupHdIfsLeaf",
   "mass": 2770,
+  "durability": 1000,
   "chassis": {
     "length": 6.97,
     "width": 2.14,

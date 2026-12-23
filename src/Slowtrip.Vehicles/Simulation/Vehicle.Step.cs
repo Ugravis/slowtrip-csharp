@@ -43,11 +43,13 @@ public sealed partial class Vehicle
     {
         UpdatePressure(dt);
         BurnFuel(dt);
+        WearEngine(dt);
         if (!Body.IsActive)
         {
             if (!WantsToMove())
             {
                 StopWheelProxy(dt);
+                ExpectVelocity(world, dt); // Another vehicle may run into it.
                 return;
             }
 
@@ -148,6 +150,8 @@ public sealed partial class Vehicle
         {
             Body.AddForce(-Downforce * up);
         }
+
+        ExpectVelocity(world, dt);
 
         // Wheel stand-ins go where the body is heading, over this step: they push the cones.
         _wheelProxy.MoveKinematic(position + (velocity * dt), Quaternion.Normalize(rotation), dt);
@@ -545,6 +549,7 @@ public sealed partial class Vehicle
         var clamped = Math.Clamp(compression, -s.Travel, s.Travel);
         w.PreviousSpringCompression = w.SpringCompression;
         w.SpringCompression = clamped;
+        w.BumpForce = Suspension.BumpStopForce(s, compression);
         var rate = (clamped - w.PreviousSpringCompression) / dt;
         return Suspension.SpringForce(s, compression, rate, flex);
     }

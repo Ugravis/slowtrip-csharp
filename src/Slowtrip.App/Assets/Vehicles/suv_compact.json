@@ -3,6 +3,7 @@
   "id": "suv_compact",
   "nameKey": "VehicleSuvCompact",
   "mass": 1450,
+  "durability": 700,
   "chassis": {
     "length": 4.4,
     "width": 1.82,

@@ -233,8 +233,8 @@ public class FuelTests
     {
         using var world = new TestWorld();
         var vehicle = world.Spawn(TestWorld.Load("pickup_ifs")); // 1.92 m wide.
-        Assert.True(FuelPump.Reaches(vehicle, new Vector3(4.9f, 0.8f, 0f), 4f));
-        Assert.False(FuelPump.Reaches(vehicle, new Vector3(5.1f, 0.8f, 0f), 4f));
+        Assert.True(vehicle.IsWithin(4f, new Vector3(4.9f, 0.8f, 0f)));
+        Assert.False(vehicle.IsWithin(4f, new Vector3(5.1f, 0.8f, 0f)));
     }
 
     [Theory]

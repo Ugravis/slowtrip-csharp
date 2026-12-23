@@ -30,13 +30,14 @@ public static class Suspension
             force += s.LeafFriction * spring * Math.Clamp(compressionRate / LeafFrictionVelocity, -1f, 1f);
         }
 
-        var bump = compression - (BumpStopStart * s.Travel);
-        if (bump > 0f)
-        {
-            force += BumpStopFactor * s.Stiffness * bump * (1f + (bump / s.Travel));
-        }
+        return MathF.Max(force + BumpStopForce(s, compression), 0f);
+    }
 
-        return MathF.Max(force, 0f);
+    /// <summary>Part of <see cref="SpringForce(SuspensionDefinition, float, float)"/> that comes from the bump stop.</summary>
+    public static float BumpStopForce(SuspensionDefinition s, float compression)
+    {
+        var bump = compression - (BumpStopStart * s.Travel);
+        return bump > 0f ? BumpStopFactor * s.Stiffness * bump * (1f + (bump / s.Travel)) : 0f;
     }
 
     /// <summary>

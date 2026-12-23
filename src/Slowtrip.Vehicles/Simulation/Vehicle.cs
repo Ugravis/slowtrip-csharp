@@ -119,6 +119,8 @@ public sealed partial class Vehicle
         _underbodyColliders = UnderbodyBoxes();
         _wheelProxy = world.CreateWheelProxy([.. _wheelColliders, .. _underbodyColliders], position, rotation);
         _fuel = definition.Fuel.Capacity;
+        _bottoming = new ImpactMeter[definition.WheelCount];
+        _mostPerImpact = MostPerImpact * MathF.Pow(MostGrowth, (definition.Durability - 1000f) / 1000f);
         _winches = Array.ConvertAll(definition.Winches, w => new Winch(this, w));
         Teleport(position, rotation);
     }
@@ -294,10 +296,18 @@ public sealed partial class Vehicle
 
     public ReadOnlySpan<WheelState> Wheels => _wheels;
 
-    /// <summary>Starts or stops the engine; it does not start without fuel.</summary>
+    /// <summary>The lower body comes within <paramref name="range"/> metres of <paramref name="point"/>: what stands there reaches the vehicle.</summary>
+    public bool IsWithin(float range, Vector3 point)
+    {
+        var body = _colliders[0];
+        var local = Vector3.Transform(point - Body.Position, Quaternion.Conjugate(Body.Rotation)) - body.Center;
+        return Vector3.DistanceSquared(local, Vector3.Clamp(local, -body.HalfExtents, body.HalfExtents)) <= range * range;
+    }
+
+    /// <summary>Starts or stops the engine; it does not start without fuel, nor broken.</summary>
     public void ToggleEngine()
     {
-        if (!_powertrain.Running && FuelEmpty)
+        if (!_powertrain.Running && (FuelEmpty || EngineBroken))
         {
             return;
         }
@@ -308,6 +318,7 @@ public sealed partial class Vehicle
         if (_powertrain.Running)
         {
             _powertrain.EngineRpm = Definition.Powertrain.IdleRpm;
+            Stalled = false;
         }
 
         Body.Wake();
@@ -336,7 +347,7 @@ public sealed partial class Vehicle
     /// <summary>A driver takes the wheel; the vehicle stays parked until they start it.</summary>
     public void Unfreeze() => Frozen = false;
 
-    /// <summary>Back to the initial state at a pose: frozen, parked, engine and lights off, tanks full.</summary>
+    /// <summary>Back to the initial state at a pose: frozen, parked, engine and lights off, tanks full, no damage.</summary>
     public void ResetState(Vector3 position, Quaternion rotation)
     {
         Controls = VehicleControls.None;
@@ -345,6 +356,7 @@ public sealed partial class Vehicle
         _powertrain.EngineRpm = 0f;
         _fuel = Definition.Fuel.Capacity;
         FuelRate = 0f;
+        Repair();
         HeadlightsOn = false;
         _driveline = InitialDriveline;
         _rearSteerBlend = 0f;
@@ -426,6 +438,7 @@ public sealed partial class Vehicle
         Body.Reset(position, rotation);
         _wheelProxy.Reset(position, rotation);
         _wheelProxyMoving = true; // Reset wakes it: the next step settles it.
+        ForgetHits();
         for (var i = 0; i < _wheels.Length; i++)
         {
             _wheels[i] = new WheelState
@@ -447,9 +460,11 @@ public sealed partial class Vehicle
         _pose.CopyTo(_previousPose, 0);
     }
 
-    /// <summary>Records the pose reached by the last physics step. Call once per step, after it.</summary>
+    /// <summary>Records the pose reached by the last physics step, and the damage it did. Call once per step, after it.</summary>
     public void EndStep()
     {
+        MeasureDamage();
+
         // Asleep: the pose cannot change. Two snapshots make both step poses equal, then nothing to do.
         if (Body.IsActive)
         {
