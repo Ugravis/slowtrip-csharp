@@ -21,8 +21,11 @@
     // Cargo box.
     "boxes": [{ "length": 4.2, "width": 2.3, "bottom": 1.56, "top": 2.76, "forward": -1.0 }]
   },
-  // Over the front axle.
-  "driver": { "eyeOffset": 0.68, "eyeHeight": 2.35, "eyeForward": 2.9 },
+  // Over the front axle, upright, a large flat wheel. Eyes at 2.22 m.
+  "driver": {
+    "offset": 0.68, "seatHeight": 1.5, "seatForward": 2.93, "recline": 12, "floorHeight": 1.08, "pedalForward": 3.55,
+    "wheel": { "height": 1.83, "forward": 3.35, "radius": 0.225, "thickness": 0.042, "tilt": 42, "lockAngle": 360 }
+  },
   "lights": {
     // Front and rear faces of the body: bodyForward 0.4 +/- length 7.2 / 2.
     "head": { "offset": 0.88, "height": 1.15, "forward": 4.005 },

@@ -41,6 +41,8 @@ public sealed partial class Vehicle
     private float _rangeShiftBlend; // 0..1: how far the ease-down for low range has faded in.
     private Vector3 _position;
     private Vector3 _previousPosition;
+    private float _steeringPose; // -1..1, at the last step and the one before.
+    private float _previousSteeringPose;
     private Quaternion _rotation;
     private Quaternion _previousRotation;
     private readonly ColliderBox[] _colliders;
@@ -375,6 +377,7 @@ public sealed partial class Vehicle
         UpdateGrip();
         Frozen = true;
         _steer = 0f;
+        _steering = 0f;
         _drift = 0f;
         Array.Clear(_tireForce);
         Throttle = 0f;
@@ -466,6 +469,7 @@ public sealed partial class Vehicle
         _restSnapshots = 0;
         Snapshot();
         _pose.CopyTo(_previousPose, 0);
+        _previousSteeringPose = _steeringPose;
     }
 
     /// <summary>Records the pose reached by the last physics step, and the damage it did. Call once per step, after it.</summary>
@@ -490,6 +494,7 @@ public sealed partial class Vehicle
         _previousPosition = _position;
         _previousRotation = _rotation;
         _pose.CopyTo(_previousPose, 0);
+        _previousSteeringPose = _steeringPose;
         _position = Body.Position;
         _rotation = Body.Rotation;
         Snapshot();
@@ -501,6 +506,9 @@ public sealed partial class Vehicle
         position = Vector3.Lerp(_previousPosition, _position, alpha);
         rotation = Quaternion.Slerp(_previousRotation, _rotation, alpha);
     }
+
+    /// <summary>Steering between the last two steps as a share of the front wheels' lock, -1 (left) to 1: where the steering wheel is.</summary>
+    public float InterpolateSteering(float alpha) => float.Lerp(_previousSteeringPose, _steeringPose, alpha);
 
     /// <summary>World position of a point of the body between the last two steps.</summary>
     public Vector3 InterpolatePoint(Vector3 local, float alpha)
@@ -535,6 +543,7 @@ public sealed partial class Vehicle
 
     private void Snapshot()
     {
+        _steeringPose = _steering;
         for (var i = 0; i < _wheels.Length; i++)
         {
             ref var w = ref _wheels[i];

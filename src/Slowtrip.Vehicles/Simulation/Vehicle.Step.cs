@@ -32,6 +32,7 @@ public sealed partial class Vehicle
     private const float RangeShiftEase = 1f; // Seconds for that brake to fade in or out: no jolt either way.
 
     private float _steer; // Rate-limited steering fraction, -1..1.
+    private float _steering; // Share of the front wheels' lock really used, -1..1.
     private float _coastSpeed = float.MaxValue; // Speed the off-pedal brake eases down to.
     private float _holdBlend; // 0..1, hold brake once stopped.
     private float _emergencyBlend; // 0..1, every axle braking under the parking brake.
@@ -392,6 +393,8 @@ public sealed partial class Vehicle
         {
             center = Math.Clamp(center + (_drift * _slide), -maxSteer, maxSteer); // Countersteers: the front wheels follow the travel.
         }
+
+        _steering = maxSteer > 0f ? center / maxSteer : 0f;
 
         // Ackermann: every steered wheel turns about the same point, level with the pivot. The inner ones
         // turn more, those behind the pivot the other way.

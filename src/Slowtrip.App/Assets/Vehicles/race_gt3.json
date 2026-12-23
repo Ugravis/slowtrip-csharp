@@ -22,8 +22,11 @@
     // Rear wing.
     "boxes": [{ "length": 0.36, "width": 1.7, "bottom": 1.17, "top": 1.25, "forward": -2.05 }]
   },
-  // Lying back, low in the cockpit.
-  "driver": { "eyeOffset": 0.38, "eyeHeight": 1.0, "eyeForward": 0.05 },
+  // Lying back in a bucket, legs stretched, ahead of the engine; a small flattened wheel, close and upright. Eyes at 1.04 m.
+  "driver": {
+    "offset": 0.36, "seatHeight": 0.42, "seatForward": 0.19, "recline": 38, "floorHeight": 0.22, "pedalForward": 0.94, "seat": "Bucket",
+    "wheel": { "height": 0.77, "forward": 0.44, "radius": 0.15, "thickness": 0.032, "tilt": 12, "lockAngle": 180, "shape": "Flattened" }
+  },
   "lights": {
     // Front and rear faces of the body: bodyForward 0.05 +/- length 4.6 / 2.
     "head": { "offset": 0.78, "height": 0.6, "forward": 2.355, "width": 0.3 },
