@@ -51,6 +51,11 @@ public static class FuelStation
 
     public static readonly Vector3 TankBoxHalfExtents = new(TankHalfLength, TankBoxCenter.Y, TankRadius);
 
+    /// <summary>The pump, then the tank down to the ground.</summary>
+    public static ReadOnlySpan<LocalBox> Boxes => Shapes;
+
+    private static readonly LocalBox[] Shapes = [new(PumpCenter, PumpHalfExtents), new(TankBoxCenter, TankBoxHalfExtents)];
+
     public static Interactable Create(Vector3 ground, Vector2 heading) => new(InteractableKind.FuelPump, ground, heading, HoseReach);
 
     /// <summary>
@@ -59,7 +64,7 @@ public static class FuelStation
     /// </summary>
     public static CourseMesh BuildPaint(in Interactable station, bool grid)
     {
-        var f = Lanes(station);
+        var f = station.Along();
         var paint = new GroundPaint(f.Ground);
         paint.Mesh.Grid = grid;
         paint.Outline(f, -IslandHalfWidth, IslandHalfWidth, -IslandHalfLength, IslandHalfLength, GroundPaint.White);
@@ -73,7 +78,7 @@ public static class FuelStation
     public static CourseLabel Label(in Interactable station, FuelStationText text)
     {
         const float LaneMiddle = (LaneEdge + IslandHalfWidth) * 0.5f;
-        var f = Lanes(station);
+        var f = station.Along();
         var (u, v, height, width) = text switch
         {
             FuelStationText.FillerRight => (LaneMiddle, -10.4f, GroundPaint.ValueHeight, LaneEdge - 1f),
@@ -82,10 +87,6 @@ public static class FuelStation
         };
         return new CourseLabel(f.Point(u, v, GroundPaint.LineLift), -f.Direction(1f, 0f, 0f), f.Direction(0f, 1f, 0f), height, width, GroundPaint.White, null, null);
     }
-
-    /// <summary>Along the lanes as they are driven: the pump faces the left one, the tank lies beyond the right one.</summary>
-    private static CourseFrame Lanes(in Interactable station) =>
-        new(new Vector2(station.Position.X, station.Position.Z), new Vector2(-station.Heading.Y, station.Heading.X), station.Position.Y);
 
     /// <summary>What vehicles bump into; the pipe is low enough to drive over. Allocates.</summary>
     public static CourseMesh BuildSolid(in Interactable station)
