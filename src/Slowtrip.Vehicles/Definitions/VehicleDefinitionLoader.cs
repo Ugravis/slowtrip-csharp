@@ -137,12 +137,18 @@ public static class VehicleDefinitionLoader
 
         var c = d.Chassis;
         var rear = c.BodyForward - (c.Length * 0.5f);
-        var front = c.BodyForward + c.CabForward + (c.CabLength * 0.5f);
-        if (d.Trailer != null || c.Boxes.Length > 0 || c.BareFrame > 0f || room.Floor <= c.CollisionBottom || room.Ceiling <= room.Floor || room.Ceiling >= c.Height
-            || room.HalfWidth <= 0f || room.HalfWidth >= d.CabHalfWidth || room.Rear <= rear || room.Front <= room.Rear || room.Front >= front
-            || MathF.Abs(c.BodyForward + c.CabForward - (c.CabLength * 0.5f) - rear) > 0.01f)
+        var front = d.Trailer != null ? c.LowerForward + (c.LowerLength * 0.5f) : c.BodyForward + c.CabForward + (c.CabLength * 0.5f);
+        var plain = d.Trailer != null ? c.BeltHeight == c.Height : MathF.Abs(c.BodyForward + c.CabForward - (c.CabLength * 0.5f) - rear) <= 0.01f;
+        if (!plain || c.Boxes.Length > 0 || c.BareFrame > 0f || room.Floor <= c.CollisionBottom || room.Ceiling <= room.Floor || room.Ceiling >= c.Height
+            || room.HalfWidth <= 0f || room.HalfWidth >= d.CabHalfWidth || room.Rear <= rear || room.Front <= room.Rear || room.Front >= front)
         {
-            throw new InvalidDataException($"{d.Id}: an interior needs a plain body whose cab goes back to its rear end, and a room within the cab, over collisionBottom.");
+            throw new InvalidDataException($"{d.Id}: an interior needs a plain body, whose cab goes back to its rear end or a trailer's whose beltHeight is its height, and a room within it, over collisionBottom.");
+        }
+
+        if ((room.Alcove != null) != (c.Neck != null)
+            || (room.Alcove is { } alcove && (alcove.Floor <= c.Neck!.Bottom || alcove.Floor >= room.Ceiling || alcove.Front <= front || alcove.Front >= c.BodyForward + (c.Length * 0.5f))))
+        {
+            throw new InvalidDataException($"{d.Id}: an alcove goes in a neck, and only there, over its bottom and short of its front.");
         }
 
         if (!room.Contains(new Vector3(room.Standing.Offset, room.Floor, -room.Standing.Forward)))
@@ -154,7 +160,7 @@ public static class VehicleDefinitionLoader
         {
             var side = door.Kind switch
             {
-                DoorKind.Sliding => door.Side is VehicleSide.Left or VehicleSide.Right,
+                DoorKind.Sliding or DoorKind.HingedSide => door.Side is VehicleSide.Left or VehicleSide.Right,
                 DoorKind.HingedPair => door.Side == VehicleSide.Rear && door.Width * 0.5f < room.HalfWidth,
                 _ => MathF.Abs(door.Offset) < room.HalfWidth,
             };
@@ -164,25 +170,35 @@ public static class VehicleDefinitionLoader
             if (!side || !along || !pane || door.Width <= 0f || door.Top <= room.Floor || door.Top > room.Ceiling || (door.WalkUp && !door.IsExterior)
                 || (door.IsExterior && Array.FindAll(room.Doors, o => o.IsExterior && o.Side == door.Side).Length > 1))
             {
-                throw new InvalidDataException($"{d.Id}: a {door.Kind} door does not fit: a sliding one goes in a side wall, a hinged pair in the rear one, one door a wall, a hinged one inside without walkUp.");
+                throw new InvalidDataException($"{d.Id}: a {door.Kind} door does not fit: a sliding or a hingedSide one goes in a side wall, a hinged pair in the rear one, one door a wall, a hinged one inside without walkUp.");
             }
         }
 
         foreach (var window in room.Windows)
         {
-            if (window.Side is not (VehicleSide.Left or VehicleSide.Right) || window.Bottom < c.BeltHeight || window.Top <= window.Bottom || window.Top > c.Height)
+            if (window.Side is not (VehicleSide.Left or VehicleSide.Right) || window.Bottom < (d.Trailer != null ? room.Floor : c.BeltHeight) || window.Top <= window.Bottom || window.Top > c.Height)
             {
-                throw new InvalidDataException($"{d.Id}: windows go in a side wall, between beltHeight and the roof.");
+                throw new InvalidDataException($"{d.Id}: windows go in a side wall, between beltHeight, or the floor of a trailer, and the roof.");
             }
         }
 
         foreach (var piece in room.Furniture)
         {
             var half = piece.HalfExtents;
-            if (half.X <= 0f || half.Y <= 0f || half.Z <= 0f || piece.Bottom < room.Floor - Tolerance || piece.Top > room.Ceiling + Tolerance
-                || MathF.Abs(piece.Offset) + half.X > room.HalfWidth + Tolerance || piece.Forward + half.Z > room.Front + Tolerance || piece.Forward - half.Z < room.Rear - Tolerance)
+            var (floor, from, to) = room.Alcove is { } raised && piece.Forward > room.Front ? (raised.Floor, room.Front, raised.Front) : (room.Floor, room.Rear, room.Front);
+            if (half.X <= 0f || half.Y <= 0f || half.Z <= 0f || piece.Bottom < floor - Tolerance || piece.Top > room.Ceiling + Tolerance
+                || MathF.Abs(piece.Offset) + half.X > room.HalfWidth + Tolerance || piece.Forward + half.Z > to + Tolerance || piece.Forward - half.Z < from - Tolerance)
             {
                 throw new InvalidDataException($"{d.Id}: the {piece.Kind} at {piece.Forward} m must stay within the room.");
+            }
+
+            if ((piece.Seat != 0f && (piece.Kind != FurnitureKind.Bench || piece.Seat <= piece.Bottom || piece.Seat >= piece.Top))
+                || (piece.Inset && piece.Kind is not (FurnitureKind.Sink or FurnitureKind.Hob))
+                || (piece.Wraps && piece.Kind != FurnitureKind.Bench)
+                || (piece.HeadForward is { } head && (piece.Kind != FurnitureKind.Shower || MathF.Abs(head - piece.Forward) >= half.Z - 0.1f))
+                || (piece.Kind == FurnitureKind.Bed && piece.Back is not (VehicleSide.Front or VehicleSide.Rear)))
+            {
+                throw new InvalidDataException($"{d.Id}: the {piece.Kind} at {piece.Forward} m: seat is for a bench, between its bottom and top, and so is wraps; headForward for a shower, within it; inset for a sink or a hob; the back of a bed is front or rear.");
             }
         }
     }
@@ -271,6 +287,17 @@ public static class VehicleDefinitionLoader
             throw new InvalidDataException($"{d.Id}: a low drawbar, and only it, has a drawbarRoot, under the rails and behind the coupler.");
         }
 
+        if (trailer.Coupling == CouplingKind.Gooseneck
+            && (d.Chassis.Neck is not { } neck || trailer.CouplerHeight >= neck.Bottom || trailer.CouplerForward <= neck.RearForward(d.Chassis) || neck.Rake < 0f || neck.Rake >= MathF.Min(neck.Length, neck.Top - neck.Bottom)))
+        {
+            throw new InvalidDataException($"{d.Id}: a gooseneck hangs under a chassis.neck, whose rake is shorter than it is long and high.");
+        }
+
+        if ((trailer.Body == TrailerBody.Caravan) != (d.Interior != null))
+        {
+            throw new InvalidDataException($"{d.Id}: a caravan body, and only it, has an interior.");
+        }
+
         if ((trailer.Body == TrailerBody.Tank) != (d.Cargo.Liquid != null))
         {
             throw new InvalidDataException($"{d.Id}: a tank body, and only it, has a cargo.liquid.");
@@ -321,7 +348,7 @@ public static class VehicleDefinitionLoader
         }
     }
 
-    /// <summary>At most one of each use, clear of the tow points and winches: a trailer and a cable never take the same place.</summary>
+    /// <summary>At most one of each use, a gooseneck's over the floor of a bed, the others clear of the tow points and winches: a trailer and a cable never take the same place.</summary>
     private static void ValidateHitches(VehicleDefinition d)
     {
         const float Clearance = 0.2f;
@@ -333,6 +360,17 @@ public static class VehicleDefinitionLoader
             }
 
             var at = hitch.PositionFor(CouplingKind.Ball);
+            if (hitch.Kind == HitchKind.Gooseneck)
+            {
+                var bed = d.Cargo;
+                if (!d.LoadsGoods || hitch.Height <= bed.Bottom || MathF.Abs(hitch.Forward - bed.Forward) >= bed.Length * 0.5f)
+                {
+                    throw new InvalidDataException($"{d.Id}: a gooseneck hitch stands on the floor of a bed that takes goods.");
+                }
+
+                continue;
+            }
+
             foreach (var point in d.TowPoints)
             {
                 RequireClear(point.Side, point.Position);

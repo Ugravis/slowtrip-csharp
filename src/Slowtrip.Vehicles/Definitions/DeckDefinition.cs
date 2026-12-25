@@ -82,11 +82,14 @@ public sealed record RampsDefinition
     public float Thickness { get; set; } = 0.08f;
 }
 
-/// <summary>The raised front of a lowered trailer, over the tractor.</summary>
+/// <summary>The raised front of a trailer, over what tows it.</summary>
 public sealed record NeckDefinition
 {
-    /// <summary>Of the drop from the neck to the floor behind it.</summary>
-    public const float DropLength = 0.22f;
+    /// <summary>Of the drop from the neck to the floor behind it; 0 for a body that comes straight down.</summary>
+    public float DropLength { get; set; } = 0.22f;
+
+    /// <summary>Dev visual: how much its top front edge is cut back, as far down as along; 0 for a square nose.</summary>
+    public float Rake { get; init; }
 
     public required float Length { get; init; }
 
@@ -98,16 +101,14 @@ public sealed record NeckDefinition
     public float RearForward(ChassisDefinition chassis) => chassis.BodyForward + (chassis.Length * 0.5f) - Length;
 
     /// <summary>The neck and its drop, in vehicle space.</summary>
-    public ColliderBox[] Boxes(ChassisDefinition chassis)
+    /// <param name="carriesWheels">Vehicles drive on it.</param>
+    public ColliderBox[] Boxes(ChassisDefinition chassis, bool carriesWheels = true)
     {
         var rear = RearForward(chassis);
-        return
-        [
-            Between(Bottom, rear, Length),
-            Between(chassis.CollisionBottom, rear, DropLength),
-        ];
+        ColliderBox[] drop = DropLength > 0f ? [Between(chassis.CollisionBottom, rear, DropLength)] : [];
+        return [Between(Bottom, rear, Length), .. drop];
 
         ColliderBox Between(float bottom, float from, float length) =>
-            new(new Vector3(0f, (bottom + Top) * 0.5f, -from - (length * 0.5f)), new Vector3(chassis.Width * 0.5f, (Top - bottom) * 0.5f, length * 0.5f)) { CarriesWheels = true };
+            new(new Vector3(0f, (bottom + Top) * 0.5f, -from - (length * 0.5f)), new Vector3(chassis.Width * 0.5f, (Top - bottom) * 0.5f, length * 0.5f)) { CarriesWheels = carriesWheels };
     }
 }

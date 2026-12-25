@@ -74,6 +74,7 @@ public sealed partial class Vehicle
         _layout = BuildLayout(definition, world.Gravity.Length());
         _fifthWheel = Array.Find(definition.Hitches, h => h.Kind.IsFifthWheel());
         _plateHeight = _fifthWheel != null ? _fifthWheel.Height - HitchDefinition.WaitingDrop : 0f;
+        _postFoot = PostRaised;
         _suspensions = Array.ConvertAll(definition.Axles, axle => axle.Suspension with { });
         _wheels = new WheelState[definition.WheelCount];
         _pose = new WheelPose[definition.WheelCount];
@@ -244,7 +245,7 @@ public sealed partial class Vehicle
         var doors = Definition.Interior!.Doors;
         for (var i = 0; i < doors.Length; i++)
         {
-            for (var leaf = 0; doors[i].Kind == DoorKind.HingedPair && leaf < doors[i].LeafCount; leaf++)
+            for (var leaf = 0; doors[i].Swings && leaf < doors[i].LeafCount; leaf++)
             {
                 var proxy = world.CreateWheelProxy([new ColliderBox(Vector3.Zero, DoorShape.Leaf(Definition, doors[i], leaf, 0f).HalfExtents)], Body.Position, Body.Rotation);
                 proxy.Leave();
@@ -862,7 +863,7 @@ public sealed partial class Vehicle
         var rear = c.BodyForward - (c.Length * 0.5f) + ChassisDefinition.FrameInset;
         var half = (d.FrameTop - d.FrameBottom) * 0.5f;
         var rails = new ColliderBox(new Vector3(0f, d.FrameTop - half, -(front + rear) * 0.5f), new Vector3(UnderbodyPart.FrameHalfWidth, half, (front - rear) * 0.5f));
-        if (trailer.Coupling.IsKingpin())
+        if (!trailer.Coupling.HasDrawbar())
         {
             return [rails];
         }
@@ -910,7 +911,7 @@ public sealed partial class Vehicle
         ColliderBox[] boxes =
         [
             new(new Vector3(0f, (bottom + c.BeltHeight) * 0.5f, -c.LowerForward), new Vector3(c.Width * 0.5f, (c.BeltHeight - bottom) * 0.5f, c.LowerLength * 0.5f)) { CarriesWheels = d.Trailer?.Deck != null },
-            .. c.Neck?.Boxes(c) ?? [],
+            .. c.Neck?.Boxes(c, d.Trailer?.Deck != null) ?? [],
             .. d.Trailer != null ? (ColliderBox[])[] :
                 [new(new Vector3(0f, (c.BeltHeight + c.Height) * 0.5f, body - c.CabForward), new Vector3((c.Width * 0.5f) - c.CabInset, (c.Height - c.BeltHeight) * 0.5f, c.CabLength * 0.5f))],
             .. Array.ConvertAll(c.Boxes, b => new ColliderBox(new Vector3(0f, (b.Bottom + b.Top) * 0.5f, -b.Forward), new Vector3(b.Width * 0.5f, (b.Top - b.Bottom) * 0.5f, b.Length * 0.5f))),

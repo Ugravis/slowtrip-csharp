@@ -399,7 +399,7 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
         vehicle.Interpolate(alpha, out var position, out var rotation, wheels);
         var world = Matrix4x4.CreateFromQuaternion(rotation) * Matrix4x4.CreateTranslation(position);
         shell.Alpha = FrameAlpha;
-        AddBody(ref solid, ref shell, d, world);
+        AddBody(ref solid, ref shell, d, !vehicle.BedTaken, world);
         AddFrame(ref shell, d, world);
 
         for (var a = 0; a < d.Axles.Length; a++)
@@ -427,9 +427,15 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
             TowingMesh.AddHitch(ref solid, d, hitch, vehicle.HitchHeight(hitch), world);
         }
 
+        if (vehicle.Interior is { } interior)
+        {
+            InteriorMesh.Add(ref solid, ref shell, d, interior, alpha, world);
+            AddOpenings(d, interior, alpha, world);
+        }
+
         if (d.Trailer is { } trailer)
         {
-            if (!trailer.Coupling.IsKingpin())
+            if (trailer.Coupling.HasDrawbar())
             {
                 AddDrawbar(ref shell, d, vehicle.Coupler, world);
             }
@@ -448,12 +454,6 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
             }
 
             return;
-        }
-
-        if (vehicle.Interior is { } interior)
-        {
-            InteriorMesh.Add(ref solid, ref shell, d, interior, alpha, world);
-            AddOpenings(d, interior, alpha, world);
         }
 
         AddFuelSystem(ref solid, ref shell, d, world);
@@ -641,12 +641,13 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
     /// Lower body over the whole length, sitting on the frame rails if any, the cab on top of it, the other boxes, then the cargo box in yellow. Edges
     /// only: no faces, so everything underneath stays visible.
     /// </summary>
-    private void AddBody(ref PropMeshBuilder solid, ref PropMeshBuilder shell, VehicleDefinition d, in Matrix4x4 world)
+    /// <param name="takesGoods">False for a bed that holds a trailer's gooseneck: no cargo box.</param>
+    private void AddBody(ref PropMeshBuilder solid, ref PropMeshBuilder shell, VehicleDefinition d, bool takesGoods, in Matrix4x4 world)
     {
         var c = d.Chassis;
         var center = -c.BodyForward; // Vehicle space: forward is -Z.
         var half = c.Width * 0.5f;
-        if (d.Category == VehicleCategory.Van)
+        if (d.IsOneVolume)
         {
             Span<(Vector3 A, Vector3 B)> outline = stackalloc (Vector3, Vector3)[VanOutline.MostSegments];
             foreach (var (a, b) in outline[..VanOutline.Build(d, outline)])
@@ -687,7 +688,7 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
             }
         }
 
-        if (d.LoadsGoods)
+        if (d.LoadsGoods && takesGoods)
         {
             AddBarEdges(ref solid, world, d.Cargo.Center, d.Cargo.HalfExtents, CargoLineColor, CargoEdgeColor);
         }

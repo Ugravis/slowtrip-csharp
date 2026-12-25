@@ -46,6 +46,7 @@ public sealed class VehicleInterior
     private readonly int[] _firstLeaf; // Per door.
     private readonly bool[] _wanted;
     private readonly bool[] _on; // Per piece of furniture.
+    private readonly int[] _cell; // Per piece of furniture: the shower it is, or stands in; -1 for none.
     private readonly ColliderBox[] _boxes; // Walls and furniture, the goods, then the leaves of each door and the slope into it.
     private readonly int _goods;
     private readonly int[] _firstBox; // Per door.
@@ -79,6 +80,7 @@ public sealed class VehicleInterior
         _side = new float[doors.Length];
         _firstBox = new int[doors.Length];
         _on = new bool[_room.Furniture.Length];
+        _cell = Array.ConvertAll(_room.Furniture, piece => ShowerAround(piece.Center));
         var walls = InteriorShell.Walls(vehicle);
         _goods = walls.Length;
         var count = _goods + 1;
@@ -181,6 +183,18 @@ public sealed class VehicleInterior
         return true;
     }
 
+    /// <summary>Where someone who climbs into a bed lands on it, near its open end, vehicle space; null when it is not one to climb into.</summary>
+    public Vector3? ClimbTo(InteriorUse use)
+    {
+        const float FromEnd = 0.5f;
+        if (use.Kind != InteriorUseKind.Furniture || _room.Furniture[use.Index] is not { } bed || !_room.IsRaisedBed(bed))
+        {
+            return null;
+        }
+
+        return new Vector3(bed.Offset, bed.Top, bed.Center.Z + bed.HalfExtents.Z - FromEnd);
+    }
+
     /// <summary>One fixed step.</summary>
     /// <param name="speed">Of the vehicle, m/s: it does not drive about with its doors open.</param>
     /// <param name="person">
@@ -237,7 +251,7 @@ public sealed class VehicleInterior
         var door = _room.Doors[index];
         var target = _wanted[index] ? 1f : 0f;
         var before = open;
-        if (door.Kind == DoorKind.HingedPair && open > 0f)
+        if (door.Swings && open > 0f)
         {
             rate += DoorShape.SwingPull(door, leaf, open, pull) * dt;
         }
@@ -280,7 +294,7 @@ public sealed class VehicleInterior
     private float? Room(int index, int leaf, float open, LeafTest meets)
     {
         var door = _room.Doors[index];
-        var most = door.Kind == DoorKind.HingedPair ? DoorShape.Widest : 1f;
+        var most = door.Swings ? DoorShape.Widest : 1f;
         var middle = (int)MathF.Round(open / Search);
         for (var k = 0; k <= (int)(DoorShape.Widest / Search) + 1; k++)
         {
@@ -319,7 +333,7 @@ public sealed class VehicleInterior
 
     /// <summary>
     /// What someone can point at, in vehicle space. From outside, the doors in the walls. From the room, everything, but not what a
-    /// closed door hides. From inside a shower, that shower and its door only. Returns how many.
+    /// closed door hides. From inside a shower, that shower, what stands in it and its door only. Returns how many.
     /// </summary>
     /// <param name="eye">Of someone inside, vehicle space; null for someone outside.</param>
     /// <param name="owners">What each box is for, to give <see cref="UseOf"/>. Several may be for one door.</param>
@@ -357,15 +371,16 @@ public sealed class VehicleInterior
         for (var i = 0; eye != null && i < _room.Furniture.Length; i++)
         {
             var piece = _room.Furniture[i];
-            var shown = cell >= 0 ? i == cell : piece.Kind != FurnitureKind.Shower || showerOpen;
-            if (piece.IsSwitched && shown)
+            var shown = cell >= 0 ? _cell[i] == cell : _cell[i] < 0 || showerOpen;
+            var climbed = eye is { } at && _room.IsRaisedBed(piece) && !_room.IsInAlcove(at);
+            if ((piece.IsSwitched && shown) || (climbed && cell < 0))
             {
                 var (center, half) = FurnitureShape.Fittings(piece);
                 Add(new ColliderBox(center, half), _room.Doors.Length + i, boxes, owners);
             }
         }
 
-        if (eye != null && cell < 0)
+        if (eye != null && cell < 0 && _vehicle.Trailer == null)
         {
             Add(InteriorShell.SeatBox(_vehicle), wheel, boxes, owners);
         }
@@ -388,13 +403,13 @@ public sealed class VehicleInterior
         }
     }
 
-    /// <summary>The shower someone stands in, -1 for none.</summary>
-    private int ShowerAround(Vector3 eye)
+    /// <summary>The shower a point is in, seen from above, -1 for none.</summary>
+    private int ShowerAround(Vector3 point)
     {
         for (var i = 0; i < _room.Furniture.Length; i++)
         {
             var piece = _room.Furniture[i];
-            var from = Vector3.Abs(eye - piece.Center);
+            var from = Vector3.Abs(point - piece.Center);
             if (piece.Kind == FurnitureKind.Shower && from.X < piece.HalfExtents.X && from.Z < piece.HalfExtents.Z)
             {
                 return i;

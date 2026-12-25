@@ -6,12 +6,12 @@ using Slowtrip.Vehicles.Interiors;
 namespace Slowtrip.Vehicles.Display;
 
 /// <summary>
-/// The body of a van as lines, vehicle space: the outside of its two boxes, the bonnet and the rest, without a line where they join, and
+/// The body of a van or a caravan as lines, vehicle space: the outside of its two boxes, the bonnet or the neck and the rest, without a line where they join, and
 /// the openings of its doors, flat on the walls. Allocation-free.
 /// </summary>
 public static class VanOutline
 {
-    /// <summary>At most, for one van.</summary>
+    /// <summary>At most, for one body.</summary>
     public const int MostSegments = 40;
 
     /// <summary>Writes the segments, and returns how many.</summary>
@@ -23,7 +23,13 @@ public static class VanOutline
         var nose = c.BodyForward + (c.Length * 0.5f);
         var rear = c.BodyForward - (c.Length * 0.5f);
         var front = c.BodyForward + c.CabForward + (c.CabLength * 0.5f);
-        ReadOnlySpan<Vector2> profile = // Forward, up.
+        var lower = c.LowerForward + (c.LowerLength * 0.5f);
+        ReadOnlySpan<Vector2> profile = c.Neck is { } neck // Forward, up.
+            ?
+        [
+            new(nose, neck.Bottom), new(nose, c.Height - neck.Rake), new(nose - neck.Rake, c.Height), new(rear, c.Height), new(rear, bottom), new(lower, bottom), new(lower, neck.Bottom),
+        ]
+            :
         [
             new(nose, bottom), new(nose, c.BeltHeight), new(front, c.BeltHeight), new(front, c.Height), new(rear, c.Height), new(rear, bottom),
         ];

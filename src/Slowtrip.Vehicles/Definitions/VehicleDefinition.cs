@@ -75,19 +75,21 @@ public sealed record VehicleDefinition
 
     /// <summary>
     /// Top of the ladder frame's rails, where the body sits: 0.25 m over the front wheel centres at ride height. A trailer's
-    /// is where its body is.
+    /// is where its body is, or right under the floor of the room it carries.
     /// </summary>
-    public float FrameTop => Trailer != null ? Chassis.CollisionBottom : Axles[0].Wheel.Radius + 0.25f;
+    public float FrameTop => Trailer != null ? (Interior != null ? Interior.Floor - FloorUnderside : Chassis.CollisionBottom) : Axles[0].Wheel.Radius + 0.25f;
 
     /// <summary>Underside of the rails. Deeper under a trailer, down to 0.3 m over its wheel centres.</summary>
     public float FrameBottom => Trailer != null ? MathF.Min(FrameTop - 0.08f, Axles[0].Wheel.Radius + 0.3f) : FrameTop - 0.11f;
+
+    private const float FloorUnderside = InteriorDefinition.FloorThickness + 0.002f; // Hidden, so that the two do not flicker.
 
     /// <summary>
     /// Top of the frame as drawn: <see cref="FrameTop"/>, or in a body that comes down around it, just under the driver's floor. That of a
     /// van carries its floor.
     /// </summary>
     public float RailsTop => Chassis.LadderFrame || Trailer != null ? FrameTop
-        : Category == VehicleCategory.Van ? Driver.FloorHeight - 0.022f // The floor's thickness.
+        : Category == VehicleCategory.Van ? Driver.FloorHeight - FloorUnderside
         : MathF.Min(FrameTop, Driver.FloorHeight - 0.01f);
 
     /// <summary>Dev visual: top of the coil springs, in towers a little above the rails; beside them under the floor of a van.</summary>
@@ -101,8 +103,11 @@ public sealed record VehicleDefinition
     /// <summary>Goods go in and out of it at depots and camps: not those of a tank, for now.</summary>
     public bool LoadsGoods => HasCargo && Cargo.Liquid == null;
 
-    /// <summary>Bottom of the bodywork as it looks: on its frame, or down to <see cref="ChassisDefinition.CollisionBottom"/> without one.</summary>
-    public float BodyBottom => Chassis.LadderFrame ? FrameTop : Chassis.CollisionBottom;
+    /// <summary>Its bodywork is one volume around a room or a van's hold.</summary>
+    public bool IsOneVolume => Category == VehicleCategory.Van || Interior != null;
+
+    /// <summary>Bottom of the bodywork as it looks: on its frame, or down to <see cref="ChassisDefinition.CollisionBottom"/> around it, without one or with a room on it.</summary>
+    public float BodyBottom => Chassis.LadderFrame && Interior == null ? FrameTop : Chassis.CollisionBottom;
 
     /// <summary>Bottom of its front end: that of the <see cref="ChassisDefinition.Neck"/> if it has one.</summary>
     public float NoseBottom => Chassis.Neck?.Bottom ?? BodyBottom;
@@ -281,7 +286,7 @@ public sealed record ChassisDefinition
     /// <summary>Height of the plate that closes a <see cref="BareFrame"/> at the rear, down from the top of the rails.</summary>
     public const float FrameEndHeight = 0.25f;
 
-    /// <summary>Visual and collision: the front of a lowered trailer, raised over the tractor; null for a straight body.</summary>
+    /// <summary>Visual and collision: the front of a trailer, raised over what tows it; null for a straight body.</summary>
     public NeckDefinition? Neck { get; init; }
 
     /// <summary>Length of the lower body: all but the <see cref="BareFrame"/> and the <see cref="Neck"/>.</summary>

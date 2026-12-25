@@ -48,7 +48,10 @@ public sealed class TrailerCoupler
     public Vehicle? FindTrailer(Vehicle tow, ReadOnlySpan<Vehicle> trailers) => IsStopped(tow) ? FindNearby(tow, trailers) : null;
 
     /// <summary>The trailer <paramref name="tow"/> could attach if it stopped here; null when there is none.</summary>
-    public Vehicle? FindNearby(Vehicle tow, ReadOnlySpan<Vehicle> trailers) => _tow == null && IsFree(tow) ? Find(tow, trailers, out _) : null;
+    public Vehicle? FindNearby(Vehicle tow, ReadOnlySpan<Vehicle> trailers) => _tow == null && IsFree(tow) ? Find(tow, trailers, underGoods: false, out _) : null;
+
+    /// <summary>The nearest trailer that only the goods in the bed of <paramref name="tow"/> keep from its hitch; null when there is none.</summary>
+    public Vehicle? FindBlocked(Vehicle tow, ReadOnlySpan<Vehicle> trailers) => _tow == null && IsFree(tow) ? Find(tow, trailers, underGoods: true, out _) : null;
 
     /// <summary>
     /// The nearest trailer <paramref name="tow"/> has backed up to with no hitch for it, from as far as one it could attach;
@@ -94,7 +97,7 @@ public sealed class TrailerCoupler
     /// <summary>Starts to attach the trailer in reach (see <see cref="FindTrailer"/>). False when there is none.</summary>
     public bool Attach(Vehicle tow, ReadOnlySpan<Vehicle> trailers)
     {
-        if (_tow != null || !IsFree(tow) || !IsStopped(tow) || Find(tow, trailers, out var hitch) is not { } trailer)
+        if (_tow != null || !IsFree(tow) || !IsStopped(tow) || Find(tow, trailers, underGoods: false, out var hitch) is not { } trailer)
         {
             return false;
         }
@@ -251,7 +254,7 @@ public sealed class TrailerCoupler
         var last = tow.Axles[^1];
         var bare = tow.Chassis.BareFrame > 0f; // The wheels stand higher than the frame.
         var height = bare ? 2f * last.Wheel.Radius : tow.Chassis.BeltHeight;
-        if (!trailer.Trailer!.Coupling.IsKingpin() || height < trailer.NoseBottom)
+        if (trailer.Trailer!.Coupling.HasDrawbar() || height < trailer.NoseBottom)
         {
             return 0f;
         }
@@ -283,7 +286,8 @@ public sealed class TrailerCoupler
             && Vector3.Dot(ahead, Vector3.Transform(-Vector3.UnitZ, trailer.Body.Rotation)) >= LeastAlignment;
     }
 
-    private static Vehicle? Find(Vehicle tow, ReadOnlySpan<Vehicle> trailers, out HitchDefinition? hitch)
+    /// <param name="underGoods">Of the hitches that goods are in the way of, or of the others.</param>
+    private static Vehicle? Find(Vehicle tow, ReadOnlySpan<Vehicle> trailers, bool underGoods, out HitchDefinition? hitch)
     {
         Vehicle? best = null;
         hitch = null;
@@ -299,7 +303,7 @@ public sealed class TrailerCoupler
             var coupler = trailer.Body.Position + Vector3.Transform(trailer.Coupler, trailer.Body.Rotation);
             foreach (var candidate in tow.Definition.Hitches)
             {
-                if (!candidate.Kind.Accepts(definition.Coupling))
+                if (!candidate.Kind.Accepts(definition.Coupling) || tow.GoodsOver(candidate) != underGoods)
                 {
                     continue;
                 }

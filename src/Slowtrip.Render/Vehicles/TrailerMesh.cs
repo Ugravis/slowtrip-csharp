@@ -26,8 +26,29 @@ internal static class TrailerMesh
 
     public static void Add(ref PropMeshBuilder solid, Vehicle vehicle, TrailerDefinition trailer, in Matrix4x4 world)
     {
-        AddCoupler(ref solid, vehicle.Definition, trailer, vehicle.Coupler, world);
+        if (trailer.Coupling == CouplingKind.Gooseneck)
+        {
+            AddPost(ref solid, vehicle, world);
+        }
+        else
+        {
+            AddCoupler(ref solid, vehicle.Definition, trailer, vehicle.Coupler, world);
+        }
+
         AddLegs(ref solid, vehicle, trailer.Legs, world);
+    }
+
+    /// <summary>A gooseneck's post, that slides in a sheath under the neck, and the socket that covers the ball.</summary>
+    private static void AddPost(ref PropMeshBuilder solid, Vehicle vehicle, in Matrix4x4 world)
+    {
+        const float Sheath = 0.18f; // Shorter than the post at its highest.
+        const float Socket = 0.1f;
+        const float Covers = 0.03f; // Below the middle of the ball.
+        var top = vehicle.Coupler with { Y = vehicle.Definition.NoseBottom };
+        var foot = top with { Y = vehicle.PostFoot - Covers };
+        Rod(ref solid, top, top with { Y = top.Y - Sheath }, 0.085f, BarColor, world);
+        Rod(ref solid, top with { Y = top.Y - 0.05f }, foot with { Y = foot.Y + 0.02f }, 0.055f, LegColor, world);
+        Rod(ref solid, foot with { Y = foot.Y + Socket }, foot, 0.07f, CouplerColor, world);
     }
 
     private static void AddCoupler(ref PropMeshBuilder solid, VehicleDefinition d, TrailerDefinition trailer, Vector3 at, in Matrix4x4 world)
