@@ -9,6 +9,25 @@ using Slowtrip.Vehicles.Simulation;
 
 namespace Slowtrip.App.Gui;
 
+/// <summary>What was clicked in the <see cref="TrailerHud"/>, to apply like its key.</summary>
+[Flags]
+public enum TrailerHudActions
+{
+    None = 0,
+
+    /// <summary>Attach or detach (G).</summary>
+    Trailer = 1,
+
+    /// <summary>Ramps down or away (K).</summary>
+    Ramps = 2,
+
+    /// <summary>Strap or unstrap (J).</summary>
+    Straps = 4,
+
+    /// <summary>Ramps up to the neck folded or put back: no key.</summary>
+    NeckRamps = 8,
+}
+
 /// <summary>
 /// Last in the left column, for vehicles that can tow: the trailer attached, what it weighs and carries, and a button to let it
 /// go; without one, what the vehicle can tow with, and a button to attach the trailer in reach. Greyed when it cannot be
@@ -18,26 +37,26 @@ public static class TrailerHud
 {
     private const float Gravity = 9.81f; // The load on the hitch reads in kg.
 
-    /// <summary>Draws the panel in the left column (<see cref="HudPanel.BeginColumn"/>); true when its button was clicked, to apply like its key (G).</summary>
+    /// <summary>Draws the panel in the left column (<see cref="HudPanel.BeginColumn"/>).</summary>
     /// <param name="vehicle">The one the column is about: the driven one, or for an instant the one just left.</param>
-    public static bool Draw(VehicleFleet fleet, Vehicle vehicle, VehicleCatalog catalog)
+    public static TrailerHudActions Draw(VehicleFleet fleet, Vehicle vehicle, VehicleCatalog catalog)
     {
         if (vehicle.Definition.Hitches.Length == 0)
         {
-            return false;
+            return TrailerHudActions.None;
         }
 
-        var clicked = false;
+        var clicked = TrailerHudActions.None;
         if (HudPanel.Begin("hud-trailer"u8, TextId.HudTrailer))
         {
-            clicked = vehicle.Trailer is { } trailer ? DrawAttached(fleet, trailer, catalog) : DrawAlone(fleet, vehicle, catalog);
+            clicked = vehicle.Trailer is { } trailer ? DrawAttached(fleet, trailer, catalog) : DrawAlone(fleet, vehicle, catalog) ? TrailerHudActions.Trailer : TrailerHudActions.None;
         }
 
         HudPanel.End();
-        return clicked && vehicle == fleet.Active;
+        return vehicle == fleet.Active ? clicked : TrailerHudActions.None;
     }
 
-    private static bool DrawAttached(VehicleFleet fleet, Vehicle trailer, VehicleCatalog catalog)
+    private static TrailerHudActions DrawAttached(VehicleFleet fleet, Vehicle trailer, VehicleCatalog catalog)
     {
         Span<byte> buf = stackalloc byte[48];
         DrawName(trailer, catalog);
@@ -47,7 +66,12 @@ public static class TrailerHud
         MenuWidgets.ValueRow(UiText.Text(TextId.TrailerHitchLoad), buf[..n]);
 
         MenuWidgets.Separator();
-        if (trailer.Definition.HasCargo)
+        var clicked = TrailerHudActions.None;
+        if (trailer.HasDeck)
+        {
+            clicked = DeckHud.Draw(fleet, trailer, catalog);
+        }
+        else if (trailer.Definition.HasCargo)
         {
             CargoHud.DrawHold(trailer.Cargo);
         }
@@ -59,7 +83,7 @@ public static class TrailerHud
         MenuWidgets.Gap(6f);
         var possible = fleet.CanDetachTrailer;
         ImGui.BeginDisabled(!possible);
-        var clicked = UiWidgets.DangerOutlineButton(ButtonLabel(LucideIcons.Unlink, TextId.TrailerDetach, buf));
+        clicked |= UiWidgets.DangerOutlineButton(ButtonLabel(LucideIcons.Unlink, TextId.TrailerDetach, buf)) ? TrailerHudActions.Trailer : TrailerHudActions.None;
         ImGui.EndDisabled();
         if (!possible)
         {

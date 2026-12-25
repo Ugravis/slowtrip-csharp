@@ -100,6 +100,16 @@ public sealed unsafe partial class GameWorld : IDisposable
             StartWith(options.StartVehicle, options.StartWithTrailer);
         }
 
+        if (options.StartLoaded.Length > 0)
+        {
+            StartLoaded(options.StartLoaded);
+        }
+
+        if (options.StartWithRamps)
+        {
+            ToggleRamps();
+        }
+
         if (options.StartAtCargo)
         {
             StartAtCargo();
@@ -169,6 +179,7 @@ public sealed unsafe partial class GameWorld : IDisposable
             _player.ClearInput();
         }
 
+        WatchStrappedPedals();
         _active.UpdateActions();
         UpdateWinches(keyboardFree);
         _frameTime = dt;
@@ -194,6 +205,7 @@ public sealed unsafe partial class GameWorld : IDisposable
     private readonly DamageNotice _damageNotice = new();
     private readonly IgnitionToast _ignitionToast = new();
     private readonly TrailerToast _trailerToast = new();
+    private readonly StrappedToast _strappedToast = new();
     private float _frameTime; // s, last shown frame's.
 
     /// <summary>Scene buffers of the frame: vehicles, lights, debug lines. Also while paused.</summary>
@@ -248,6 +260,7 @@ public sealed unsafe partial class GameWorld : IDisposable
             {
                 DrawPlayerUi(camera);
                 DrawInteractablePrompt(camera);
+                DrawDeckPrompt(camera);
             }
 
             if (_cameraMode == CameraMode.Fly || (_cameraMode == CameraMode.Player && _player.OnFoot))
@@ -635,7 +648,7 @@ public sealed unsafe partial class GameWorld : IDisposable
     /// Shift+F or Cmd+F (Ctrl+F): back to the player where they were. Tab, shift+Tab: next/previous
     /// vehicle (on foot too: straight to its wheel). R: recover (upright, dropped from 1.5 m; the driving keys shift it as it falls). At the wheel: I engine (W or S start it too),
     /// P parking brake (at speed, brakes every wheel), L headlights, T winches (Shift+T: which ones), 1 four-wheel drive, 2 diff locks, 3 low range (top-row digit
-    /// keys, by position), V chase/cockpit view (and rear, long vehicles), C get out. On foot: E get in, Space jump. E held uses what is near (<see cref="MapSession.SelectedAction"/>); pressed at a cargo site, it opens its panel; near a trailer, it attaches it. Q: the next thing E could do. G: attach or detach a trailer. Flying: E gets in the vehicle faced.
+    /// keys, by position), V chase/cockpit view (and rear, long vehicles), C get out. On foot: E get in, Space jump. E held uses what is near (<see cref="MapSession.SelectedAction"/>); pressed at a cargo site, it opens its panel; near a trailer, it attaches it. Q: the next thing E could do. G: attach or detach a trailer. K, J: ramps and straps of a trailer that carries vehicles, at the wheel of what tows it or on foot beside it. Flying: E gets in the vehicle faced.
     /// </summary>
     private void HandleGameKey(SDL_Scancode key, SDL_Keymod mod)
     {
@@ -683,11 +696,17 @@ public sealed unsafe partial class GameWorld : IDisposable
             case SDL_Scancode.SDL_SCANCODE_G when driving:
                 ToggleTrailer();
                 break;
+            case SDL_Scancode.SDL_SCANCODE_K when player:
+                ToggleRamps();
+                break;
+            case SDL_Scancode.SDL_SCANCODE_J when player:
+                ToggleStraps();
+                break;
             case SDL_Scancode.SDL_SCANCODE_I when driving:
-                ActiveVehicle.ToggleIgnition();
+                ToggleIgnition();
                 break;
             case SDL_Scancode.SDL_SCANCODE_P when driving:
-                ActiveVehicle.ToggleHandbrake();
+                ToggleHandbrake();
                 break;
             case SDL_Scancode.SDL_SCANCODE_L when driving:
                 _active.Fleet.ToggleHeadlights(ActiveVehicle);
@@ -730,6 +749,8 @@ public sealed unsafe partial class GameWorld : IDisposable
             var bottom = _ignitionToast.Draw(ActiveVehicle, top);
             top = Under(bottom, top);
             bottom = _trailerToast.Draw(_active.Fleet, top);
+            top = Under(bottom, top);
+            bottom = _strappedToast.Draw(ActiveVehicle, top);
             _damageNotice.Draw(ActiveVehicle, _active.Repairs, Under(bottom, top));
             DrawWinchUi(camera);
         }
@@ -780,9 +801,24 @@ public sealed unsafe partial class GameWorld : IDisposable
             return;
         }
 
-        if (trailerClicked)
+        if ((trailerClicked & TrailerHudActions.Trailer) != 0)
         {
             ToggleTrailer();
+        }
+
+        if ((trailerClicked & TrailerHudActions.Ramps) != 0)
+        {
+            ToggleRamps();
+        }
+
+        if ((trailerClicked & TrailerHudActions.NeckRamps) != 0)
+        {
+            ToggleNeckRamps();
+        }
+
+        if ((trailerClicked & TrailerHudActions.Straps) != 0)
+        {
+            ToggleStraps();
         }
 
         HandleDrivelineClicks(driveline);
@@ -827,12 +863,12 @@ public sealed unsafe partial class GameWorld : IDisposable
     {
         if ((clicked & VehicleHudActions.Engine) != 0)
         {
-            ActiveVehicle.ToggleIgnition();
+            ToggleIgnition();
         }
 
         if ((clicked & VehicleHudActions.Handbrake) != 0)
         {
-            ActiveVehicle.ToggleHandbrake();
+            ToggleHandbrake();
         }
 
         if ((clicked & VehicleHudActions.Headlights) != 0)

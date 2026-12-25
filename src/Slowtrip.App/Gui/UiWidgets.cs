@@ -329,6 +329,10 @@ public static unsafe class UiWidgets
     public static bool PrimaryButton(ReadOnlySpan<byte> label) =>
         ColoredButton(label, UiTheme.Accent, UiTheme.AccentHovered, UiTheme.AccentActive, ImGui.GetContentRegionAvail().X);
 
+    /// <summary>The same, <paramref name="width"/> pixels wide.</summary>
+    public static bool PrimaryButton(ReadOnlySpan<byte> label, float width) =>
+        ColoredButton(label, UiTheme.Accent, UiTheme.AccentHovered, UiTheme.AccentActive, width);
+
     /// <summary>Discreet button for a destructive action, filling the available width: red outline and text, no fill until hovered.</summary>
     public static bool DangerOutlineButton(ReadOnlySpan<byte> label)
     {

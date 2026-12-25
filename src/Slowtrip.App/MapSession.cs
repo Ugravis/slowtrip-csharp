@@ -161,7 +161,7 @@ public sealed class MapSession : IDisposable
         _boxOwners = new int[boxCount];
         foreach (var trailer in Fleet.Trailers)
         {
-            boxCount += trailer.Colliders.Length;
+            boxCount += trailer.Colliders.Length + trailer.WalkwayCount;
         }
 
         _movingBoxCount = boxCount;
@@ -568,6 +568,12 @@ public sealed class MapSession : IDisposable
             {
                 _boxes[b++] = OrientedBox.FromBody(position, rotation, collider.Center, collider.HalfExtents) with { Rotation = rotation * collider.Rotation };
             }
+
+            for (var i = 0; i < v.WalkwayCount; i++)
+            {
+                var walkway = v.Walkway(i);
+                _boxes[b++] = OrientedBox.FromBody(position, rotation, walkway.Center, walkway.HalfExtents) with { Rotation = rotation * walkway.Rotation };
+            }
         }
     }
 
@@ -587,7 +593,7 @@ public sealed class MapSession : IDisposable
     }
 
     /// <summary>Width and length on the ground, a trailer's drawbar or neck included.</summary>
-    private static Vector2 Footprint(VehicleDefinition d) => new(d.Chassis.Width, d.Trailer?.OverallLength(d.Chassis) ?? d.Chassis.Length);
+    private static Vector2 Footprint(VehicleDefinition d) => new(d.OverallWidth, d.Trailer?.OverallLength(d.Chassis) ?? d.Chassis.Length);
 
     /// <summary>Grows the flat spawn rectangle to hold both parking rows and the mannequin ahead of them.</summary>
     private TerrainSettings WithParking(in TerrainSettings settings)

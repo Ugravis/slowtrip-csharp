@@ -183,7 +183,7 @@ public static class CargoIcon
     }
 
     /// <summary>Draws in a square where 0,0 is the top left corner and 1,1 the bottom right one. Colours are 0xRRGGBB.</summary>
-    private readonly struct Pen(ImDrawListPtr draw, Vector2 at, float size)
+    internal readonly struct Pen(ImDrawListPtr draw, Vector2 at, float size)
     {
         private const float BoxSlope = 0.18f; // Half the height of the top of a box: its sides fall as much from its corners to its front.
 

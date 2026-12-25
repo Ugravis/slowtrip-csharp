@@ -1,0 +1,32 @@
+// Single-axle car trailer: two runways between its wheels, close to the ground, and long ramps under them: the lowest car gets on it. For a tow ball.
+{
+  "id": "trailer_car",
+  "nameKey": "TrailerCar",
+  "mass": 420,
+  "chassis": {
+    "length": 4.3, "width": 2.06, "collisionBottom": 0.325, "bodyForward": 0.45,
+    "centerOfMassHeight": 0.42, "centerOfMassForward": 0.35,
+    "beltHeight": 0.48, "height": 0.55,
+    "ladderFrame": true, "dragArea": 0.6
+  },
+  "trailer": {
+    "coupling": "Ball", "couplerHeight": 0.45, "couplerForward": 3.8, "body": "Deck",
+    // A jockey wheel on the drawbar.
+    "legs": { "forward": 3.2, "raisedHeight": 0.28, "top": 0.62 },
+    "deck": {
+      "maxWeight": 1500, "openHalfWidth": 0.58,
+      "ramps": { "stow": "Under", "length": 3.6, "width": 0.45, "offset": 0.805, "thickness": 0.05 }
+    }
+  },
+  "lights": { "tail": { "offset": 0.88, "height": 0.62, "forward": -1.705, "width": 0.2, "faceHeight": 0.1 } },
+  "towPoints": [{ "side": "Rear", "kind": "Light", "height": 0.4025, "forward": -1.7 }],
+  "axles": [
+    {
+      "forward": 0, "track": 2.3, "brakeTorque": 1300, "handbrakeTorque": 1100, "ratedLoad": 1900,
+      "suspension": { "kind": "Independent", "spring": "RubberTorsion", "stiffness": 72000, "damping": 1400, "travel": 0.13, "rollCenterHeight": 0.3 },
+      "wheel": { "radius": 0.31, "width": 0.185, "inertia": 0.8, "rimRadius": 0.18 }
+    }
+  ],
+  "handling": { "rollAssist": 0.1 },
+  "tire": { "ratedDeflection": 0.025, "treadDepth": 0.006 }
+}

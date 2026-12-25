@@ -125,8 +125,29 @@ public sealed partial class Vehicle
         _bottoming = new ImpactMeter[definition.WheelCount];
         _mostPerImpact = MostPerImpact * MathF.Pow(MostGrowth, (definition.Durability - 1000f) / 1000f);
         _winches = Array.ConvertAll(definition.Winches, w => new Winch(this, w));
+        _ridePush = new Vector3[definition.WheelCount];
+        _deck = definition.Trailer?.Deck;
+        Scope = new GroundScope(false, Body);
+        if (_deck != null)
+        {
+            var ramps = _deck.Ramps;
+            var ramp = new ColliderBox(Vector3.Zero, new Vector3(ramps.Width, ramps.Thickness, ramps.Length) * 0.5f);
+            _fixedFloors = _deck.Floors(definition.Chassis);
+            _platforms = [world.CreatePlatform(_fixedFloors, Body), world.CreatePlatform([ramp], Body), world.CreatePlatform([ramp], Body)];
+            if (definition.Chassis.Neck != null)
+            {
+                _neckAngle = _previousNeckAngle = NeckRampDown;
+                _platforms = [.. _platforms, world.CreatePlatform([NeckBoard(-1f), NeckBoard(1f)], Body)];
+                _platforms[3].SetEnabled(true);
+            }
+
+            _platforms[0].SetEnabled(true);
+            StowRamps();
+        }
+
         ResetCargo();
         Teleport(position, rotation);
+        PlacePlatforms();
     }
 
     public VehicleDefinition Definition { get; }
@@ -183,7 +204,7 @@ public sealed partial class Vehicle
     /// Frozen, asleep, and both step poses equal: its pose (interpolated or not) cannot change until
     /// something wakes it.
     /// </summary>
-    public bool AtRest => Frozen && _restSnapshots == 2 && !Body.IsActive;
+    public bool AtRest => Frozen && (StrappedTo?.AtRest ?? (_restSnapshots == 2 && !Body.IsActive));
 
     /// <summary>Headlamps (and tail lamps) on. A trailer's are those of the vehicle towing it. Set through <see cref="VehicleFleet.SetHeadlights"/>, which caps how many vehicles are lit.</summary>
     public bool HeadlightsOn { get => TowedBy?.HeadlightsOn ?? field; internal set; }
@@ -315,6 +336,18 @@ public sealed partial class Vehicle
         return Vector3.DistanceSquared(local, Vector3.Clamp(local, -body.HalfExtents, body.HalfExtents)) <= range * range;
     }
 
+    /// <summary>Middle of its lower body, world space.</summary>
+    internal Vector3 BodyCenter => Body.Position + Vector3.Transform(_colliders[0].Center, Body.Rotation);
+
+    /// <summary>Its lower body comes within <paramref name="range"/> metres of the other's, about: as if each were as wide all round.</summary>
+    internal bool IsWithin(float range, Vehicle other)
+    {
+        var half = _colliders[0].HalfExtents;
+        var along = Vector3.Transform(Vector3.UnitZ, Body.Rotation) * MathF.Max(half.Z - half.X, 0f);
+        var reach = range + half.X;
+        return other.IsWithin(reach, BodyCenter) || other.IsWithin(reach, BodyCenter + along) || other.IsWithin(reach, BodyCenter - along);
+    }
+
     /// <summary>
     /// Starts or stops the engine at once, without the starter (the driver's way is <see cref="ToggleIgnition"/>);
     /// it does not start without fuel, nor broken.
@@ -326,7 +359,7 @@ public sealed partial class Vehicle
             StopEngine();
             Body.Wake();
         }
-        else if (CanRun)
+        else if (CanRun && StrappedTo == null)
         {
             StartEngine();
         }
@@ -368,6 +401,7 @@ public sealed partial class Vehicle
         FuelRate = 0f;
         Repair();
         ResetCargo();
+        StowRamps();
         HeadlightsOn = false;
         _driveline = InitialDriveline;
         _rearSteerBlend = 0f;
@@ -439,6 +473,11 @@ public sealed partial class Vehicle
             return;
         }
 
+        if (StrappedTo != null)
+        {
+            return;
+        }
+
         HandbrakeEngaged = !HandbrakeEngaged;
         Body.Wake();
     }
@@ -457,6 +496,9 @@ public sealed partial class Vehicle
         _wheelProxy.Reset(position, rotation);
         _wheelProxyMoving = true; // Reset wakes it: the next step settles it.
         ForgetHits();
+        _platformsPlaced = false;
+        _hingeSpeed = _pitchRate = 0f;
+        _standing[0] = _standing[1] = false;
         _dropLeft = 0f;
         for (var i = 0; i < _wheels.Length; i++)
         {
@@ -488,6 +530,11 @@ public sealed partial class Vehicle
     /// <summary>Records the pose reached by the last physics step, and the damage it did. Call once per step, after it.</summary>
     public void EndStep()
     {
+        if (StrappedTo != null)
+        {
+            return; // Its carrier moves it.
+        }
+
         MeasureDamage();
 
         // Asleep: the pose cannot change. Two snapshots make both step poses equal, then nothing to do.
@@ -511,6 +558,10 @@ public sealed partial class Vehicle
         _position = Body.Position;
         _rotation = Body.Rotation;
         Snapshot();
+        for (var i = 0; i < _loads.Count; i++)
+        {
+            _loads[i].FollowCarrier();
+        }
     }
 
     /// <summary>Body pose between the last two steps (see <see cref="Interpolate"/>).</summary>
@@ -588,7 +639,7 @@ public sealed partial class Vehicle
         for (var i = 0; i < boxes.Length; i++)
         {
             var wheel = Definition.Axles[_layout[i].Axle].Wheel;
-            boxes[i] = new ColliderBox(WheelCenter(i, _layout[i].StaticCompression), new Vector3(wheel.Width * 0.5f, wheel.Radius, wheel.Radius));
+            boxes[i] = new ColliderBox(WheelCenter(i, _layout[i].StaticCompression), new Vector3(wheel.Width * 0.5f, wheel.Radius, wheel.Radius)) { CarriesWheels = Definition.Trailer?.Deck != null };
         }
 
         return boxes;
@@ -741,6 +792,8 @@ public sealed partial class Vehicle
         };
     }
 
+    private const float RimWeighted = 1.45f; // Two runways and wheels beside them, nothing between: as hard to roll as a full box that much wider.
+
     private static DynamicBodyDesc BodyDesc(VehicleDefinition d, ColliderBox[] wheels)
     {
         var c = d.Chassis;
@@ -748,7 +801,8 @@ public sealed partial class Vehicle
         var body = -c.BodyForward; // Vehicle space: forward is -Z.
         ColliderBox[] boxes =
         [
-            new(new Vector3(0f, (bottom + c.BeltHeight) * 0.5f, -c.LowerForward), new Vector3(c.Width * 0.5f, (c.BeltHeight - bottom) * 0.5f, c.LowerLength * 0.5f)),
+            new(new Vector3(0f, (bottom + c.BeltHeight) * 0.5f, -c.LowerForward), new Vector3(c.Width * 0.5f, (c.BeltHeight - bottom) * 0.5f, c.LowerLength * 0.5f)) { CarriesWheels = d.Trailer?.Deck != null },
+            .. c.Neck?.Boxes(c) ?? [],
             .. d.Trailer != null ? (ColliderBox[])[] :
                 [new(new Vector3(0f, (c.BeltHeight + c.Height) * 0.5f, body - c.CabForward), new Vector3((c.Width * 0.5f) - c.CabInset, (c.Height - c.BeltHeight) * 0.5f, c.CabLength * 0.5f))],
             .. Array.ConvertAll(c.Boxes, b => new ColliderBox(new Vector3(0f, (b.Bottom + b.Top) * 0.5f, -b.Forward), new Vector3(b.Width * 0.5f, (b.Top - b.Bottom) * 0.5f, b.Length * 0.5f))),
@@ -793,7 +847,7 @@ public sealed partial class Vehicle
             WheelBoxes: wheels,
             CenterOfMass: c.CenterOfMass,
             Mass: d.Mass,
-            InertiaBoxSize: new Vector3(c.Width, c.OverallHeight * 0.75f, c.Length),
+            InertiaBoxSize: new Vector3(d.Trailer?.Deck is { OpenHalfWidth: > 0f } ? d.OverallWidth * RimWeighted : c.Width, c.OverallHeight * 0.75f, c.Length),
             Friction: 0.6f);
     }
 }

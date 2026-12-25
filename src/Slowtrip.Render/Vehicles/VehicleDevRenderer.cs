@@ -424,6 +424,18 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
             }
 
             TrailerMesh.Add(ref solid, vehicle, trailer, world);
+            if (trailer.Deck != null)
+            {
+                DeckMesh.Add(ref solid, vehicle, alpha, world);
+                foreach (var floor in vehicle.Floors)
+                {
+                    if (floor.CarriesWheels) // The neck: the rest is the body's own outline.
+                    {
+                        AddEdges(world, floor.Center - floor.HalfExtents, floor.Center + floor.HalfExtents, EdgeColor);
+                    }
+                }
+            }
+
             return;
         }
 
@@ -817,6 +829,9 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
     /// <summary>The 12 edges of the box <paramref name="min"/>..<paramref name="max"/>, in vehicle space.</summary>
     private void AddEdges(in Matrix4x4 world, Vector3 min, Vector3 max, uint color)
     {
+        const float Lift = 0.006f; // Off the faces it outlines, against z-fighting.
+        min -= new Vector3(Lift);
+        max += new Vector3(Lift);
         Span<Vector3> c = stackalloc Vector3[8];
         for (var i = 0; i < 8; i++)
         {

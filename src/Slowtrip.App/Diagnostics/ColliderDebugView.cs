@@ -216,6 +216,12 @@ public sealed class ColliderDebugView
         AddBoxes(vehicle.WheelColliders, position, rotation, WheelColor);
         AddBoxes(vehicle.UnderbodyColliders, position, rotation, WheelColor);
 
+        for (var i = 0; i < vehicle.WalkwayCount; i++)
+        {
+            var walkway = vehicle.Walkway(i);
+            AddBox(position + Vector3.Transform(walkway.Center, rotation), walkway.HalfExtents, rotation * walkway.Rotation, WheelColor);
+        }
+
         var down = Vector3.Transform(-Vector3.UnitY, rotation);
         var layout = vehicle.Layout;
         var wheels = vehicle.Wheels;

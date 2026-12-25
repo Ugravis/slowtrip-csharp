@@ -54,8 +54,20 @@ public sealed partial class Vehicle
     /// <summary>A trailer stands on its legs.</summary>
     public bool OnLegs => IsTrailer && TowedBy == null && !Gliding;
 
-    /// <summary>Weight a level trailer puts on what holds its coupler, N.</summary>
-    public float CouplerLoad => Definition.Trailer is { } trailer ? Mass * Gravity * (1f - AxlesShare(Definition, trailer, -CenterOfMass.Z)) : 0f;
+    /// <summary>Weight a level trailer puts on what holds its coupler, N, with the vehicles on its floor, strapped or not.</summary>
+    public float CouplerLoad
+    {
+        get
+        {
+            if (Definition.Trailer is not { } trailer)
+            {
+                return 0f;
+            }
+
+            var weight = (Mass * Gravity) + _rideWeight;
+            return weight * (1f - AxlesShare(Definition, trailer, ((Mass * Gravity * -CenterOfMass.Z) + _rideMoment) / weight));
+        }
+    }
 
     /// <summary>Height of a leg's foot in vehicle space, m. <paramref name="side"/>: 0 left, 1 right.</summary>
     public float LegFoot(int side) => _legFeet[side];
@@ -95,6 +107,11 @@ public sealed partial class Vehicle
         if (Trailer is not { } trailer)
         {
             return;
+        }
+
+        foreach (var winch in trailer._winches)
+        {
+            winch.Detach(); // Nobody is left to work it.
         }
 
         world.DestroyJoint(_joint!);
@@ -138,7 +155,7 @@ public sealed partial class Vehicle
         var up = Vector3.Transform(Vector3.UnitY, Body.Rotation);
         var top = Body.Position + Vector3.Transform(LegTop(legs, side), Body.Rotation);
         var reach = legs.Top + LegReach;
-        return MathF.Min(legs.Top - (reach * world.CastDistanceStatic(top, up * -reach)), legs.RaisedHeight);
+        return MathF.Min(legs.Top - (reach * world.CastDistance(Scope, top, up * -reach)), legs.RaisedHeight);
     }
 
     private static Vector3 LegTop(LandingLegsDefinition legs, int side) => new((side == 0 ? -1f : 1f) * legs.Offset, legs.Top, -legs.Forward);
@@ -175,21 +192,23 @@ public sealed partial class Vehicle
         {
             var top = position + Vector3.Transform(LegTop(legs, side), rotation);
             var length = legs.Top - _legFeet[side];
-            var compression = length * (1f - world.CastDistanceStatic(top, up * -length));
+            var compression = world.CastRay(Scope, top, up * -length, out var ground) ? length * (1f - ground.Fraction) : 0f;
             if (compression <= 0f)
             {
                 continue;
             }
 
             var foot = top - (up * (length - compression));
-            var velocity = Body.PointVelocity(foot);
+            var velocity = VelocityOver(ground.Platform, foot);
             var rate = -Vector3.Dot(velocity, up);
             var stiffness = share / LegSag;
             var damping = 2f * MathF.Sqrt(stiffness * share / Gravity);
             var force = Math.Clamp((stiffness * compression) + (damping * rate), 0f, LegStrength * share); // Put down into the ground, it does not jump.
             var slide = velocity + (up * rate);
             var grip = MathF.Min(0.2f * share / Gravity / dt, LegFriction * force / MathF.Max(slide.Length(), 1e-4f));
-            Body.AddForce((up * force) - (slide * grip), foot);
+            var push = (up * force) - (slide * grip);
+            Body.AddForce(push, foot);
+            PushPlatform(ground.Platform, -push, foot);
             moving |= MathF.Abs(rate) > SettleSpeed;
         }
 

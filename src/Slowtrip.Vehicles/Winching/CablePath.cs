@@ -6,7 +6,7 @@ namespace Slowtrip.Vehicles.Winching;
 /// <summary>
 /// Way of a taut cable between two moving ends, bent over the static ground and obstacles in between. It keeps its
 /// bends from one update to the next: they slide along the edge they rest on, new ones appear where the cable
-/// meets something, and those it no longer presses on go. Vehicles are not obstacles. A straight cable costs one ray
+/// meets something, and those it no longer presses on go. Vehicles are not obstacles, but for the floor of a trailer when asked. A straight cable costs one ray
 /// per update. Allocation-free.
 /// </summary>
 public sealed class CablePath
@@ -31,6 +31,9 @@ public sealed class CablePath
     private readonly Bend[] _bends = new Bend[MaxBends];
     private float _startGap;
     private float _endGap;
+
+    /// <summary>What it met besides the static world at the last update.</summary>
+    public GroundScope Scope { get; private set; }
 
     public Vector3 From { get; private set; }
 
@@ -57,8 +60,10 @@ public sealed class CablePath
     }
 
     /// <param name="endGap">Distance to <paramref name="to"/> within which nothing blocks: what the cable is tied to.</param>
-    public void Update(PhysicsWorld world, Vector3 from, Vector3 to, float endGap)
+    /// <param name="scope">What it meets besides the static world: the floor its winch stands on.</param>
+    public void Update(PhysicsWorld world, Vector3 from, Vector3 to, float endGap, in GroundScope scope = default)
     {
+        Scope = scope;
         From = from;
         To = to;
         _startGap = StartGap;
@@ -98,7 +103,7 @@ public sealed class CablePath
 
             var above = bend.Point + (bend.Edge * slide) + (bend.Out * Below);
             var reach = 3f * Below;
-            var share = world.CastDistanceStatic(above, bend.Out * -reach);
+            var share = world.CastDistance(Scope, above, bend.Out * -reach);
             if (share is > 0f and < 1f)
             {
                 bend.Point = above - (bend.Out * ((share * reach) - Lift));
@@ -149,7 +154,7 @@ public sealed class CablePath
     }
 
     private bool IsBlocked(PhysicsWorld world, Vector3 a, Vector3 b, bool first, bool last) =>
-        Trim(ref a, ref b, first, last) && world.CastDistanceStatic(a, b - a) < 1f;
+        Trim(ref a, ref b, first, last) && world.CastDistance(Scope, a, b - a) < 1f;
 
     /// <summary>Leaves out the gaps at the ends of the cable. False when nothing is left.</summary>
     private bool Trim(ref Vector3 a, ref Vector3 b, bool first, bool last)
@@ -175,7 +180,7 @@ public sealed class CablePath
     private bool TryFindBend(PhysicsWorld world, Vector3 a, Vector3 b, bool first, bool last, out Bend bend)
     {
         bend = default;
-        if (!Trim(ref a, ref b, first, last) || !world.CastRayStatic(a, b - a, out var near))
+        if (!Trim(ref a, ref b, first, last) || !world.CastRay(Scope, a, b - a, out var near))
         {
             return false;
         }
@@ -183,7 +188,7 @@ public sealed class CablePath
         var length = Vector3.Distance(a, b);
         var along = (b - a) / length;
         var enter = near.Fraction * length;
-        var leave = world.CastRayStatic(b, a - b, out var far) ? (1f - far.Fraction) * length : enter;
+        var leave = world.CastRay(Scope, b, a - b, out var far) ? (1f - far.Fraction) * length : enter;
         if (leave <= enter)
         {
             leave = MathF.Min(enter + (2f * MinSpacing), length);
@@ -196,7 +201,7 @@ public sealed class CablePath
         for (var way = 0; way < 3; way++)
         {
             var direction = way == 0 ? up : way == 1 ? side : -side;
-            if (TryClimb(world, a, along, enter, leave, direction, out var at, out var height) && height * (way == 0 ? 1f : SideCost) < best)
+            if (TryClimb(world, Scope, a, along, enter, leave, direction, out var at, out var height) && height * (way == 0 ? 1f : SideCost) < best)
             {
                 best = height * (way == 0 ? 1f : SideCost);
                 bend = new Bend(a + (along * at) + (direction * (height + Lift)), direction, Vector3.Zero);
@@ -208,12 +213,12 @@ public sealed class CablePath
             return false;
         }
 
-        bend = bend with { Edge = EdgeAt(world, a, b, bend) };
+        bend = bend with { Edge = EdgeAt(world, Scope, a, b, bend) };
         return true;
     }
 
     /// <summary>Highest point over the stretch between two distances along it, seen from a side: from as near as clears the obstacle.</summary>
-    private static bool TryClimb(PhysicsWorld world, Vector3 a, Vector3 along, float enter, float leave, Vector3 direction, out float at, out float height)
+    private static bool TryClimb(PhysicsWorld world, in GroundScope scope, Vector3 a, Vector3 along, float enter, float leave, Vector3 direction, out float at, out float height)
     {
         var margin = MathF.Min(0.02f, (leave - enter) * 0.25f);
         enter += margin;
@@ -227,8 +232,8 @@ public sealed class CablePath
             for (var i = 0; i < Samples && outside; i++)
             {
                 var distance = enter + (i * step);
-                outside = Raise(world, a, along, distance, direction, reach, ref at, ref height)
-                    || (i > 0 && Height(world, a + (along * distance), direction, reach * ReachGrowth) <= reach); // Nothing there, or looking from inside the obstacle?
+                outside = Raise(world, scope, a, along, distance, direction, reach, ref at, ref height)
+                    || (i > 0 && Height(world, scope, a + (along * distance), direction, reach * ReachGrowth) <= reach); // Nothing there, or looking from inside the obstacle?
             }
 
             if (!outside)
@@ -240,8 +245,8 @@ public sealed class CablePath
             {
                 step *= 0.5f;
                 var middle = at;
-                Raise(world, a, along, MathF.Max(middle - step, enter), direction, reach, ref at, ref height);
-                Raise(world, a, along, MathF.Min(middle + step, leave), direction, reach, ref at, ref height);
+                Raise(world, scope, a, along, MathF.Max(middle - step, enter), direction, reach, ref at, ref height);
+                Raise(world, scope, a, along, MathF.Min(middle + step, leave), direction, reach, ref at, ref height);
             }
 
             return true;
@@ -253,9 +258,9 @@ public sealed class CablePath
     }
 
     /// <summary>Keeps the highest point. False when nothing stands there.</summary>
-    private static bool Raise(PhysicsWorld world, Vector3 a, Vector3 along, float distance, Vector3 direction, float reach, ref float at, ref float height)
+    private static bool Raise(PhysicsWorld world, in GroundScope scope, Vector3 a, Vector3 along, float distance, Vector3 direction, float reach, ref float at, ref float height)
     {
-        var h = Height(world, a + (along * distance), direction, reach);
+        var h = Height(world, scope, a + (along * distance), direction, reach);
         if (h > height)
         {
             height = h;
@@ -266,14 +271,14 @@ public sealed class CablePath
     }
 
     /// <summary>How far the surface stands from <paramref name="point"/>, seen from <paramref name="reach"/> away; 0 for nothing there.</summary>
-    private static float Height(PhysicsWorld world, Vector3 point, Vector3 direction, float reach) =>
-        (1f - world.CastDistanceStatic(point + (direction * reach), direction * -reach)) * reach;
+    private static float Height(PhysicsWorld world, in GroundScope scope, Vector3 point, Vector3 direction, float reach) =>
+        (1f - world.CastDistance(scope, point + (direction * reach), direction * -reach)) * reach;
 
     /// <summary>Unit direction of the edge between the faces the cable meets on each side of a bend; zero when they are about the same.</summary>
-    private static Vector3 EdgeAt(PhysicsWorld world, Vector3 a, Vector3 b, in Bend bend)
+    private static Vector3 EdgeAt(PhysicsWorld world, in GroundScope scope, Vector3 a, Vector3 b, in Bend bend)
     {
         var under = bend.Point - (bend.Out * Below);
-        if (!world.CastRayStatic(a, (under - a) * 1.2f, out var before) || !world.CastRayStatic(b, (under - b) * 1.2f, out var after))
+        if (!world.CastRay(scope, a, (under - a) * 1.2f, out var before) || !world.CastRay(scope, b, (under - b) * 1.2f, out var after))
         {
             return Vector3.Zero;
         }

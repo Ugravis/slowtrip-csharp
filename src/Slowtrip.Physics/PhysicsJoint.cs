@@ -36,6 +36,13 @@ public sealed class PhysicsJoint
     /// <summary>What the joint gave to the momentum of <see cref="B"/> at the last step, N·s, world space; the opposite to <see cref="A"/>.</summary>
     public Vector3 Impulse => _constraint.TotalLambdaPosition;
 
+    /// <summary>Off while its bodies are out of the world (<see cref="PhysicsBody.Leave"/>).</summary>
+    public bool Enabled
+    {
+        get => _constraint.Enabled;
+        set => _constraint.Enabled = value;
+    }
+
     /// <summary>The bodies were moved by hand: forget the forces of the last step.</summary>
     public void Reset() => _constraint.ResetWarmStart();
 

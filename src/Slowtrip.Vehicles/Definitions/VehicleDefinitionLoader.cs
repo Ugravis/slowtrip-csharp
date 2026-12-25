@@ -214,14 +214,48 @@ public static class VehicleDefinitionLoader
             throw new InvalidDataException($"{d.Id}: a tank body, and only it, has a cargo.liquid.");
         }
 
-        if (d.Hitches.Length > 0 || d.Winches.Length > 0)
+        if (d.Hitches.Length > 0 || (d.Winches.Length > 0 && trailer.Deck == null))
         {
-            throw new InvalidDataException($"{d.Id}: a trailer has neither a hitch nor a winch.");
+            throw new InvalidDataException($"{d.Id}: a trailer has no hitch, and no winch unless it carries vehicles.");
+        }
+
+        if ((trailer.Body == TrailerBody.Deck) != (trailer.Deck != null) || (trailer.Deck != null && d.HasCargo))
+        {
+            throw new InvalidDataException($"{d.Id}: a deck body, and only it, has a deck, and then no cargo.");
+        }
+
+        if (trailer.Deck is { } deck)
+        {
+            ValidateDeck(d, deck);
         }
 
         if (d.HasCargo)
         {
             ValidateCargo(d);
+        }
+    }
+
+    /// <summary>Ramps within the floor's width, short enough to go under it, steep but climbable.</summary>
+    private static void ValidateDeck(VehicleDefinition d, DeckDefinition deck)
+    {
+        const float Steepest = 0.4f; // Sine: ~24°.
+        var c = d.Chassis;
+        var ramps = deck.Ramps;
+        if (deck.MaxWeight <= 0 || deck.OpenHalfWidth < 0f || deck.OpenHalfWidth >= c.Width * 0.5f)
+        {
+            throw new InvalidDataException($"{d.Id}: a deck needs a positive maxWeight and 0 <= openHalfWidth < width / 2.");
+        }
+
+        if (ramps.Width <= 0f || ramps.Thickness <= 0f || ramps.Offset - (ramps.Width * 0.5f) < 0f || ramps.Offset + (ramps.Width * 0.5f) > (c.Width * 0.5f) + 1e-3f
+            || c.BeltHeight > Steepest * ramps.Length || (ramps.Stow == RampStow.Under && (ramps.Length > c.LowerLength || ramps.Thickness >= c.BeltHeight - c.CollisionBottom)))
+        {
+            throw new InvalidDataException($"{d.Id}: the ramps must stay apart within the width of the floor, be at least {1f / Steepest} times as long as it is high, and fit under it to stow there.");
+        }
+
+        if ((c.Neck != null) != (deck.NeckRampLength > 0f)
+            || (c.Neck is { } neck && (neck.Length <= 0f || neck.Length >= c.Length || neck.Bottom < c.CollisionBottom || neck.Top <= neck.Bottom || neck.Top - c.BeltHeight > Steepest * deck.NeckRampLength || deck.NeckRampLength * 1.1f > neck.Length)))
+        {
+            throw new InvalidDataException($"{d.Id}: a neck, and only it, has a neckRampLength, at least {1f / Steepest} times its height over the floor and short enough to fold on it.");
         }
     }
 
@@ -408,12 +442,30 @@ public static class VehicleDefinitionLoader
                 throw new InvalidDataException($"{d.Id}: a winch needs a positive height, pull and reelSpeed, and more than {Winching.Winch.MinLength} m of cable.");
             }
 
+            if (d.Trailer != null)
+            {
+                RequireOnDeck(d, w);
+                continue;
+            }
+
             RequireOnBody(d, w.Side, w.Position, WinchDefinition.DrumRadius, WinchDefinition.DrumHalfWidth, "winch");
         }
 
         foreach (var point in d.TowPoints)
         {
             RequireOnBody(d, point.Side, point.Position, point.HalfSize, point.HalfSize, "tow point");
+        }
+    }
+
+    /// <summary>The winch of a trailer stands at the front end of its floor and pulls loads up from the rear.</summary>
+    private static void RequireOnDeck(VehicleDefinition d, WinchDefinition w)
+    {
+        const float FromFront = 1f;
+        var c = d.Chassis;
+        var front = c.BodyForward + (c.Length * 0.5f);
+        if (w.Side != VehicleSide.Rear || w.Forward > front || w.Forward < front - FromFront || w.Height < (c.Neck?.Top ?? c.BeltHeight) + WinchDefinition.DrumRadius)
+        {
+            throw new InvalidDataException($"{d.Id}: the winch of a trailer faces the rear, on the floor, within {FromFront} m of its front end.");
         }
     }
 

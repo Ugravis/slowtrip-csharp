@@ -1,4 +1,5 @@
 using System.Numerics;
+using Slowtrip.Physics;
 using Slowtrip.Sim.Terrain;
 
 namespace Slowtrip.Vehicles.Simulation;
@@ -99,6 +100,12 @@ public struct WheelState
 
     /// <summary>Kind of ground under the contact.</summary>
     public SurfaceKind Surface;
+
+    /// <summary>What the contact is on when it is not the static world: the floor or a ramp of a trailer.</summary>
+    public Platform? Platform;
+
+    /// <summary>The same for the face the tire is against.</summary>
+    public Platform? WallPlatform;
 
     /// <summary>A face too steep to ride on (a tall step) against the tire, if any: its normal, zero when none.</summary>
     public Vector3 WallNormal;

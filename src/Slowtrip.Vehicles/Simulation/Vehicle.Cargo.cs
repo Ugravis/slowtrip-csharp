@@ -41,29 +41,41 @@ public sealed partial class Vehicle
     }
 
     /// <summary>
-    /// The goods changed: a new mass, centre of mass and inertia for the body. They lie evenly on the floor of the cargo
+    /// The goods or the vehicles on board changed: a new mass, centre of mass and inertia for the body. They lie evenly on the floor of the cargo
     /// box, as high as their volume. Only then: the rest of the time, a step compares two numbers. Allocates.
     /// </summary>
     private void WeighCargo()
     {
-        if (_weighedCargo == Cargo.Contents.Version)
+        if (_weighedCargo == Cargo.Contents.Version && !_loadsChanged)
         {
             return;
         }
 
+        _loadsChanged = false;
         _weighedCargo = Cargo.Contents.Version;
         var empty = Definition.Mass;
         float goods = Cargo.Contents.Weight;
         var (center, half) = Definition.Cargo.Filled(Cargo.VolumeShare);
         var emptyCenter = Definition.Chassis.CenterOfMass;
         Mass = empty + goods;
-        CenterOfMass = ((emptyCenter * empty) + (center * goods)) / Mass;
+        var moment = (emptyCenter * empty) + (center * goods);
+        foreach (var load in _loads)
+        {
+            Mass += load.Mass;
+            moment += LoadCenter(load) * load.Mass;
+        }
+
+        CenterOfMass = moment / Mass;
         var inertia = PhysicsBody.BoxInertia(_emptyInertiaBox, empty, emptyCenter - CenterOfMass)
-            + PhysicsBody.BoxInertia(half * 2f, goods, center - CenterOfMass);
+            + PhysicsBody.BoxInertia(half * 2f, goods, center - CenterOfMass) + LoadsInertia(CenterOfMass);
         Body.SetMass(Mass, CenterOfMass, inertia); // Awake: it settles on its springs.
         UpdateBalance();
         LevelSuspension();
         TowedBy?.LevelSuspension(); // It weighs on the hitch.
+        if (StrappedTo is { } carrier)
+        {
+            carrier._loadsChanged = true;
+        }
     }
 
     /// <summary>
@@ -74,8 +86,9 @@ public sealed partial class Vehicle
     private void LevelSuspension()
     {
         var hitched = Trailer?.CouplerLoad ?? 0f; // Goods like others, at the hitch.
-        var weight = (Mass * Gravity) + hitched;
-        var center = ((Mass * Gravity * -CenterOfMass.Z) + (hitched * (HitchInUse?.Forward ?? 0f))) / weight;
+        var added = hitched + _rideWeight;
+        var weight = (Mass * Gravity) + added;
+        var center = ((Mass * Gravity * -CenterOfMass.Z) + (hitched * (HitchInUse?.Forward ?? 0f)) + _rideMoment) / weight;
         StaticShares(Definition, center, out var share, out var slope);
         for (var a = 0; a < _suspensions.Length; a++)
         {
@@ -89,7 +102,7 @@ public sealed partial class Vehicle
                 // Its valves hold the ride height, loaded or relieved: rate, pressure and load go together.
                 stiffer = damping = MathF.Max(laden / MathF.Max(empty, 1f), LeastPressure);
             }
-            else if ((Mass > Definition.Mass || hitched > 0f) && laden > empty)
+            else if ((Mass > Definition.Mass || added > 0f) && laden > empty)
             {
                 stiffer = laden / (empty + ((1f - Leveling) * (laden - empty)));
                 damping = MathF.Sqrt(stiffer * laden / MathF.Max(empty, 1f)); // Critical damping goes with √(rate × mass).
@@ -99,6 +112,47 @@ public sealed partial class Vehicle
             _suspensions[a].Damping = set.Damping * damping;
             _suspensions[a].AntiRoll = set.AntiRoll * MathF.Max(stiffer, 1f);
         }
+    }
+
+    private const float RideFollow = 0.5f; // s for the leveler to follow what drives on or off the floor.
+    private const float RideStep = 0.01f; // Share of the weight that is worth setting the springs again.
+
+    private float _rideWeight; // N, of the vehicles loose on its floor, as the springs are set for...
+    private float _rideMoment; // ...and that times how far ahead of the origin.
+    private float _rideFelt; // The same, followed step by step.
+    private float _rideFeltMoment;
+
+    /// <summary>
+    /// Vehicles come and go on the floor: the springs follow, those of the tractor too, as if they were goods already. Strapping them then changes nothing.
+    /// </summary>
+    internal void LevelForRide(float weight, float moment, float dt)
+    {
+        if (!Body.IsActive)
+        {
+            return;
+        }
+
+        var follow = MathF.Min(dt / RideFollow, 1f);
+        _rideFelt += (weight - _rideFelt) * follow;
+        _rideFeltMoment += (moment - _rideFeltMoment) * follow;
+        var step = RideStep * Mass * Gravity;
+        if (MathF.Abs(weight - _rideFelt) > step)
+        {
+            Body.ResetSleepTimer();
+        }
+
+        if (MathF.Abs(_rideFelt - _rideWeight) > step || MathF.Abs(_rideFeltMoment - _rideMoment) > step)
+        {
+            SetRide(_rideFelt, _rideFeltMoment);
+            LevelSuspension();
+            TowedBy?.LevelSuspension();
+        }
+    }
+
+    private void SetRide(float weight, float moment)
+    {
+        (_rideWeight, _rideMoment) = weight < RideStep * Mass * Gravity ? (0f, 0f) : (weight, moment);
+        (_rideFelt, _rideFeltMoment) = (weight, moment);
     }
 
     /// <summary>What depends on the mass and where it is: braking, tipping, mean wheel load.</summary>

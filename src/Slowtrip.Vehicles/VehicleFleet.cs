@@ -22,12 +22,15 @@ public sealed class VehicleFleet
     /// <summary>Drop height of <see cref="Recover"/>, meters.</summary>
     public const float RecoverHeight = 1.5f;
 
+    private const float QuietTime = 2f; // s
+
     /// <summary>Default of <see cref="MaxLitVehicles"/>.</summary>
     public const int DefaultMaxLitVehicles = 4;
 
     private readonly Vehicle[] _all; // The vehicles, then the trailers.
     private readonly int _drivable;
     private readonly TrailerCoupler _coupler = new();
+    private readonly Vehicle[] _decks; // The trailers that carry vehicles.
     private readonly PhysicsWorld _world;
     private long _lightSwitches; // Stamps Vehicle.HeadlightsSince: larger is newer.
     private int _maxLitVehicles = DefaultMaxLitVehicles;
@@ -48,6 +51,8 @@ public sealed class VehicleFleet
             var definition = i < _drivable ? definitions[i] : trailers[i - _drivable];
             _all[i] = new Vehicle(definition, world, ParkedPosition(i, definition), ParkedRotation);
         }
+
+        _decks = Array.FindAll(_all, v => v.HasDeck);
     }
 
     public ParkingLayout Parking { get; }
@@ -102,6 +107,102 @@ public sealed class VehicleFleet
         }
 
         return _coupler.Detach(Active);
+    }
+
+    /// <summary>
+    /// The trailer the driver of <see cref="Active"/> can load: the one it tows, or the one it stands on, strapped or not; null when there is
+    /// none that carries vehicles, or nobody drives.
+    /// </summary>
+    public Vehicle? DeckInCharge => !Driving ? null : Active.StrappedTo?.Bearer ?? (Active.Trailer is { HasDeck: true } trailer ? trailer : DeckUnder(Active));
+
+    /// <summary>The trailer whose floor or ramps a vehicle stands on; null for none.</summary>
+    public Vehicle? DeckUnder(Vehicle vehicle)
+    {
+        var carrier = vehicle.RidesOn;
+        foreach (var deck in _decks)
+        {
+            if (carrier != null && deck.Body == carrier)
+            {
+                return deck;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>The nearest trailer that carries vehicles within <paramref name="range"/> metres of someone standing there; null when there is none.</summary>
+    public Vehicle? FindDeck(Vector3 point, float range)
+    {
+        Vehicle? best = null;
+        var nearest = float.MaxValue;
+        foreach (var deck in _decks)
+        {
+            var distance = Vector3.DistanceSquared(deck.Body.CenterOfMass, point);
+            if (deck.StrappedTo == null && distance < nearest && (deck.IsWithin(range, point) || deck.IsRampWithin(range, point)))
+            {
+                nearest = distance;
+                best = deck;
+            }
+        }
+
+        return best;
+    }
+
+    public bool CanMoveNeckRamps(Vehicle trailer) => DeckLoader.CanMoveNeckRamps(trailer, _all);
+
+    /// <summary>Folds the ramps between a trailer's floor and its neck, or puts them back. False when they cannot move now.</summary>
+    public bool ToggleNeckRamps(Vehicle trailer) => DeckLoader.ToggleNeckRamps(trailer, _all);
+
+    public bool CanMoveRamps(Vehicle trailer) => DeckLoader.CanMoveRamps(trailer, _all);
+
+    /// <summary>Puts the ramps of a trailer down, or away. False when they cannot move now.</summary>
+    public bool ToggleRamps(Vehicle trailer) => DeckLoader.ToggleRamps(trailer, _all);
+
+    /// <summary>Whether what stands loose on a trailer's floor can be strapped, or why not.</summary>
+    public StrapVerdict CanStrap(Vehicle trailer) => DeckLoader.CanStrap(trailer, _all);
+
+    /// <summary><see cref="ToggleStraps"/> would do something: strap what is loose on the floor, else let the loads go.</summary>
+    public bool CanToggleStraps(Vehicle trailer) => CanStrap(trailer) == StrapVerdict.Ready || DeckLoader.CanUnstrap(trailer);
+
+    /// <summary>
+    /// Straps everything loose on a trailer's floor (then says <see cref="StrapVerdict.Ready"/>), or when there is nothing to strap, lets its loads go.
+    /// Otherwise says why nothing was done. Allocates.
+    /// </summary>
+    public StrapVerdict ToggleStraps(Vehicle trailer)
+    {
+        var verdict = CanStrap(trailer);
+        if (verdict == StrapVerdict.Ready)
+        {
+            foreach (var vehicle in _all)
+            {
+                if (vehicle != trailer && vehicle.RidesOn == trailer.Body)
+                {
+                    ReleaseCables(vehicle); // The straps hold it now.
+                }
+            }
+
+            DeckLoader.Strap(trailer, _all);
+            trailer.NoteLoadChange();
+            KeepDriver();
+            return verdict;
+        }
+
+        if (DeckLoader.CanUnstrap(trailer))
+        {
+            DeckLoader.UnstrapAll(trailer);
+            KeepDriver();
+        }
+
+        return verdict;
+
+        // Whoever sits in a load stays at its wheel.
+        void KeepDriver()
+        {
+            if (Driving)
+            {
+                Active.Unfreeze();
+            }
+        }
     }
 
     /// <summary>
@@ -210,6 +311,7 @@ public sealed class VehicleFleet
     /// <summary>One fixed step: cables, vehicle forces, physics, pose snapshots.</summary>
     public void Tick(float dt)
     {
+        PrepareDecks(dt);
         WinchSystem.Step(_world, _all, Driving ? Active : null, dt);
         _coupler.Step(_world, dt);
         foreach (var vehicle in _all) // Trailers last: they follow what tows them.
@@ -224,12 +326,121 @@ public sealed class VehicleFleet
         }
     }
 
+    /// <summary>
+    /// Floors go where their trailers are, and the vehicles close to one look for it under their wheels; the others cost no
+    /// more than without any.
+    /// </summary>
+    private void PrepareDecks(float dt)
+    {
+        const float Margin = 1f;
+        if (_decks.Length == 0)
+        {
+            return;
+        }
+
+        foreach (var deck in _decks)
+        {
+            deck.PlacePlatforms();
+        }
+
+        foreach (var vehicle in _all)
+        {
+            if (vehicle.StrappedTo != null)
+            {
+                continue;
+            }
+
+            var near = false;
+            var length = vehicle.Definition.Chassis.Length * 0.5f;
+            foreach (var deck in _decks)
+            {
+                var d = deck.Definition;
+                var reach = (d.Chassis.Length * 0.5f) + d.Trailer!.Deck!.Ramps.Length + length + Margin;
+                near |= deck != vehicle && deck != vehicle.Trailer && Vector3.DistanceSquared(deck.BodyCenter, vehicle.BodyCenter) < reach * reach;
+            }
+
+            vehicle.Scope = new GroundScope(near, vehicle.Body, vehicle.Trailer?.Body);
+            if (near && vehicle.RidesOn is { } carrier)
+            {
+                vehicle.StirWith(carrier);
+            }
+        }
+
+        foreach (var deck in _decks)
+        {
+            if (!deck.Body.IsActive)
+            {
+                continue;
+            }
+
+            var origin = deck.Body.Position;
+            var up = Vector3.Transform(Vector3.UnitY, deck.Body.Rotation);
+            var forward = Vector3.Transform(-Vector3.UnitZ, deck.Body.Rotation);
+            var (weight, moment) = (0f, 0f);
+            foreach (var vehicle in _all)
+            {
+                if (vehicle != deck && vehicle.StrappedTo == null && vehicle.Scope.Platforms)
+                {
+                    var on = vehicle.WeightOn(deck.Body, origin, up, forward);
+                    weight += on.Weight;
+                    moment += on.Moment;
+                }
+            }
+
+            deck.LevelForRide(weight, moment, dt);
+            if (deck.SeeksRampLimits)
+            {
+                deck.ClearRampLimits();
+                foreach (var vehicle in _all)
+                {
+                    if (vehicle != deck && (vehicle.Bearer == deck || vehicle.RidesOn == deck.Body))
+                    {
+                        deck.LimitRamps(vehicle);
+                    }
+                }
+            }
+
+            RestTogether(deck, dt);
+        }
+    }
+
+    /// <summary>
+    /// A vehicle left hanging off a floor and the trailer under it nudge each other for ever. Once all that is parked there, tow
+    /// included, has been all but still for <see cref="QuietTime"/>, it goes to sleep as one.
+    /// </summary>
+    private void RestTogether(Vehicle deck, float dt)
+    {
+        var quiet = deck.IsQuiet && deck.TowedBy is null or { IsQuiet: true };
+        foreach (var vehicle in _all)
+        {
+            quiet &= !IsAgainst(vehicle, deck) || !vehicle.Body.IsActive || vehicle.IsQuiet;
+        }
+
+        deck.QuietFor = quiet ? deck.QuietFor + dt : 0f;
+        if (deck.QuietFor < QuietTime)
+        {
+            return;
+        }
+
+        deck.QuietFor = 0f;
+        foreach (var vehicle in _all)
+        {
+            if (vehicle == deck || vehicle == deck.TowedBy || IsAgainst(vehicle, deck))
+            {
+                vehicle.Body.Sleep();
+            }
+        }
+
+        static bool IsAgainst(Vehicle vehicle, Vehicle deck) => vehicle != deck && vehicle.StrappedTo == null && vehicle.Scope.Platforms && vehicle.IsWithin(0.5f, deck);
+    }
+
     /// <summary>Unhooks the vehicle's own cables, and those of others hooked to it. Moving a vehicle by hand does it first.</summary>
     public void ReleaseCables(Vehicle vehicle) => WinchSystem.Release(_all, vehicle);
 
     /// <summary>Moves a vehicle, and its trailer straight behind it, still attached.</summary>
     private void Move(Vehicle vehicle, Vector3 position, Quaternion rotation, float lift, bool drop)
     {
+        DeckLoader.Unstrap(vehicle);
         ReleaseCables(vehicle);
         if (_coupler.IsAttaching(vehicle) || _coupler.IsDetaching(vehicle))
         {
@@ -259,10 +470,15 @@ public sealed class VehicleFleet
         }
     }
 
-    /// <summary>Every trailer detached, those on their way to a hitch too.</summary>
+    /// <summary>Every trailer unloaded and detached, those on their way to a hitch too.</summary>
     private void DetachAll()
     {
         _coupler.Cancel(_world);
+        foreach (var deck in _decks)
+        {
+            DeckLoader.UnstrapAll(deck);
+        }
+
         foreach (var vehicle in Vehicles)
         {
             vehicle.Detach(_world);
@@ -272,6 +488,8 @@ public sealed class VehicleFleet
     /// <summary>Recovery: puts a vehicle, with its trailer, back on its wheels, <see cref="RecoverHeight"/> above the ground where it is, same heading. The driver can shift it while it falls (<see cref="Vehicle.Drop"/>).</summary>
     public void Recover(Vehicle vehicle)
     {
+        var bearer = vehicle.Bearer; // Strapped, it stays so: what carries it is put back on its wheels.
+        vehicle = bearer.TowedBy ?? bearer;
         var position = vehicle.Body.Position;
         var forward = Vector3.Transform(-Vector3.UnitZ, vehicle.Body.Rotation);
         var yaw = MathF.Atan2(-forward.X, -forward.Z); // About +Y, 0 facing -Z.
