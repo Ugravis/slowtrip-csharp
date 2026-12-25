@@ -246,8 +246,7 @@ public sealed class VehicleHologram
         var c = d.Chassis;
         var solid = new PropMeshBuilder(_solid);
         var half = c.Width * 0.5f;
-        var z = -c.BodyForward;
-        solid.AddBox(new Vector3(-half, d.BodyBottom, z - (c.Length * 0.5f)), new Vector3(half, c.BeltHeight, z + (c.Length * 0.5f)), Plain);
+        solid.AddBox(new Vector3(-half, d.BodyBottom, -c.LowerForward - (c.LowerLength * 0.5f)), new Vector3(half, c.BeltHeight, -c.LowerForward + (c.LowerLength * 0.5f)), Plain);
         foreach (var box in c.Boxes)
         {
             solid.AddBox(
