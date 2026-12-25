@@ -388,8 +388,8 @@ public sealed record SuspensionDefinition
     /// <summary>Independent only: distance from the centreline to the wishbones' pivots.</summary>
     public float ArmPivot { get; set; } = 0.49f;
 
-    /// <summary>Anti-roll bar rate, N/m of left-right travel difference.</summary>
-    public float AntiRoll { get; init; }
+    /// <summary>Anti-roll bar rate, N/m of left-right travel difference, empty: it stiffens with the springs under a load.</summary>
+    public float AntiRoll { get; set; }
 
     /// <summary>
     /// Height above the ground where tire side forces reach the body (roll centre: Panhard rod or leaves on
