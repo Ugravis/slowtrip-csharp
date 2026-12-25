@@ -49,6 +49,7 @@ public static class UiNames
         HitchKind.Hook => TextId.HitchHook,
         HitchKind.Combined => TextId.HitchCombined,
         HitchKind.UnderslungHook => TextId.HitchUnderslungHook,
+        HitchKind.Gooseneck => TextId.HitchGooseneck,
         HitchKind.LowFifthWheel => TextId.HitchLowFifthWheel,
         HitchKind.HighFifthWheel => TextId.HitchHighFifthWheel,
         HitchKind.StandardFifthWheel => TextId.HitchStandardFifthWheel,
@@ -61,6 +62,7 @@ public static class UiNames
     {
         CouplingKind.Ball => TextId.HitchBall,
         CouplingKind.Hook or CouplingKind.LowDrawbar => TextId.HitchHook,
+        CouplingKind.Gooseneck => TextId.HitchGooseneck,
         CouplingKind.LowKingpin => TextId.HitchLowFifthWheel,
         CouplingKind.StandardKingpin => TextId.HitchStandardFifthWheel,
         _ => TextId.HitchHighFifthWheel,

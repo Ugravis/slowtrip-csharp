@@ -11,8 +11,8 @@ public static class InteriorShell
     private const float Dashboard = 0.75f; // Above the floor.
 
     /// <summary>
-    /// Floor down to the underside, bonnet, dashboard, windscreen, roof, and walls with the openings of the doors left out. The floor
-    /// comes first. In vehicle space.
+    /// Floor down to the underside, bonnet, dashboard, windscreen, roof, and walls with the openings of the doors left out. A trailer has a
+    /// front wall instead of those of a cab, or an alcove. The floor comes first. In vehicle space.
     /// </summary>
     public static ColliderBox[] Walls(VehicleDefinition d)
     {
@@ -21,15 +21,28 @@ public static class InteriorShell
         var skin = d.CabHalfWidth;
         var rear = c.BodyForward - (c.Length * 0.5f);
         var nose = c.BodyForward + (c.Length * 0.5f);
-        var front = c.BodyForward + c.CabForward + (c.CabLength * 0.5f); // Of the upper body: the windscreen.
-        List<ColliderBox> boxes =
-        [
-            Box(-c.Width * 0.5f, c.Width * 0.5f, c.CollisionBottom, room.Floor, rear, nose),
-            Box(-c.Width * 0.5f, c.Width * 0.5f, room.Floor, c.BeltHeight, room.Front, nose),
-            Box(-skin, skin, room.Floor, room.Floor + Dashboard, room.Front, front),
-            Box(-skin, skin, c.BeltHeight, c.Height, front - 0.1f, front),
-            Box(-skin, skin, room.Ceiling, c.Height, rear, front),
-        ];
+        var trailer = d.Trailer != null;
+        var front = trailer ? c.LowerForward + (c.LowerLength * 0.5f) : c.BodyForward + c.CabForward + (c.CabLength * 0.5f); // Of the walls: the windscreen of a van.
+        List<ColliderBox> boxes = [Box(-c.Width * 0.5f, c.Width * 0.5f, c.CollisionBottom, room.Floor, rear, trailer ? front : nose), Box(-skin, skin, room.Ceiling, c.Height, rear, trailer ? nose : front)];
+        if (!trailer)
+        {
+            boxes.Add(Box(-c.Width * 0.5f, c.Width * 0.5f, room.Floor, c.BeltHeight, room.Front, nose));
+            boxes.Add(Box(-skin, skin, room.Floor, room.Floor + Dashboard, room.Front, front));
+            boxes.Add(Box(-skin, skin, c.BeltHeight, c.Height, front - 0.1f, front));
+        }
+        else
+        {
+            boxes.Add(Box(-skin, skin, room.Floor, room.Alcove?.Floor ?? room.Ceiling, room.Front, front));
+        }
+
+        if (room.Alcove is { } alcove)
+        {
+            boxes.Add(Box(-skin, skin, c.Neck!.Bottom, alcove.Floor, front, nose));
+            boxes.Add(Box(-skin, skin, alcove.Floor, room.Ceiling, alcove.Front, nose));
+            boxes.Add(Box(-skin, -room.HalfWidth, alcove.Floor, room.Ceiling, front, nose));
+            boxes.Add(Box(room.HalfWidth, skin, alcove.Floor, room.Ceiling, front, nose));
+        }
+
         foreach (var side in (ReadOnlySpan<VehicleSide>)[VehicleSide.Left, VehicleSide.Right])
         {
             var inner = side == VehicleSide.Left ? -room.HalfWidth : room.HalfWidth;
@@ -64,7 +77,11 @@ public static class InteriorShell
             AddFurniture(boxes, piece);
         }
 
-        boxes.Add(SeatBox(d));
+        if (!trailer)
+        {
+            boxes.Add(SeatBox(d));
+        }
+
         return [.. boxes];
     }
 
@@ -75,6 +92,7 @@ public static class InteriorShell
         switch (piece.Kind)
         {
             case FurnitureKind.Lamp:
+            case FurnitureKind.Sink or FurnitureKind.Hob when piece.Inset:
                 break;
             case FurnitureKind.Shower:
                 for (var end = -1f; end <= 1f; end += 2f)

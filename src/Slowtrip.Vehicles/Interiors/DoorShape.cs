@@ -17,7 +17,7 @@ public static class DoorShape
     private const float SlideOutShare = 0.18f; // Of the motion.
     private const float SlideGap = 0.03f;
     private const float WidestSwing = 105f * MathF.PI / 180f;
-    /// <summary>Of a leaf of the pair pushed out as far as it goes, in shares of its opening: half a turn.</summary>
+    /// <summary>Of a leaf hinged outside, pushed out as far as it goes, in shares of its opening: half a turn.</summary>
     public const float Widest = MathF.PI / WidestSwing;
 
     private const float QuarterTurn = MathF.PI * 0.5f;
@@ -25,7 +25,7 @@ public static class DoorShape
     private const float Underground = 0.25f; // m: the slope goes on that far, for ground lower than under the wheels.
     private const float SlopeThickness = 0.06f;
 
-    /// <summary>One leaf, its thin side across the wall it closes. Past open, a hinged pair folds back, up to <see cref="Widest"/>.</summary>
+    /// <summary>One leaf, its thin side across the wall it closes. Past open, one hinged outside folds back, up to <see cref="Widest"/>.</summary>
     public static ColliderBox Leaf(VehicleDefinition d, DoorDefinition door, int leaf, float open)
     {
         var room = d.Interior!;
@@ -49,11 +49,20 @@ public static class DoorShape
                     return new ColliderBox(hinge + Vector3.Transform(new Vector3(-side * door.Width * 0.25f, 0f, 0f), turn), new Vector3(door.Width * 0.25f, halfHeight, Half)) { Rotation = turn };
                 }
 
+            case DoorKind.HingedSide:
+                {
+                    var side = door.Side == VehicleSide.Left ? -1f : 1f;
+                    var turn = Quaternion.CreateFromAxisAngle(Vector3.UnitY, side * open * WidestSwing);
+                    var hinge = new Vector3(side * (d.CabHalfWidth - Half), middle, -door.Forward - (door.Width * 0.5f));
+                    return new ColliderBox(hinge + Vector3.Transform(new Vector3(0f, 0f, door.Width * 0.5f), turn), new Vector3(Half, halfHeight, door.Width * 0.5f)) { Rotation = turn };
+                }
+
             default:
                 {
                     var inward = door.Offset > 0f ? -1f : 1f;
-                    var turn = Quaternion.CreateFromAxisAngle(Vector3.UnitY, -inward * open * QuarterTurn);
-                    var hinge = new Vector3(door.Offset, middle, -door.Forward + (door.Width * 0.5f));
+                    var angle = door.HingedAhead ? MathF.PI + (inward * open * QuarterTurn) : -inward * open * QuarterTurn; // Its free end is always the same.
+                    var turn = Quaternion.CreateFromAxisAngle(Vector3.UnitY, angle);
+                    var hinge = new Vector3(door.Offset, middle, -door.Forward + (door.Width * (door.HingedAhead ? -0.5f : 0.5f)));
                     return new ColliderBox(hinge + Vector3.Transform(new Vector3(0f, 0f, -door.Width * 0.5f), turn), new Vector3(InnerHalf, halfHeight, door.Width * 0.5f)) { Rotation = turn };
                 }
         }
@@ -68,13 +77,13 @@ public static class DoorShape
         return leaf with { Center = leaf.Center + Vector3.Transform(out0, leaf.Rotation), HalfExtents = half };
     }
 
-    /// <summary>What a pull on a leaf of a hinged pair does to it, in openings per second squared: a uniform board on its hinge.</summary>
+    /// <summary>What a pull on a leaf hinged outside does to it, in openings per second squared: a uniform board on its hinge.</summary>
     public static float SwingPull(DoorDefinition door, int leaf, float open, Vector3 pull)
     {
-        var side = leaf == 0 ? -1f : 1f;
         var (sin, cos) = MathF.SinCos(open * WidestSwing);
-        var tangent = new Vector3(side * sin, 0f, cos); // Where its free end goes as it opens.
-        return 1.5f * Vector3.Dot(pull, tangent) / (door.Width * 0.5f) / WidestSwing;
+        var side = (door.Kind == DoorKind.HingedPair ? leaf == 0 : door.Side == VehicleSide.Left) ? -1f : 1f;
+        var tangent = door.Kind == DoorKind.HingedPair ? new Vector3(side * sin, 0f, cos) : new Vector3(side * cos, 0f, -sin); // Where its free end goes as it opens.
+        return 1.5f * Vector3.Dot(pull, tangent) / (door.Width / door.LeafCount) / WidestSwing;
     }
 
     /// <summary>The opening itself, as a thin box.</summary>

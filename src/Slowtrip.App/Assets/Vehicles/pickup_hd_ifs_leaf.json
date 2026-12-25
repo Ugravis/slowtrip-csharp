@@ -32,7 +32,11 @@
   "winches": [
     { "side": "Front", "height": 1.08, "forward": 3.42, "pull": 38000, "cableLength": 30, "reelSpeed": 0.8 }
   ],
-  "hitches": [{ "kind": "Hook", "height": 0.62, "forward": -3.68 }],
+  // One trailer at a time. The ball stands in the bed, just ahead of the rear axle: goods or a gooseneck, not both.
+  "hitches": [
+    { "kind": "Hook", "height": 0.62, "forward": -3.68 },
+    { "kind": "Gooseneck", "height": 1.12, "forward": -2.2 }
+  ],
   "towPoints": [
     { "side": "Front", "height": 0.84, "forward": 3.42 },
     { "side": "Rear", "height": 0.84, "forward": -3.55 },

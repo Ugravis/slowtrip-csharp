@@ -1,4 +1,4 @@
-// The same van raised 8 cm and fitted out to live in, 4x4: independent front wheels on coils, solid rear axle on leaves, locks and low range.
+// The same van raised 8 cm and fitted out to live in, 4x4: solid axles, on coils in front and on leaves behind, locks and low range.
 {
   "id": "van_camper_4x4",
   "nameKey": "VehicleVanCamper",
@@ -68,7 +68,7 @@
       "maxSteer": 36,
       "driven": false,
       "brakeTorque": 4100,
-      "suspension": { "kind": "Independent", "spring": "Coil", "stiffness": 72000, "damping": 10000, "travel": 0.24, "rollCenterHeight": 0.45, "antiRoll": 32000 },
+      "suspension": { "kind": "SolidAxle", "spring": "Coil", "stiffness": 72000, "damping": 9000, "travel": 0.26, "rollCenterHeight": 0.62, "springTrack": 1.1, "antiRoll": 18000 },
       "wheel": { "radius": 0.385, "width": 0.245, "inertia": 2.4 }
     },
     {
@@ -94,7 +94,7 @@
   // Lengthwise, high enough to clear the front differential.
   "engine": {
     "layout": "Longitudinal",
-    "block": { "height": 0.86, "forward": 2.35, "length": 0.7, "width": 0.55, "thickness": 0.46 },
+    "block": { "height": 0.88, "forward": 2.35, "length": 0.7, "width": 0.55, "thickness": 0.46 },
     "bay": { "height": 0.88, "forward": 2.5, "length": 1.1, "width": 1.45, "thickness": 0.8 },
     "radiator": { "height": 0.86, "forward": 2.95, "length": 0.05, "width": 0.75, "thickness": 0.5 },
     "battery": { "offset": 0.5, "height": 1.08, "forward": 2.6, "length": 0.18, "width": 0.27, "thickness": 0.2 },

@@ -45,7 +45,7 @@ public sealed unsafe class PlayerController
     private readonly CockpitCameraLogic _cockpit = new();
     private readonly InteractionPicker _picker = new() { Reach = InteractionReach };
     private readonly InteractionPicker _usePicker = new();
-    private int _useVehicle = -1; // Whose interior the use picker looks at.
+    private int _useVehicle = -1; // Whose interior the use picker looks at, in VehicleFleet.All.
     private MapSession _session;
     private Camera _chaseCamera = Camera.Create(Vector3.Zero, 0f, 0f);
     private Camera _cockpitCamera = Camera.Create(Vector3.Zero, 0f, 0f);
@@ -85,8 +85,8 @@ public sealed unsafe class PlayerController
     /// <summary>What E does with the doors or the interior of <see cref="UseVehicle"/>, on foot; it goes before getting into <see cref="InteractionTarget"/>.</summary>
     public InteriorUse Use => OnFoot && UseVehicle?.Interior is { } interior ? interior.UseOf(_usePicker.Target) : default;
 
-    /// <summary>The vehicle that <see cref="Use"/> is about; null for none.</summary>
-    public Vehicle? UseVehicle => _useVehicle >= 0 ? _session.Fleet.Vehicles[_useVehicle] : null;
+    /// <summary>The vehicle or trailer that <see cref="Use"/> is about; null for none.</summary>
+    public Vehicle? UseVehicle => _useVehicle >= 0 ? _session.Fleet.All[_useVehicle] : null;
 
     private Vehicle Vehicle => _session.Fleet.Active;
 
@@ -159,7 +159,11 @@ public sealed unsafe class PlayerController
 
                 return true;
             case SDL_Scancode.SDL_SCANCODE_E when OnFoot && Use.Kind is InteriorUseKind.Door or InteriorUseKind.Furniture:
-                UseVehicle!.Interior!.Toggle(Use);
+                if (!UseVehicle!.Interior!.Toggle(Use))
+                {
+                    _session.ClimbIntoBed(UseVehicle, Use);
+                }
+
                 return true;
             case SDL_Scancode.SDL_SCANCODE_E when OnFoot:
                 if (!TryEnterTarget())
@@ -218,9 +222,12 @@ public sealed unsafe class PlayerController
     }
 
     /// <summary>Leaves the wheel for the room behind it, facing it. Captures the cursor. False when the vehicle has none.</summary>
-    public bool GoToRear()
+    public bool GoToRear() => StandIn(Vehicle);
+
+    /// <summary>On foot in the room of a vehicle or a trailer, facing its rear. Captures the cursor. False when it has none.</summary>
+    public bool StandIn(Vehicle vehicle)
     {
-        if (!_session.GoToRear())
+        if (!_session.StandIn(vehicle))
         {
             return false;
         }
@@ -267,21 +274,37 @@ public sealed unsafe class PlayerController
     /// <summary>From inside, anything about the view's axis; from outside, only a door pointed at: the rest of the body is for getting in.</summary>
     private void PickUse(in Camera eye)
     {
+        var inside = _session.Inside;
+        if (inside >= 0)
+        {
+            PickUseOf(inside, inside: true, eye);
+            return;
+        }
+
+        // One does not get into a trailer: its door is looked for by itself, whatever vehicle stands by.
+        if (!PickUseOf(_picker.Target, inside: false, eye) && _session.RoomyTrailerNear(eye.Position, InteractionReach) is >= 0 and var trailer)
+        {
+            PickUseOf(trailer, inside: false, eye);
+        }
+    }
+
+    /// <summary>Returns whether something is faced there.</summary>
+    /// <param name="vehicle">Index in <see cref="VehicleFleet.All"/>, -1 for none.</param>
+    private bool PickUseOf(int vehicle, bool inside, in Camera eye)
+    {
         const float InsideReach = 2.2f; // To the wheel from behind the seats.
         const float InsideCone = 14f * MathF.PI / 180f;
         const float OutsideCone = 2f * MathF.PI / 180f;
-        var inside = _session.Inside;
-        var vehicle = inside >= 0 ? inside : _picker.Target;
         if (vehicle != _useVehicle)
         {
             _usePicker.Clear();
         }
 
         _useVehicle = vehicle;
-        _usePicker.Reach = inside >= 0 ? InsideReach : InteractionReach;
-        _usePicker.ConeHalfAngle = inside >= 0 ? InsideCone : OutsideCone;
+        _usePicker.Reach = inside ? InsideReach : InteractionReach;
+        _usePicker.ConeHalfAngle = inside ? InsideCone : OutsideCone;
         var targets = _session.InteriorTargets(vehicle, eye.Position, out var owners, out var background);
-        _usePicker.Update(eye.Position, eye.Forward, targets, owners, background);
+        return _usePicker.Update(eye.Position, eye.Forward, targets, owners, background) >= 0;
     }
 
     /// <summary>

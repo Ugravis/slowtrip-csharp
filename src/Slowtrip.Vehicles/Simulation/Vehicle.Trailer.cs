@@ -14,10 +14,13 @@ public sealed partial class Vehicle
     private const float PlateSpeed = 0.5f; // m/s, looks only: the joint is at the hitch's own height.
     private const float LegSpeed = 0.7f; // m/s, up or down while it is attached: they carry nothing.
     private const float DrawbarSpeed = 0.25f; // m/s, looks only.
+    private const float PostSpeed = 1f; // m/s, looks only.
+    private const float PostRest = 0.2f; // m a gooseneck's post hangs under the neck while it waits: over the tailgate that comes under it.
 
     private readonly float[] _legFeet = new float[2]; // Left, right: height of the feet in vehicle space.
     private readonly HitchDefinition? _fifthWheel;
     private float _plateHeight; // The fifth wheel's.
+    private float _postFoot;
     private PhysicsJoint? _joint; // Shared by the vehicle and its trailer.
 
     public bool IsTrailer => Definition.Trailer != null;
@@ -36,8 +39,19 @@ public sealed partial class Vehicle
 
     internal float DrawbarShift { get; set; }
 
-    /// <summary>What its fifth wheel is rising for, or holds; null while it waits.</summary>
+    /// <summary>What its hitch is getting ready for, or holds; null while it waits.</summary>
     internal CouplingKind? Receiving { get; set; }
+
+    /// <summary>A gooseneck is in its bed, or on its way there: no room for goods.</summary>
+    public bool BedTaken => Receiving == CouplingKind.Gooseneck;
+
+    /// <summary>Goods in its bed are in the way of that hitch.</summary>
+    internal bool GoodsOver(HitchDefinition hitch) => hitch.Kind == HitchKind.Gooseneck && Cargo.Contents.Units > 0;
+
+    /// <summary>Height in vehicle space of the lower end of a gooseneck's post: on the ball, or raised while it stands alone.</summary>
+    public float PostFoot => _postFoot;
+
+    private float PostRaised => Definition is { Trailer.Coupling: CouplingKind.Gooseneck, Chassis.Neck: { } neck } ? neck.Bottom - PostRest : 0f;
 
     /// <summary>Height of a hitch now: a fifth wheel waits a little lower, and moves.</summary>
     public float HitchHeight(HitchDefinition hitch) => ReferenceEquals(hitch, _fifthWheel) ? _plateHeight : hitch.Height;
@@ -175,6 +189,9 @@ public sealed partial class Vehicle
     private bool StepLegs(PhysicsWorld world, Vector3 position, Quaternion rotation, Vector3 up, float dt)
     {
         var legs = Definition.Trailer!.Legs;
+        var post = OnLegs || Definition.Trailer.Coupling != CouplingKind.Gooseneck ? PostRaised : Coupler.Y;
+        var sliding = _postFoot != post;
+        _postFoot = Approach(_postFoot, post, PostSpeed * dt);
         if (!OnLegs)
         {
             for (var side = 0; side < 2; side++)
@@ -182,10 +199,10 @@ public sealed partial class Vehicle
                 _legFeet[side] = Approach(_legFeet[side], LoweringLegs ? LegGround(world, legs, side) : legs.RaisedHeight, LegSpeed * dt);
             }
 
-            return LoweringLegs;
+            return LoweringLegs || sliding;
         }
 
-        var moving = DrawbarShift != 0f;
+        var moving = DrawbarShift != 0f || sliding;
         DrawbarShift = Approach(DrawbarShift, 0f, DrawbarSpeed * dt); // Back to level once let go.
         var share = 0.5f * Mass * Gravity * (1f - AxlesShare(Definition, legs.Forward, -CenterOfMass.Z));
         for (var side = 0; side < 2; side++)

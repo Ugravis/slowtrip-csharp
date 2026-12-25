@@ -16,15 +16,15 @@ public class InteriorTests
     private const string Camper = "van_camper_4x4";
 
     /// <summary>A parked van at the origin, facing -Z, and somebody on foot about it.</summary>
-    private sealed class Scene : IDisposable
+    internal sealed class Scene : IDisposable
     {
         private readonly TestWorld _world;
         private readonly OrientedBox[] _boxes;
 
-        public Scene(string id, float slope = 0f)
+        public Scene(string id, float slope = 0f, bool trailer = false)
         {
             _world = new TestWorld(slope);
-            Van = _world.Spawn(TestWorld.Load(id));
+            Van = _world.Spawn(trailer ? TestWorld.LoadTrailer(id) : TestWorld.Load(id));
             _world.Run(Van, 2f);
             _boxes = new OrientedBox[Van.WalkColliders.Length];
         }
@@ -73,6 +73,7 @@ public class InteriorTests
                 _boxes[i] = OrientedBox.FromBody(Van.Body.Position, Van.Body.Rotation, box.Center, box.HalfExtents) with { Rotation = Van.Body.Rotation * box.Rotation, Stairs = box.Stairs };
             }
 
+            Person.KeepLow = Van.Holds(Person.Position) && Room.IsInAlcove(Local);
             Person.Step(TestWorld.Step, (_, z) => _world.GroundHeight(z), _boxes);
         }
 

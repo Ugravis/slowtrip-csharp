@@ -13,7 +13,7 @@ namespace Slowtrip.Render.Vehicles;
 public static class InteriorMesh
 {
     /// <summary>Its top is where one walks; thick enough not to flicker against what is under it.</summary>
-    public const float FloorThickness = 0.02f;
+    public const float FloorThickness = InteriorDefinition.FloorThickness;
 
     private const float PanelAlpha = 0.10f; // Of the doors: the rest of the body has no faces at all.
     private const float GlassAlpha = 0.5f; // Of each face: one sees through two.
@@ -37,6 +37,12 @@ public static class InteriorMesh
         var room = d.Interior!;
         var floor = new Vector3(0f, room.Floor - (FloorThickness * 0.5f), -(room.Front + room.Rear) * 0.5f);
         solid.AddBox(Matrix4x4.CreateTranslation(floor) * world, new Vector3(room.HalfWidth, FloorThickness * 0.5f, (room.Front - room.Rear) * 0.5f), FloorColor);
+
+        if (room.Alcove is { } alcove)
+        {
+            floor = new Vector3(0f, alcove.Floor - (FloorThickness * 0.5f), -(room.Front + alcove.Front) * 0.5f);
+            solid.AddBox(Matrix4x4.CreateTranslation(floor) * world, new Vector3(room.HalfWidth, FloorThickness * 0.5f, (alcove.Front - room.Front) * 0.5f), FloorColor);
+        }
 
         var before = shell.Alpha;
         Span<FurniturePiece> pieces = stackalloc FurniturePiece[FurnitureShape.MaxPieces];

@@ -522,7 +522,7 @@ public sealed class VehicleBlueprint
         {
             FurnitureKind.Bed => BlueprintPartKind.Bed,
             FurnitureKind.Counter or FurnitureKind.Sink or FurnitureKind.Hob => BlueprintPartKind.Kitchen,
-            FurnitureKind.Shower or FurnitureKind.Partition => BlueprintPartKind.Shower,
+            FurnitureKind.Shower or FurnitureKind.Partition or FurnitureKind.Toilet => BlueprintPartKind.Shower,
             FurnitureKind.Table => BlueprintPartKind.Table,
             FurnitureKind.Bench => BlueprintPartKind.Bench,
             FurnitureKind.Lamp => BlueprintPartKind.Lamp,

@@ -39,7 +39,7 @@ public sealed unsafe partial class GameWorld
         }
 
         var trailer = ActiveVehicle.Trailer;
-        _exchange.Open(ActiveVehicle.Definition.LoadsGoods ? ActiveVehicle.Cargo : null, trailer is { Definition.LoadsGoods: true } ? trailer.Cargo : null, site);
+        _exchange.Open(ActiveVehicle.TakesGoods ? ActiveVehicle.Cargo : null, trailer is { TakesGoods: true } ? trailer.Cargo : null, site);
         CargoPanel.Reset();
         _cargoTab = _exchange.HasDelivery ? CargoTab.Vehicle : CargoTab.Site;
         _cargoVehicle = ActiveVehicle;
@@ -77,7 +77,7 @@ public sealed unsafe partial class GameWorld
     /// <summary>The panel does not outlive what it is about: the vehicle, its trailer, the place, the driver at the wheel, the free cursor.</summary>
     private void SyncCargo()
     {
-        if (_exchange.IsOpen && (!AtTheWheel || ActiveVehicle != _cargoVehicle || ActiveVehicle.Trailer != _cargoTrailer || _player.Captured || !_active.IsUsable(_cargoPlace)))
+        if (_exchange.IsOpen && (!AtTheWheel || ActiveVehicle != _cargoVehicle || ActiveVehicle.Trailer != _cargoTrailer || _active.Fleet.AttachingTrailer || _player.Captured || !_active.IsUsable(_cargoPlace)))
         {
             CloseCargo();
         }
@@ -121,7 +121,7 @@ public sealed unsafe partial class GameWorld
             {
                 var bay = site.ToWorld(new Vector3(0f, 0f, -CargoBay.Middle));
                 _active.Fleet.Place(ActiveVehicle, new Vector2(bay.X, bay.Z), new Vector2(-site.Heading.Y, site.Heading.X));
-                ActiveVehicle.Cargo.FillTo(0.5f);
+                ActiveVehicle.Cargo.FillTo(ActiveVehicle.TakesGoods ? 0.5f : 0f);
                 _player.OnVehicleChanged();
                 _cargoStarts = true;
                 return;

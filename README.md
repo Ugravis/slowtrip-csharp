@@ -106,13 +106,14 @@ Rolling over: an anti-roll bar (`antiRoll`) holds the body up to the point where
 load like the springs. `rollAssist` takes a share of the overturning moment off, whole as long as half of the wheels are on the ground. Fully loaded, a road train
 or a semi-trailer takes full lock at 70 km/h; banks, obstacles and more speed still turn it over.
 
-Trailers: nine of them (`src/Slowtrip.App/Assets/Trailers`) wait in their own parking row, 15 m behind the vehicles. Each goes on the hitches made for it
+Trailers: ten of them (`src/Slowtrip.App/Assets/Trailers`) wait in their own parking row, 15 m behind the vehicles. Each goes on the hitches made for it
 (`Couplings.Accepts`), which says nothing of the power to pull it:
 
 | Trailer | Hitch | Fitted to |
 |---|---|---|
 | Compact, 0.9 t of goods | ball, or combined | compact SUV; combined on the independent pickup and the starting heavy pickup |
 | Utility, 4.5 t | hook, or combined | the other heavy pickup, 6x6 truck, 10x10; same combined ones |
+| Gooseneck camper, to live in, 0.3 t of goods | ball in the bed | the other heavy pickup, which keeps its hook |
 | Central-axle, 13 t, 2.87 m high inside | any hook, underslung or not | road train's 6x4 truck; every vehicle with a hook |
 | Curtain-sider semi, 24 t, 2.70 m high inside | standard fifth wheel | 4x2 road tractor; 4x2 low tractor |
 | Mega semi, 24 t, 3.00 m high inside | low fifth wheel | 4x2 low tractor |
@@ -129,6 +130,8 @@ trailer (`trailer_central_axle`: two air-sprung solid axles), 18.74 m in all, ea
 rails at `drawbarRoot`): not the utility trailer's.
 A fifth wheel that takes two heights rises for the higher one (`raisedHeight`). Behind the cab their frame is bare (`bareFrame`).
 A fifth wheel waits 7 cm lower and rises to attach; a drawbar goes up or down by 0.2 m at most to meet the hitch (`DrawbarPlay`), so that the trailer rides level.
+The gooseneck camper (`trailer_gooseneck_camper`) goes on a ball in the pickup's bed (`HitchKind.Gooseneck`), just ahead of the rear axle. The bed holds either goods or the trailer
+(`Vehicle.TakesGoods`, `Vehicle.BedTaken`): loaded, it cannot attach it, and says so (`VehicleFleet.TrailerBlocked`); attached, it takes no goods. The trailer's post waits over the tailgate and comes down on the ball (`Vehicle.PostFoot`).
 A trailer the vehicle has backed up to but has no hitch for says which one it needs, over its coupler and in the "Trailer" panel.
 
 Reverse until the hitch is within 0.6 m of the coupler and stop: E on the prompt, G, the "Trailer" panel (last of the left column) or the quick menu
@@ -184,14 +187,15 @@ The legend unfolds each layer into its parts: the eye hides, a click on the name
 also name the parts on the drawing. The centre of mass is a part like the others. Pointing at a part names it; a click isolates it; the bodywork counts as one. The parts are those of the game
 (`VehicleBlueprint`), so a new vehicle's JSON is enough to get its blueprint. `--blueprints` starts there.
 
-Vans: `van_cargo`, a panel van with four independent wheels and no option, its hold loaded like any other; and `van_camper_4x4`, the same one raised, 4x4 (independent in front, leaf
-axle behind) and fitted out to live in. On foot, E opens and closes its side and rear doors; one walks straight in by the side (the rear is its hold, under the bed). Inside, E works what you
+Vans: `van_cargo`, a panel van with four independent wheels and no option, its hold loaded like any other; and `van_camper_4x4`, the same one raised, 4x4 (solid axles, on coils in front, on leaves
+behind) and fitted out to live in. On foot, E opens and closes its side and rear doors; one walks straight in by the side (the rear is its hold, under the bed). Inside, E works what you
 face: shower door and water, tap, hob, ceiling light, and the driver's seat, which takes the wheel. At the wheel, Shift+C goes to the back. The outer doors move like the ramps of a car trailer
 (`SwingMotion`, shared with `RampMotion`): they stop and bounce on obstacles; the rear ones give way to what comes against them, fold back as far as half a turn, shake with the van's jolts, and come back; the sliding one, open, is part of the
 van for the physics (`VehicleInterior.SolidLeaves`). They close by themselves as the van drives off, never on somebody. The shower door swings through whoever
-is in its way, then eases them aside. `interior` in the JSON gives any plain-bodied vehicle such a room: floor, walls, `doors`, `windows` and `furniture` (`InteriorDefinition`). For the physics the rest of the body
+is in its way, then eases them aside. The gooseneck camper has such a room too, with a side door
+that swings outwards (`DoorKind.HingedSide`) and a double bed in its raised front (`AlcoveDefinition`): E climbs into it, crouched all the while (`Pedestrian.KeepLow`); walk off it to get down. Its goods go under the rear bench. Its bathroom is a long shower with a toilet and a basin in it. `interior` in the JSON gives any plain-bodied vehicle or trailer such a room: floor, walls, `doors`, `windows` and `furniture` (`InteriorDefinition`). For the physics the rest of the body
 stays one solid shape, drawn as one volume (`VanOutline`); only people on foot meet its walls, furniture and goods (`Vehicle.WalkColliders`, shown by F7). In the blueprints, the furniture is the last layer of the legend, which unfolds by sort.
-`--inside` starts in the van given by `--vehicle`, all open and on.
+`--inside` starts in the van given by `--vehicle`, or the trailer given by `--trailer`, all open and on.
 
 The quick menu (X held) offers everything a prompt does: doors and fittings, refuelling (which then goes on by itself until full), repairs, goods.
 

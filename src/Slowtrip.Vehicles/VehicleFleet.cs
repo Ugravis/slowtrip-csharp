@@ -86,6 +86,9 @@ public sealed class VehicleFleet
     /// <summary>The trailer <see cref="Active"/> has backed up to but has no hitch for; null when there is none, or nobody drives it.</summary>
     public Vehicle? TrailerIncompatible => Driving ? _coupler.FindIncompatible(Active, Trailers) : null;
 
+    /// <summary>The trailer <see cref="Active"/> has backed up to but cannot attach over the goods in its bed; null when there is none, or nobody drives it.</summary>
+    public Vehicle? TrailerBlocked => Driving ? _coupler.FindBlocked(Active, Trailers) : null;
+
     /// <summary><see cref="Active"/> can let its trailer go now.</summary>
     public bool CanDetachTrailer => Driving && _coupler.CanDetach(Active);
 

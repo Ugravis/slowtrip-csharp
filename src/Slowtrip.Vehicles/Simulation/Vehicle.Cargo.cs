@@ -22,6 +22,9 @@ public sealed partial class Vehicle
     /// <summary>What it carries. Change its contents at any time: the vehicle weighs them at its next step.</summary>
     public CargoHold Cargo { get; }
 
+    /// <summary>Goods can go in and out of it now: not in a bed that holds a gooseneck.</summary>
+    public bool TakesGoods => Definition.LoadsGoods && !BedTaken;
+
     /// <summary>Total mass, goods included, kg.</summary>
     public float Mass { get; private set; }
 

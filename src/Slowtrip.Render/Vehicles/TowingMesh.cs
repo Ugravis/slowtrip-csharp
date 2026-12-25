@@ -37,7 +37,7 @@ internal static class TowingMesh
         Ring(ref solid, world, center, 0.052f, 0.014f, BasicColor);
     }
 
-    /// <summary>What trailers go on: a ball or a hook at the end of a bar, or the plate of a fifth wheel.</summary>
+    /// <summary>What trailers go on: a ball or a hook at the end of a bar, a ball on the floor of a bed, or the plate of a fifth wheel.</summary>
     /// <param name="height">Of the point a trailer turns about: a plate on a lift goes up and down.</param>
     public static void AddHitch(ref PropMeshBuilder solid, VehicleDefinition d, HitchDefinition hitch, float height, in Matrix4x4 body)
     {
@@ -54,6 +54,14 @@ internal static class TowingMesh
                 solid.AddBox(Matrix4x4.CreateTranslation(side * 0.34f, foot + stand, at.Z) * body, new Vector3(0.05f, stand, 0.16f), DrumColor);
             }
 
+            return;
+        }
+
+        if (hitch.Kind == HitchKind.Gooseneck)
+        {
+            var plate = new Vector3(0.15f, 0.01f, 0.15f);
+            solid.AddBox(Matrix4x4.CreateTranslation(at with { Y = d.Cargo.Bottom + plate.Y }) * body, plate, HitchColor);
+            Ball(ref solid, at, height - d.Cargo.Bottom, body);
             return;
         }
 

@@ -20,6 +20,9 @@ public enum HitchKind
     /// </summary>
     UnderslungHook,
 
+    /// <summary>Ball on the floor of a pickup's bed, about over its rear axle. The bed then holds either goods or the trailer.</summary>
+    Gooseneck,
+
     /// <summary>Fifth wheel of low tractors: large volume semi-trailers, their floor close to the ground.</summary>
     LowFifthWheel,
 
@@ -44,6 +47,9 @@ public enum CouplingKind
 
     /// <summary>The eye of a long drawbar, low enough to go under the tail of a truck: for any hook.</summary>
     LowDrawbar,
+
+    /// <summary>A post under a raised front, that comes down on the ball in a pickup's bed.</summary>
+    Gooseneck,
     LowKingpin,
     StandardKingpin,
     HighKingpin,
@@ -58,6 +64,7 @@ public static class Couplings
         CouplingKind.Ball => hitch is HitchKind.Ball or HitchKind.Combined,
         CouplingKind.Hook => hitch is HitchKind.Hook or HitchKind.Combined,
         CouplingKind.LowDrawbar => hitch is HitchKind.Hook or HitchKind.Combined or HitchKind.UnderslungHook,
+        CouplingKind.Gooseneck => hitch is HitchKind.Gooseneck,
         CouplingKind.LowKingpin => hitch is HitchKind.LowFifthWheel or HitchKind.LowStandardFifthWheel,
         CouplingKind.StandardKingpin => hitch is HitchKind.StandardFifthWheel or HitchKind.LowStandardFifthWheel or HitchKind.StandardHighFifthWheel,
         _ => hitch is HitchKind.HighFifthWheel or HitchKind.StandardHighFifthWheel,
@@ -65,7 +72,8 @@ public static class Couplings
 
     public static bool IsFifthWheel(this HitchKind hitch) => hitch >= HitchKind.LowFifthWheel;
 
-    public static bool IsKingpin(this CouplingKind coupling) => coupling >= CouplingKind.LowKingpin;
+    /// <summary>It is pulled from ahead of its body. The others rest their front on what tows them.</summary>
+    public static bool HasDrawbar(this CouplingKind coupling) => coupling <= CouplingKind.LowDrawbar;
 
     /// <summary>A fifth wheel on a lift, that takes two heights.</summary>
     public static bool IsLifted(this HitchKind hitch) => hitch is HitchKind.LowStandardFifthWheel or HitchKind.StandardHighFifthWheel;
@@ -76,13 +84,14 @@ public static class Couplings
     /// <summary>
     /// Most the trailer turns each way, degrees: about the vertical, nose up or down, and to a side. A fifth wheel's
     /// plate rocks fore and aft but hardly sideways: tractor and trailer lean together. A low drawbar has the truck's tail
-    /// just above it, and a tall trailer behind it: freer, a trailer folded by reversing tips over.
+    /// just above it, and a tall trailer behind it: freer, a trailer folded by reversing tips over. A gooseneck's front has the sides of the bed just under it.
     /// </summary>
     public static (float Yaw, float Pitch, float Roll) Freedom(this CouplingKind coupling) => coupling switch
     {
         CouplingKind.Ball => (85f, 30f, 25f),
         CouplingKind.Hook => (85f, 35f, 60f),
         CouplingKind.LowDrawbar => (70f, 12f, 12f),
+        CouplingKind.Gooseneck => (90f, 11f, 8f),
         _ => (100f, 15f, 5f),
     };
 }
@@ -123,6 +132,9 @@ public enum TrailerBody
 
     /// <summary>A bare floor for vehicles, with ramps (<see cref="TrailerDefinition.Deck"/>).</summary>
     Deck,
+
+    /// <summary>Closed walls around a room people walk in (<see cref="VehicleDefinition.Interior"/>).</summary>
+    Caravan,
 }
 
 /// <summary>What makes a <see cref="VehicleDefinition"/> a trailer: no engine nor driver, a coupler and legs to stand on.</summary>
@@ -148,14 +160,14 @@ public sealed record TrailerDefinition
 
     /// <summary>Where its deep frame rails start, distance ahead of the origin: at the legs of a semi-trailer, shallow over the tractor.</summary>
     public float FrameFront(ChassisDefinition chassis) =>
-        Coupling.IsKingpin() ? Legs.Forward : chassis.BodyForward + (chassis.Length * 0.5f) - ChassisDefinition.FrameInset;
+        !Coupling.HasDrawbar() ? Legs.Forward : chassis.BodyForward + (chassis.Length * 0.5f) - ChassisDefinition.FrameInset;
 
     /// <summary>Most a drawbar is raised or lowered to meet a hitch, m: the trailer rides level behind vehicles of different heights.</summary>
     public const float DrawbarPlay = 0.2f;
 
     /// <summary>How far its drawbar goes up (or down) for a hitch at <paramref name="hitchHeight"/>. A semi-trailer has none.</summary>
     public float DrawbarShift(float hitchHeight) =>
-        !Coupling.IsKingpin() ? Math.Clamp(hitchHeight - CouplerHeight, -DrawbarPlay, DrawbarPlay) : 0f;
+        Coupling.HasDrawbar() ? Math.Clamp(hitchHeight - CouplerHeight, -DrawbarPlay, DrawbarPlay) : 0f;
 
     /// <summary>In vehicle space, its drawbar level.</summary>
     public Vector3 Coupler => new(0f, CouplerHeight, -CouplerForward);

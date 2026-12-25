@@ -103,12 +103,20 @@ public static class TrailerHud
 
         var driven = vehicle == fleet.Active;
         var nearby = driven ? fleet.TrailerNearby : null;
-        var incompatible = driven && nearby == null ? fleet.TrailerIncompatible : null;
+        var blocked = driven && nearby == null ? fleet.TrailerBlocked : null;
+        var incompatible = driven && nearby == null && blocked == null ? fleet.TrailerIncompatible : null;
         // Two lines whatever is near: the column would jump as a trailer comes and goes.
         if (nearby != null)
         {
             DrawShortName(nearby, catalog);
             DrawWeight(nearby, buf);
+        }
+        else if (blocked != null)
+        {
+            DrawShortName(blocked, catalog);
+            ImGui.PushStyleColor(ImGuiCol.Text, UiTheme.Warning);
+            ImGui.TextUnformatted(UiText.Text(TextId.TrailerBedLoaded));
+            ImGui.PopStyleColor();
         }
         else if (incompatible != null)
         {
@@ -127,7 +135,7 @@ public static class TrailerHud
         ImGui.EndDisabled();
         if (!possible)
         {
-            UiWidgets.Tooltip(UiText.Text(nearby != null ? TextId.TrailerStopFirst : incompatible != null ? TextId.TrailerIncompatible : TextId.TrailerTooFar), ImGuiHoveredFlags.AllowWhenDisabled);
+            UiWidgets.Tooltip(UiText.Text(nearby != null ? TextId.TrailerStopFirst : blocked != null ? TextId.TrailerBedLoaded : incompatible != null ? TextId.TrailerIncompatible : TextId.TrailerTooFar), ImGuiHoveredFlags.AllowWhenDisabled);
         }
 
         return clicked;

@@ -11,7 +11,7 @@ namespace Slowtrip.Vehicles.Tests;
 
 public class TrailerTests
 {
-    public static readonly string[] AllTrailers = ["trailer_compact", "trailer_utility", "trailer_central_axle", "semi_curtain", "semi_mega", "semi_tanker"];
+    public static readonly string[] AllTrailers = ["trailer_compact", "trailer_utility", "trailer_central_axle", "trailer_gooseneck_camper", "semi_curtain", "semi_mega", "semi_tanker"];
 
     /// <summary>Every trailer behind a vehicle made for it, and every hitch used.</summary>
     public static TheoryData<string, string> Pairs => new()
@@ -20,6 +20,7 @@ public class TrailerTests
         { "pickup_ifs", "trailer_compact" },
         { "pickup_ifs", "trailer_utility" },
         { "pickup_hd_ifs_leaf", "trailer_utility" },
+        { "pickup_hd_ifs_leaf", "trailer_gooseneck_camper" },
         { "truck_6x6", "trailer_utility" },
         { "military_10x10", "trailer_utility" },
         { "tractor_4x2", "semi_curtain" },
@@ -36,6 +37,7 @@ public class TrailerTests
     [InlineData(HitchKind.Hook, "Hook LowDrawbar")]
     [InlineData(HitchKind.Combined, "Ball Hook LowDrawbar")]
     [InlineData(HitchKind.UnderslungHook, "LowDrawbar")]
+    [InlineData(HitchKind.Gooseneck, "Gooseneck")]
     [InlineData(HitchKind.LowFifthWheel, "LowKingpin")]
     [InlineData(HitchKind.HighFifthWheel, "HighKingpin")]
     [InlineData(HitchKind.StandardFifthWheel, "StandardKingpin")]
@@ -69,6 +71,7 @@ public class TrailerTests
     [InlineData("semi_mega")]
     [InlineData("semi_tanker")]
     [InlineData("trailer_central_axle")]
+    [InlineData("trailer_gooseneck_camper")]
     public void Alone_StandsLevelOnItsLegsThenSleeps(string id)
     {
         using var world = new TestWorld();
@@ -154,6 +157,7 @@ public class TrailerTests
     [InlineData("tractor_6x4", "semi_tanker")]
     [InlineData("tractor_low", "semi_mega")]
     [InlineData("rigid_6x4", "trailer_central_axle")]
+    [InlineData("pickup_hd_ifs_leaf", "trailer_gooseneck_camper")]
     public void Reversing_AtFullLock_JackknifesWithoutBlowingUp(string vehicle, string trailer)
     {
         using var world = new TestWorld();
@@ -221,6 +225,8 @@ public class TrailerTests
     [InlineData("rigid_6x4", "trailer_central_axle", 70f)]
     [InlineData("pickup_hd_ifs_leaf", "trailer_utility", 25f)]
     [InlineData("pickup_hd_ifs_leaf", "trailer_utility", 60f)]
+    [InlineData("pickup_hd_ifs_leaf", "trailer_gooseneck_camper", 25f)]
+    [InlineData("pickup_hd_ifs_leaf", "trailer_gooseneck_camper", 60f)]
     public void Loaded_AtFullLock_StaysUpright(string vehicle, string trailer, float kmh)
     {
         using var world = new TestWorld();
@@ -547,7 +553,7 @@ public class TrailerTests
         var trailer = world.Spawn(TestWorld.LoadTrailer(id));
         var d = trailer.Definition;
         Assert.True(Covered(new Vector3(0.44f, (d.FrameTop + d.FrameBottom) * 0.5f, 0f)));
-        if (!d.Trailer!.Coupling.IsKingpin())
+        if (d.Trailer!.Coupling.HasDrawbar())
         {
             // Half way along each beam, and nothing between them.
             var middle = Vector3.Lerp(new Vector3(0.445f, d.FrameTop - 0.05f, -d.Trailer.FrameFront(d.Chassis)), d.Trailer.Coupler, 0.4f);
@@ -598,6 +604,7 @@ public class TrailerTests
     [Theory]
     [InlineData("tractor_6x4", "semi_mega", 3.2f)] // Its tail meets the nose of the low trailer.
     [InlineData("pickup_ifs", "semi_curtain", 0.5f)]
+    [InlineData("pickup_hd_coil_leaf", "trailer_gooseneck_camper", 0.5f)]
     [InlineData("tractor_4x2", "trailer_compact", 0.5f)]
     [InlineData("rigid_6x4", "trailer_utility", 0.5f)] // Its drawbar is too high to go under the truck.
     public void IncompatibleTrailer_IsReportedOnceBodiesAreClose(string vehicle, string trailer, float gap)
@@ -636,7 +643,7 @@ public class TrailerTests
     }
 
     /// <summary>The vehicle at the origin facing -Z, the trailer behind it with its coupler <paramref name="gap"/> m short of the hitch.</summary>
-    private static VehicleFleet Create(TestWorld world, string vehicle, string trailer, float gap, float side)
+    internal static VehicleFleet Create(TestWorld world, string vehicle, string trailer, float gap, float side)
     {
         VehicleDefinition[] vehicles = [TestWorld.Load(vehicle)];
         VehicleDefinition[] trailers = [TestWorld.LoadTrailer(trailer)];
@@ -684,7 +691,7 @@ public class TrailerTests
         return (fleet, tow, towed, winch);
     }
 
-    private static VehicleFleet Attached(TestWorld world, string vehicle, string trailer)
+    internal static VehicleFleet Attached(TestWorld world, string vehicle, string trailer)
     {
         var fleet = Create(world, vehicle, trailer, gap: 0.3f, side: 0f);
         Run(world, fleet, 4f);
@@ -694,7 +701,7 @@ public class TrailerTests
         return fleet;
     }
 
-    private static void Run(TestWorld world, VehicleFleet fleet, float seconds)
+    internal static void Run(TestWorld world, VehicleFleet fleet, float seconds)
     {
         _ = world;
         for (var i = 0; i < (int)MathF.Round(seconds / TestWorld.Step); i++)
@@ -714,7 +721,7 @@ public class TrailerTests
         return load;
     }
 
-    private static float JointGap(Vehicle tow)
+    internal static float JointGap(Vehicle tow)
     {
         var trailer = tow.Trailer!;
         var definition = trailer.Definition.Trailer!;
@@ -724,7 +731,7 @@ public class TrailerTests
     }
 
     /// <summary>Degrees between its up axis and the vertical.</summary>
-    private static float Lean(Vehicle vehicle) =>
+    internal static float Lean(Vehicle vehicle) =>
         MathF.Acos(Math.Clamp(Vector3.Transform(Vector3.UnitY, vehicle.Body.Rotation).Y, -1f, 1f)) * (180f / MathF.PI);
 
     private static void AssertLevel(Vehicle vehicle, float degrees) => Assert.InRange(Lean(vehicle), 0f, degrees);
