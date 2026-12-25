@@ -132,6 +132,15 @@ public static unsafe class LucideIcons
     /// <summary>Infinity: a stock without limit.</summary>
     public static ReadOnlySpan<byte> Infinity => "\uE1E7"u8;
 
+    /// <summary>Two links of a chain (link-2): attach a trailer.</summary>
+    public static ReadOnlySpan<byte> Link => "\uE103"u8;
+
+    /// <summary>The same, crossed out (link-2-off): detach it.</summary>
+    public static ReadOnlySpan<byte> Unlink => "\uE104"u8;
+
+    /// <summary>Shipping container: goods of a trailer.</summary>
+    public static ReadOnlySpan<byte> Container => "\uE4D5"u8;
+
     /// <summary>Drafting compass: blueprints.</summary>
     public static ReadOnlySpan<byte> DraftingCompass => "\uE527"u8;
 

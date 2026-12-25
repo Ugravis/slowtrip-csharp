@@ -20,6 +20,7 @@
     <EmbeddedResource Include="Assets/Locales/*.json" LogicalName="Locales/%(Filename)%(Extension)" />
     <!-- Vehicle definitions (see Vehicles/VehicleCatalog.cs). -->
     <EmbeddedResource Include="Assets/Vehicles/*.json" LogicalName="Vehicles/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Assets/Trailers/*.json" LogicalName="Trailers/%(Filename)%(Extension)" />
   </ItemGroup>
   <ItemGroup>
     <!-- Shipped next to the executable: the game's license and those of everything it embeds. -->

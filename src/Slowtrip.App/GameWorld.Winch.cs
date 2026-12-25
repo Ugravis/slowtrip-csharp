@@ -133,11 +133,11 @@ public sealed unsafe partial class GameWorld
         _hookedCount = 0;
         if (AtTheWheel)
         {
-            foreach (var vehicle in _active.Fleet.Vehicles)
+            foreach (var vehicle in _active.Fleet.All)
             {
                 foreach (var winch in vehicle.Winches)
                 {
-                    if (winch.Target.Vehicle == ActiveVehicle && _hookedCount < MaxHooked)
+                    if (winch.Target.Vehicle is { } hooked && (hooked == ActiveVehicle || hooked.TowedBy == ActiveVehicle) && _hookedCount < MaxHooked)
                     {
                         _hooked[_hookedCount++] = winch;
                     }
@@ -232,7 +232,7 @@ public sealed unsafe partial class GameWorld
                 : key;
         }
 
-        foreach (var vehicle in _active.Fleet.Vehicles)
+        foreach (var vehicle in _active.Fleet.All)
         {
             foreach (var winch in vehicle.Winches)
             {
@@ -278,7 +278,7 @@ public sealed unsafe partial class GameWorld
         return true;
     }
 
-    private void PrepareCables(float alpha) => _cables.Build(_active.Fleet.Vehicles, _active.Physics, alpha);
+    private void PrepareCables(float alpha) => _cables.Build(_active.Fleet.All, _active.Physics, alpha);
 
     /// <summary>Anchor marks, then the panel, whose buttons act like their keys, then the cables of other vehicles.</summary>
     private void DrawWinchUi(in Camera camera)
@@ -290,7 +290,7 @@ public sealed unsafe partial class GameWorld
         if (winches.Length > 0 && (aiming >= 0 || _devPanel.ShowAnchors))
         {
             var winch = winches[aiming >= 0 ? aiming : BitOperations.TrailingZeroCount(_winchPanel.Selected)];
-            _anchorSelector.Update(winch, _active.Fleet.Vehicles, _active.Anchors);
+            _anchorSelector.Update(winch, _active.Fleet.All, _active.Anchors);
             var candidates = _anchorSelector.Candidates;
             if (_devPanel.ShowAnchors)
             {

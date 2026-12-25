@@ -7,7 +7,7 @@ using Slowtrip.Vehicles.Simulation;
 namespace Slowtrip.App.Gui;
 
 /// <summary>
-/// Driving HUD, bottom centre, one compact row: vehicle name | mass | speed | engine, parking-brake
+/// Driving HUD, bottom centre, one compact row: vehicle name | mass, and with its trailer | speed | engine, parking-brake
 /// and headlight lights, blueprint button; the first two blink when the driver asks to move but they forbid it. Every
 /// element is centred on the same line, with the same space between neighbours. The lights are
 /// buttons, like their keys. Allocation-free.
@@ -46,9 +46,14 @@ public static unsafe class VehicleHud
             var space = UiTheme.Scaled(Space);
             var gap = 2f * space; // Between grouped elements, a divider in the middle.
             var height = MathF.Max(chip, ImGui.GetTextLineHeight());
-            Span<byte> mass = stackalloc byte[16];
+            Span<byte> mass = stackalloc byte[48];
             Span<byte> speed = stackalloc byte[16];
             System.Text.Unicode.Utf8.TryWrite(mass, $"{vehicle.Mass / 1000f:F1} t", out var massLength);
+            if (vehicle.Trailer != null)
+            {
+                System.Text.Unicode.Utf8.TryWrite(mass, $"{vehicle.Mass / 1000f:F1} t · {UiText.Text(TextId.HudTotalMass)} {vehicle.TotalMass / 1000f:F1} t", out massLength);
+            }
+
             var kmh = MathF.Round(MathF.Abs(vehicle.ForwardSpeed) * 3.6f);
             System.Text.Unicode.Utf8.TryWrite(speed, $"{kmh:F0} km/h", out var speedLength);
             var speedText = speed[..speedLength];

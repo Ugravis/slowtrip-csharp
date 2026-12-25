@@ -7,7 +7,7 @@ using Slowtrip.Sim.Cargo;
 namespace Slowtrip.App.Gui;
 
 /// <summary>
-/// What the driven vehicle carries, last in the left column: how full it is (<see cref="CargoGauge"/>), which limit is reached if any,
+/// What the driven vehicle carries, in the left column: how full it is (<see cref="CargoGauge"/>), which limit is reached if any,
 /// and the goods, kind by kind, with their weight. Allocation-free.
 /// </summary>
 public static class CargoHud
@@ -21,22 +21,28 @@ public static class CargoHud
     {
         if (HudPanel.Begin("hud-cargo"u8, TextId.HudCargo))
         {
-            var width = UiTheme.Scaled(UiTheme.HudPanelWidth);
-            CargoGauge.Draw(hold, width);
-            if (hold.VolumeFull || hold.WeightFull)
-            {
-                ImGui.PushStyleColor(ImGuiCol.Text, UiTheme.DangerHovered);
-                ImGui.TextUnformatted(UiText.Text(hold.WeightFull ? TextId.CargoWeightFull : TextId.CargoVolumeFull));
-                ImGui.PopStyleColor();
-            }
-
-            ImGui.Dummy(new Vector2(0f, UiTheme.Scaled(ListGap) - ImGui.GetStyle().ItemSpacing.Y));
-            ImGui.PushFont(UiFonts.Regular, UiFonts.Size * ListScale);
-            DrawGoods(hold.Contents, width);
-            ImGui.PopFont();
+            DrawHold(hold);
         }
 
         HudPanel.End();
+    }
+
+    /// <summary>What goes in the panel: also part of a trailer's (<see cref="TrailerHud"/>).</summary>
+    public static void DrawHold(CargoHold hold)
+    {
+        var width = UiTheme.Scaled(UiTheme.HudPanelWidth);
+        CargoGauge.Draw(hold, width);
+        if (hold.VolumeFull || hold.WeightFull)
+        {
+            ImGui.PushStyleColor(ImGuiCol.Text, UiTheme.DangerHovered);
+            ImGui.TextUnformatted(UiText.Text(hold.WeightFull ? TextId.CargoWeightFull : TextId.CargoVolumeFull));
+            ImGui.PopStyleColor();
+        }
+
+        ImGui.Dummy(new Vector2(0f, UiTheme.Scaled(ListGap) - ImGui.GetStyle().ItemSpacing.Y));
+        ImGui.PushFont(UiFonts.Regular, UiFonts.Size * ListScale);
+        DrawGoods(hold.Contents, width);
+        ImGui.PopFont();
     }
 
     private static void DrawGoods(CargoStock goods, float width)

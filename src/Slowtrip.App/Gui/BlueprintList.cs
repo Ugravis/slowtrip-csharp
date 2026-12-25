@@ -147,7 +147,12 @@ internal static unsafe class BlueprintList
         var c = d.Chassis;
         var front = c.BodyForward + (c.Length * 0.5f);
         var thickness = MathF.Max(1f, UiTheme.Scaled(1f));
-        Box(c.BodyForward, c.Length, d.BodyBottom, c.BeltHeight);
+        Box(c.LowerForward, c.LowerLength, d.BodyBottom, c.BeltHeight);
+        if (c.BareFrame > 0f)
+        {
+            Box(c.BodyForward - ((c.Length - c.BareFrame) * 0.5f), c.BareFrame, d.FrameBottom, d.FrameTop);
+        }
+
         Box(c.BodyForward + c.CabForward, c.CabLength, c.BeltHeight, c.Height);
         foreach (var box in c.Boxes)
         {

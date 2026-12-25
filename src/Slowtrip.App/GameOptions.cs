@@ -30,6 +30,12 @@ public sealed record GameOptions(MapKind Map, ulong Seed)
     /// <summary>Starts at the Lab's supply depot, half loaded, with the cargo panel open (benchmarks, dev).</summary>
     public bool StartAtCargo { get; init; }
 
+    /// <summary>Id of the vehicle to start in, instead of the usual one (benchmarks, dev).</summary>
+    public string? StartVehicle { get; init; }
+
+    /// <summary>Id of a trailer to start with, attached to that vehicle or to the first that can tow it (benchmarks, dev).</summary>
+    public string? StartWithTrailer { get; init; }
+
     /// <summary>Starts with the ignition on (benchmarks, dev).</summary>
     public bool StartEngine { get; init; }
 
