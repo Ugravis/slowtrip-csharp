@@ -9,6 +9,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Slowtrip.Vehicles/Slowtrip.Vehicles.csproj" />
+    <ProjectReference Include="..\..\src\Slowtrip.Gameplay\Slowtrip.Gameplay.csproj" />
   </ItemGroup>
   <ItemGroup>
     <!-- The game's vehicle definitions, tested as shipped. -->
