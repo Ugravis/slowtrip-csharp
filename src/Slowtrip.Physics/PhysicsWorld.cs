@@ -54,6 +54,9 @@ public readonly record struct ColliderBox(Vector3 Center, Vector3 HalfExtents)
     /// So do the wheel boxes under a floor: squashed tires reach down to them.
     /// </summary>
     public bool CarriesWheels { get; init; }
+
+    /// <summary>For people on foot: they walk up its top face and stand on it, however steep, as on stairs.</summary>
+    public bool Stairs { get; init; }
 }
 
 /// <summary>Shape and mass of a dynamic body, in body space (origin at the body position).</summary>
@@ -94,6 +97,10 @@ public sealed class PhysicsWorld : IDisposable
     private readonly List<PhysicsBody> _dynamicBodies = [];
     private readonly List<PhysicsJoint> _joints = [];
     private readonly List<WheelShape> _wheelShapes = [];
+    private readonly List<BoxProbe> _probes = [];
+    private readonly ShapeCastSettings _overlapSettings = new() { BackFaceModeTriangles = BackFaceMode.CollideWithBackFaces, BackFaceModeConvex = BackFaceMode.CollideWithBackFaces }; // Whichever way it lies.
+    private readonly ObstacleLayerFilter _obstacles = new();
+    private readonly OtherBodies _others = new();
     private readonly ShapeCastSettings _castSettings = new() { ReturnDeepestPoint = true };
 
     public PhysicsWorld(int maxBodies = 8192)
@@ -463,6 +470,37 @@ public sealed class PhysicsWorld : IDisposable
         return shape;
     }
 
+    /// <summary>A box to look for obstacles with (<see cref="Overlaps"/>), owned by the world.</summary>
+    public BoxProbe CreateBoxProbe(Vector3 halfExtents)
+    {
+        var probe = new BoxProbe(halfExtents);
+        _probes.Add(probe);
+        return probe;
+    }
+
+    /// <summary>
+    /// Whether a box placed there meets the static world or a vehicle, but for <paramref name="except"/> and
+    /// <paramref name="exceptToo"/>. Loose props do not count. Allocation-free.
+    /// </summary>
+    public unsafe bool Overlaps(BoxProbe probe, Vector3 position, Quaternion rotation, PhysicsBody except, PhysicsBody? exceptToo = null)
+    {
+        var transform = Matrix4x4.CreateFromQuaternion(rotation);
+        transform.Translation = position;
+        var offset = Vector3.Zero;
+        var direction = new Vector3(0f, 1e-3f, 0f); // As good as still.
+        var met = false;
+        (_others.Except, _others.ExceptToo) = (except.Id, exceptToo?.Id ?? except.Id);
+        _system.NarrowPhaseQueryNoLock.CastShape(probe.Shape, in transform, in direction, _overlapSettings, in offset, &OnOverlap, (IntPtr)(&met), null!, _obstacles, _others, null!);
+        return met;
+    }
+
+    [System.Runtime.InteropServices.UnmanagedCallersOnly]
+    private static unsafe float OnOverlap(IntPtr context, ShapeCastResult* result)
+    {
+        *(bool*)context = true;
+        return 0f;
+    }
+
     /// <summary>
     /// Sweeps <paramref name="wheel"/> along <paramref name="direction"/> (which carries the sweep
     /// length) against static geometry only. <paramref name="rotation"/> orients the wheel (its axle
@@ -599,6 +637,12 @@ public sealed class PhysicsWorld : IDisposable
         }
 
         _wheelShapes.Clear();
+        foreach (var probe in _probes)
+        {
+            probe.Shape.Dispose();
+        }
+
+        _probes.Clear();
         while (_joints.Count > 0)
         {
             DestroyJoint(_joints[^1]);
@@ -627,6 +671,8 @@ public sealed class PhysicsWorld : IDisposable
         _pairFilter.Dispose();
         _staticOnly.Dispose();
         _groundLayers.Dispose();
+        _obstacles.Dispose();
+        _others.Dispose();
         _carriers.Dispose();
         _wheelBoxes.Dispose();
     }
@@ -659,6 +705,23 @@ public sealed class PhysicsWorld : IDisposable
     private sealed class GroundLayerFilter : ObjectLayerFilter
     {
         protected override bool ShouldCollide(ObjectLayer layer) => layer == PhysicsLayers.Static || layer == PhysicsLayers.Platforms;
+    }
+
+    /// <summary>The static layer and the vehicles.</summary>
+    private sealed class ObstacleLayerFilter : ObjectLayerFilter
+    {
+        protected override bool ShouldCollide(ObjectLayer layer) => layer == PhysicsLayers.Static || layer == PhysicsLayers.Moving;
+    }
+
+    private sealed class OtherBodies : BodyFilter
+    {
+        public BodyID Except { get; set; }
+
+        public BodyID ExceptToo { get; set; }
+
+        protected override bool ShouldCollide(BodyID bodyID) => bodyID != Except && bodyID != ExceptToo;
+
+        protected override bool ShouldCollideLocked(Body body) => true;
     }
 
     /// <summary>Leaves out the platforms of the bodies a <see cref="GroundScope"/> excepts.</summary>
