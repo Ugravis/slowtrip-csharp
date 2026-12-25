@@ -270,6 +270,14 @@ public sealed record BodyBoxDefinition
 
     /// <summary>Distance of its centre ahead of the origin (negative behind).</summary>
     public required float Forward { get; init; }
+
+    /// <summary>Dev visual: curtains along its sides, on the posts that hold its roof (<see cref="CurtainBays"/>).</summary>
+    public bool Curtain { get; init; }
+
+    /// <summary>How many bays the posts of a curtain-sided body divide its length into.</summary>
+    public static int CurtainBays(float length) => (int)MathF.Ceiling(length / LongestBay);
+
+    private const float LongestBay = 3.5f;
 }
 
 public enum SuspensionKind
@@ -388,8 +396,8 @@ public sealed record SuspensionDefinition
     /// <summary>Independent only: distance from the centreline to the wishbones' pivots.</summary>
     public float ArmPivot { get; set; } = 0.49f;
 
-    /// <summary>Anti-roll bar rate, N/m of left-right travel difference.</summary>
-    public float AntiRoll { get; init; }
+    /// <summary>Anti-roll bar rate, N/m of left-right travel difference, empty: it stiffens with the springs under a load.</summary>
+    public float AntiRoll { get; set; }
 
     /// <summary>
     /// Height above the ground where tire side forces reach the body (roll centre: Panhard rod or leaves on

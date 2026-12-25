@@ -340,10 +340,11 @@ public sealed class VehicleFleet
         }
     }
 
-    /// <summary>A trailer is centred in its slot, drawbar included.</summary>
+    /// <summary>The middle of its length, drawbar included, on the middle of the slot: its origin is between its axles, which may be far from it.</summary>
     private Vector3 ParkedPosition(int slot, VehicleDefinition definition)
     {
-        var c = slot < _drivable ? Parking.SlotCenters[slot] : TrailerParking!.SlotCenters[slot - _drivable] - new Vector2(0f, definition.Trailer!.MiddleForward(definition.Chassis));
+        var middle = definition.Trailer?.MiddleForward(definition.Chassis) ?? definition.Chassis.BodyForward;
+        var c = (slot < _drivable ? Parking.SlotCenters[slot] : TrailerParking!.SlotCenters[slot - _drivable]) - new Vector2(0f, middle);
         return new Vector3(c.X, GroundHeight(c.X, c.Y) + SpawnLift, c.Y);
     }
 }

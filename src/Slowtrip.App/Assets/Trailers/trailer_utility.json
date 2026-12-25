@@ -19,16 +19,16 @@
   "axles": [
     {
       "forward": 0.5, "track": 1.78, "brakeTorque": 4200, "handbrakeTorque": 3500, "ratedLoad": 3300,
-      "suspension": { "kind": "SolidAxle", "spring": "Leaf", "stiffness": 60000, "damping": 4800, "travel": 0.22, "rollCenterHeight": 0.6, "springTrack": 1.1, "leafLength": 1.1, "leafWidth": 0.08 },
+      "suspension": { "kind": "SolidAxle", "spring": "Leaf", "stiffness": 60000, "damping": 4800, "travel": 0.22, "rollCenterHeight": 0.6, "springTrack": 1.1, "leafLength": 1.1, "leafWidth": 0.08, "antiRoll": 60000 },
       "wheel": { "radius": 0.42, "width": 0.28, "inertia": 4, "rimRadius": 0.22 }
     },
     {
       "forward": -0.5, "track": 1.78, "brakeTorque": 4200, "handbrakeTorque": 3500, "ratedLoad": 3300,
-      "suspension": { "kind": "SolidAxle", "spring": "Leaf", "stiffness": 60000, "damping": 4800, "travel": 0.22, "rollCenterHeight": 0.6, "springTrack": 1.1, "leafLength": 1.1, "leafWidth": 0.08 },
+      "suspension": { "kind": "SolidAxle", "spring": "Leaf", "stiffness": 60000, "damping": 4800, "travel": 0.22, "rollCenterHeight": 0.6, "springTrack": 1.1, "leafLength": 1.1, "leafWidth": 0.08, "antiRoll": 60000 },
       "wheel": { "radius": 0.42, "width": 0.28, "inertia": 4, "rimRadius": 0.22 }
     }
   ],
   "cargo": { "maxWeight": 4500, "length": 4.4, "width": 2.05, "bottom": 1.0, "top": 2.2, "forward": 0.2 },
-  "handling": { "rollAssist": 0.2 },
+  "handling": { "rollAssist": 0.35 },
   "tire": { "lateralStiffness": 14, "ratedDeflection": 0.03, "treadDepth": 0.02 }
 }

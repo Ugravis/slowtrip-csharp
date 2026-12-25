@@ -10,7 +10,7 @@ namespace Slowtrip.Vehicles.Tests;
 public class FuelTests
 {
     private static readonly string[] Ids =
-        ["suv_compact", "pickup_ifs", "pickup_hd_ifs_leaf", "pickup_hd_coil_leaf", "race_gt3", "truck_6x6", "military_10x10", "tractor_4x2", "tractor_6x4", "tractor_low"];
+        ["suv_compact", "pickup_ifs", "pickup_hd_ifs_leaf", "pickup_hd_coil_leaf", "race_gt3", "truck_6x6", "military_10x10", "tractor_4x2", "tractor_6x4", "tractor_low", "rigid_6x4"];
 
     private static readonly FuelDefinition Fuel = TestWorld.Load("pickup_ifs").Fuel;
 

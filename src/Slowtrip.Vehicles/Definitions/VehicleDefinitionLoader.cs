@@ -203,6 +203,12 @@ public static class VehicleDefinitionLoader
             throw new InvalidDataException($"{d.Id}: the legs need 0 <= offset <= width / 2 and 0 < raisedHeight < top.");
         }
 
+        if ((trailer.Coupling == CouplingKind.LowDrawbar) != (trailer.DrawbarRoot != null)
+            || (trailer.DrawbarRoot is { } root && (root.Height <= 0f || root.Height >= d.FrameBottom || root.Forward >= trailer.CouplerForward || root.Forward > trailer.FrameFront(d.Chassis))))
+        {
+            throw new InvalidDataException($"{d.Id}: a low drawbar, and only it, has a drawbarRoot, under the rails and behind the coupler.");
+        }
+
         if ((trailer.Body == TrailerBody.Tank) != (d.Cargo.Liquid != null))
         {
             throw new InvalidDataException($"{d.Id}: a tank body, and only it, has a cargo.liquid.");

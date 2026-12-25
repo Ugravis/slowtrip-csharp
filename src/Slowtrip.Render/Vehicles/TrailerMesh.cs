@@ -34,7 +34,7 @@ internal static class TrailerMesh
     {
         switch (trailer.Coupling)
         {
-            case CouplingKind.Ball or CouplingKind.Hook:
+            case CouplingKind.Ball or CouplingKind.Hook or CouplingKind.LowDrawbar:
                 // At the end of the drawbar, part of the frame: what goes on the ball or in the hook.
                 if (trailer.Coupling == CouplingKind.Ball)
                 {

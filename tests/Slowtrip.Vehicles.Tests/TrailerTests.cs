@@ -11,7 +11,7 @@ namespace Slowtrip.Vehicles.Tests;
 
 public class TrailerTests
 {
-    public static readonly string[] AllTrailers = ["trailer_compact", "trailer_utility", "semi_curtain", "semi_mega", "semi_tanker"];
+    public static readonly string[] AllTrailers = ["trailer_compact", "trailer_utility", "trailer_central_axle", "semi_curtain", "semi_mega", "semi_tanker"];
 
     /// <summary>Every trailer behind a vehicle made for it, and every hitch used.</summary>
     public static TheoryData<string, string> Pairs => new()
@@ -27,12 +27,15 @@ public class TrailerTests
         { "tractor_6x4", "semi_tanker" },
         { "tractor_low", "semi_curtain" },
         { "tractor_low", "semi_mega" },
+        { "rigid_6x4", "trailer_central_axle" },
+        { "truck_6x6", "trailer_central_axle" },
     };
 
     [Theory]
     [InlineData(HitchKind.Ball, "Ball")]
-    [InlineData(HitchKind.Hook, "Hook")]
-    [InlineData(HitchKind.Combined, "Ball Hook")]
+    [InlineData(HitchKind.Hook, "Hook LowDrawbar")]
+    [InlineData(HitchKind.Combined, "Ball Hook LowDrawbar")]
+    [InlineData(HitchKind.UnderslungHook, "LowDrawbar")]
     [InlineData(HitchKind.LowFifthWheel, "LowKingpin")]
     [InlineData(HitchKind.HighFifthWheel, "HighKingpin")]
     [InlineData(HitchKind.StandardFifthWheel, "StandardKingpin")]
@@ -65,6 +68,7 @@ public class TrailerTests
     [InlineData("semi_curtain")]
     [InlineData("semi_mega")]
     [InlineData("semi_tanker")]
+    [InlineData("trailer_central_axle")]
     public void Alone_StandsLevelOnItsLegsThenSleeps(string id)
     {
         using var world = new TestWorld();
@@ -149,6 +153,7 @@ public class TrailerTests
     [InlineData("tractor_4x2", "semi_curtain")]
     [InlineData("tractor_6x4", "semi_tanker")]
     [InlineData("tractor_low", "semi_mega")]
+    [InlineData("rigid_6x4", "trailer_central_axle")]
     public void Reversing_AtFullLock_JackknifesWithoutBlowingUp(string vehicle, string trailer)
     {
         using var world = new TestWorld();
@@ -166,6 +171,95 @@ public class TrailerTests
         }
     }
 
+    /// <summary>Loaded to its limits, at the angles of a tight turn: the bodies, 0.75 m apart in line, never meet.</summary>
+    [Fact]
+    public void RoadTrain_Loaded_TurnsAtFullLock_WithoutItsBodiesMeeting()
+    {
+        using var world = new TestWorld();
+        var fleet = Attached(world, "rigid_6x4", "trailer_central_axle");
+        var tow = fleet.Active;
+        var trailer = fleet.Trailers[0];
+        tow.Cargo.FillTo(1f);
+        trailer.Cargo.FillTo(1f);
+        var c = trailer.Definition.Chassis;
+        var front = c.BodyForward + (c.Length * 0.5f);
+        var rear = tow.Definition.Chassis.BodyForward - (tow.Definition.Chassis.Length * 0.5f);
+        tow.ToggleEngine();
+        tow.HandbrakeEngaged = false;
+        var fold = 0f;
+        for (var t = 0f; t < 25f; t += TestWorld.Step)
+        {
+            tow.Controls = new VehicleControls { Drive = tow.ForwardSpeed < 3f ? 0.7f : 0f, Steer = 1f };
+            fleet.Tick(TestWorld.Step);
+            var turn = Quaternion.Conjugate(tow.Body.Rotation) * trailer.Body.Rotation;
+            var ahead = Vector3.Transform(-Vector3.UnitZ, turn);
+            fold = MathF.Max(fold, MathF.Atan2(MathF.Abs(ahead.X), -ahead.Z) * (180f / MathF.PI));
+            for (var side = -1f; side <= 1f; side += 2f)
+            {
+                // The truck's rear corners, seen from the trailer: behind the plane of its front, or beside it.
+                var corner = tow.Body.Position + Vector3.Transform(new Vector3(side * 1.25f, 1.5f, -rear), tow.Body.Rotation);
+                var local = Vector3.Transform(corner - trailer.Body.Position, Quaternion.Conjugate(trailer.Body.Rotation));
+                Assert.True(-local.Z > front + 0.1f || MathF.Abs(local.X) > 1.3f, $"{-local.Z - front} m at {fold} degrees");
+            }
+
+            Assert.InRange(MathF.Max(Lean(tow), Lean(trailer)), 0f, 10f);
+        }
+
+        Assert.InRange(fold, 30f, 65f); // Short of the coupling's own limit.
+        Assert.Equal(0f, tow.Damage);
+    }
+
+    /// <summary>Full of goods, both of them, and steered as hard as the driver can: they lean, and come back.</summary>
+    [Theory]
+    [InlineData("tractor_4x2", "semi_curtain", 25f)]
+    [InlineData("tractor_4x2", "semi_curtain", 70f)]
+    [InlineData("tractor_low", "semi_curtain", 70f)]
+    [InlineData("tractor_low", "semi_mega", 25f)]
+    [InlineData("tractor_low", "semi_mega", 70f)]
+    [InlineData("tractor_6x4", "semi_tanker", 70f)]
+    [InlineData("rigid_6x4", "trailer_central_axle", 25f)]
+    [InlineData("rigid_6x4", "trailer_central_axle", 70f)]
+    [InlineData("pickup_hd_ifs_leaf", "trailer_utility", 25f)]
+    [InlineData("pickup_hd_ifs_leaf", "trailer_utility", 60f)]
+    public void Loaded_AtFullLock_StaysUpright(string vehicle, string trailer, float kmh)
+    {
+        using var world = new TestWorld();
+        var fleet = Attached(world, vehicle, trailer);
+        var tow = fleet.Active;
+        var towed = fleet.Trailers[0];
+        tow.Cargo.FillTo(1f);
+        towed.Cargo.FillTo(1f);
+        Run(world, fleet, 1f);
+        tow.ToggleEngine();
+        tow.HandbrakeEngaged = false;
+        var speed = kmh / 3.6f;
+        for (var t = 0f; t < 60f && tow.ForwardSpeed < speed; t += TestWorld.Step)
+        {
+            tow.Controls = new VehicleControls { Drive = 1f };
+            fleet.Tick(TestWorld.Step);
+        }
+
+        Assert.True(tow.ForwardSpeed >= speed, $"{tow.ForwardSpeed * 3.6f} km/h");
+        for (var t = 0f; t < 10f; t += TestWorld.Step)
+        {
+            tow.Controls = new VehicleControls { Drive = tow.ForwardSpeed < speed ? 0.7f : 0f, Steer = t < 5f ? 1f : -1f };
+            fleet.Tick(TestWorld.Step);
+            Assert.InRange(MathF.Max(Lean(tow), Lean(towed)), 0f, 12f);
+        }
+    }
+
+    /// <summary>In line, as long as the longest road train allowed in Europe.</summary>
+    [Fact]
+    public void RoadTrain_IsAsLongAsTheLawAllows()
+    {
+        var truck = TestWorld.Load("rigid_6x4");
+        var towed = TestWorld.LoadTrailer("trailer_central_axle");
+        var front = truck.Chassis.BodyForward + (truck.Chassis.Length * 0.5f);
+        var coupler = front - truck.Hitches[0].Forward;
+        var behind = towed.Trailer!.CouplerForward - towed.Chassis.BodyForward + (towed.Chassis.Length * 0.5f);
+        Assert.InRange(coupler + behind, 18.6f, 18.75f);
+    }
+
     /// <summary>Drawbars adjust to the height of the hitch.</summary>
     [Theory]
     [InlineData("suv_compact", "trailer_compact")]
@@ -174,6 +268,7 @@ public class TrailerTests
     [InlineData("pickup_hd_coil_leaf", "trailer_utility")]
     [InlineData("pickup_hd_ifs_leaf", "trailer_utility")]
     [InlineData("military_10x10", "trailer_utility")]
+    [InlineData("rigid_6x4", "trailer_central_axle")]
     public void Drawbar_MeetsTheHitch_TheTrailerRidesLevel(string vehicle, string trailer)
     {
         using var world = new TestWorld();
@@ -188,6 +283,8 @@ public class TrailerTests
     [InlineData("trailer_compact", 1f)]
     [InlineData("trailer_utility", 0f)]
     [InlineData("trailer_utility", 1f)]
+    [InlineData("trailer_central_axle", 0f)]
+    [InlineData("trailer_central_axle", 1f)]
     public void Alone_NoseLifted_ComesBackDown(string id, float load)
     {
         using var world = new TestWorld();
@@ -347,6 +444,7 @@ public class TrailerTests
     [Theory]
     [InlineData("pickup_ifs", "trailer_utility")]
     [InlineData("tractor_4x2", "semi_curtain")]
+    [InlineData("rigid_6x4", "trailer_central_axle")]
     public void WinchingAnAttachedTrailer_FollowsTheHandbrakeOfItsPair(string vehicle, string trailer)
     {
         using var world = new TestWorld();
@@ -376,6 +474,7 @@ public class TrailerTests
     [InlineData("tractor_4x2", "semi_curtain", 1f)]
     [InlineData("tractor_6x4", "semi_tanker", -1f)]
     [InlineData("tractor_low", "semi_mega", -1f)]
+    [InlineData("rigid_6x4", "trailer_central_axle", 1f)]
     public void PulledByTheTrailersTail_ThroughATurn_FollowsWithoutFolding(string vehicle, string trailer, float side)
     {
         using var world = new TestWorld();
@@ -500,6 +599,7 @@ public class TrailerTests
     [InlineData("tractor_6x4", "semi_mega", 3.2f)] // Its tail meets the nose of the low trailer.
     [InlineData("pickup_ifs", "semi_curtain", 0.5f)]
     [InlineData("tractor_4x2", "trailer_compact", 0.5f)]
+    [InlineData("rigid_6x4", "trailer_utility", 0.5f)] // Its drawbar is too high to go under the truck.
     public void IncompatibleTrailer_IsReportedOnceBodiesAreClose(string vehicle, string trailer, float gap)
     {
         using var world = new TestWorld();

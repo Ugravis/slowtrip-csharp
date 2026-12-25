@@ -88,6 +88,21 @@ public static class Suspension
     public static float BeamDroop(float other, float springRatio, float seat) =>
         SolidAxleDroop(other, springRatio) + (2f * seat / (1f + springRatio));
 
+    /// <summary>
+    /// Beam axle: what its anti-roll bar pushes up at the left seat and pulls down at the right one. Clamped to the beam, it
+    /// does pull, unlike the springs: it holds the body until the axle itself lifts a wheel, all the load on the other.
+    /// </summary>
+    /// <param name="asked">What the bar's twist gives.</param>
+    /// <param name="total">Load on the axle, N.</param>
+    /// <param name="difference">Load of the left wheel less the right one's without the bar.</param>
+    /// <param name="springRatio">Spring track / wheel track.</param>
+    public static float BeamAntiRoll(float asked, float total, float difference, float springRatio)
+    {
+        var most = MathF.Max(total - difference, 0f) / (2f * springRatio);
+        var least = MathF.Min(-total - difference, 0f) / (2f * springRatio);
+        return Math.Clamp(asked, least, most);
+    }
+
     /// <summary>Solid axle: spring compressions at the two seats from the two wheel compressions.</summary>
     public static void SolidAxleSprings(float left, float right, float springRatio, out float springLeft, out float springRight)
     {

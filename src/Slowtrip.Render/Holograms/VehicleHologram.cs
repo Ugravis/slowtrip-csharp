@@ -253,6 +253,15 @@ public sealed class VehicleHologram
                 new Vector3(-box.Width * 0.5f, box.Bottom, -box.Forward - (box.Length * 0.5f)),
                 new Vector3(box.Width * 0.5f, box.Top, -box.Forward + (box.Length * 0.5f)),
                 Plain);
+            var bays = box.Curtain ? BodyBoxDefinition.CurtainBays(box.Length) : 1;
+            for (var post = 1; post < bays; post++)
+            {
+                var z = -box.Forward + (box.Length * ((post / (float)bays) - 0.5f));
+                for (var side = -1f; side <= 1f; side += 2f)
+                {
+                    mesh.AddLine(index, new Vector3(side * box.Width * 0.5f, box.Bottom, z), new Vector3(side * box.Width * 0.5f, box.Top, z));
+                }
+            }
         }
 
         mesh.AddSolid(index, _solid.AsSpan(0, solid.Count));

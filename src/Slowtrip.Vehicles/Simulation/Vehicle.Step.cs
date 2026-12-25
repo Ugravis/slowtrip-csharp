@@ -195,11 +195,12 @@ public sealed partial class Vehicle
 
     /// <summary>
     /// Takes <see cref="HandlingDefinition.RollAssist"/> of the overturning moment off the body. Only of what
-    /// turns the vehicle: the side force that merely holds it on a bank does not count.
+    /// turns the vehicle: the side force that merely holds it on a bank does not count. Whole down to half of the wheels
+    /// on the ground: lifting those inside the turn is when it is needed most.
     /// </summary>
     private void AssistRoll(Vector3 gravity, Vector3 forward, Vector3 right, int contacts)
     {
-        var share = Definition.Handling.RollAssist * contacts / _wheels.Length;
+        var share = Definition.Handling.RollAssist * MathF.Min(2f * contacts / _wheels.Length, 1f);
         if (share <= 0f)
         {
             return;
@@ -510,8 +511,16 @@ public sealed partial class Vehicle
             var antiRoll = s.AntiRoll * (left.Compression - right.Compression);
             var flexLeft = bogie ? Suspension.BogieFlex(springLeft, endLeft) : springLeft;
             var flexRight = bogie ? Suspension.BogieFlex(springRight, endRight) : springRight;
-            var forceLeft = MathF.Max(SpringStep(ref left, s, springLeft, flexLeft, dt) + antiRoll, 0f);
-            var forceRight = MathF.Max(SpringStep(ref right, s, springRight, flexRight, dt) - antiRoll, 0f);
+            var forceLeft = SpringStep(ref left, s, springLeft, flexLeft, dt);
+            var forceRight = SpringStep(ref right, s, springRight, flexRight, dt);
+            var sideLoad = 2f * axle.Wheel.Radius / axle.Track * _axleSideForce[axleIndex];
+            if (left.InContact || right.InContact)
+            {
+                antiRoll = Suspension.BeamAntiRoll(antiRoll, forceLeft + forceRight, (ratio * (forceLeft - forceRight)) + sideLoad, ratio);
+                forceLeft += antiRoll;
+                forceRight -= antiRoll;
+            }
+
             if (bogie && !left.InContact && !right.InContact && !lifted)
             {
                 forceLeft = forceRight = 0f; // Hanging on its stops: the pack pushes on nothing.
@@ -525,7 +534,7 @@ public sealed partial class Vehicle
             // Side forces act at the ground, a wheel radius below it: they shift load across the whole
             // track, which is what keeps a beam-axle vehicle on its wheels in a turn.
             var total = forceLeft + forceRight;
-            var difference = (ratio * (forceLeft - forceRight)) + (2f * axle.Wheel.Radius / axle.Track * _axleSideForce[axleIndex]);
+            var difference = (ratio * (forceLeft - forceRight)) + sideLoad;
             var loadLeft = left.InContact ? (right.InContact ? (total + difference) * 0.5f : total) : 0f;
             left.Load = Math.Clamp(loadLeft, 0f, total);
             right.Load = right.InContact ? total - left.Load : 0f;
@@ -596,7 +605,7 @@ public sealed partial class Vehicle
 
     private void ApplyUp(Vector3 position, Quaternion rotation, Vector3 up, Vector3 localPoint, float force)
     {
-        if (force > 0f)
+        if (force != 0f)
         {
             Body.AddForce(up * force, position + Vector3.Transform(localPoint, rotation));
         }

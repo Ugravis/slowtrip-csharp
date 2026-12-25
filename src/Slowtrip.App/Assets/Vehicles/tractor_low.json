@@ -37,7 +37,10 @@
   "hitches": [{ "kind": "LowStandardFifthWheel", "height": 0.92, "raisedHeight": 1.15, "forward": -1.25 }],
   "towPoints": [
     { "side": "Front", "height": 0.807, "forward": 3.26 },
-    { "side": "Rear", "height": 0.588, "forward": -2.75 }
+    { "side": "Rear", "height": 0.588, "forward": -2.75 },
+    // Behind the front wheels, clear of the fuel filler.
+    { "side": "Left", "offset": -1.25, "height": 0.807, "forward": 1.1 },
+    { "side": "Right", "offset": 1.25, "height": 0.807, "forward": 1.1 }
   ],
   "axles": [
     {

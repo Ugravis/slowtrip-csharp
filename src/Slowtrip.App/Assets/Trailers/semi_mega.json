@@ -34,6 +34,6 @@
   ],
   // 3.00 m high inside.
   "cargo": { "maxWeight": 24000, "length": 13.4, "width": 2.44, "bottom": 0.98, "top": 3.98, "forward": 2.5 },
-  "handling": { "rollAssist": 0.35 },
+  "handling": { "rollAssist": 0.5 },
   "tire": { "lateralStiffness": 20, "ratedDeflection": 0.035, "treadDepth": 0.012 }
 }

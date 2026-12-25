@@ -97,6 +97,7 @@ public sealed partial class Vehicle
 
             _suspensions[a].Stiffness = set.Stiffness * stiffer;
             _suspensions[a].Damping = set.Damping * damping;
+            _suspensions[a].AntiRoll = set.AntiRoll * MathF.Max(stiffer, 1f);
         }
     }
 
