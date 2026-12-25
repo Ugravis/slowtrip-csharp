@@ -16,8 +16,9 @@ internal static unsafe class BlueprintControls
 
     /// <summary>Draws the bar, its bottom centre at <paramref name="bottom"/>. Returns its height.</summary>
     /// <param name="fourWheel">A vehicle on stage has selectable four-wheel drive.</param>
+    /// <param name="openings">One has doors or ramps to open.</param>
     /// <param name="playing">The film is on. Edited in place; a view picked stops it.</param>
-    public static float Draw(ref BlueprintOptions options, HologramView view, bool fourWheel, BlueprintFilm shown, ref bool playing, Vector2 bottom, float width)
+    public static float Draw(ref BlueprintOptions options, HologramView view, bool fourWheel, bool openings, BlueprintFilm shown, ref bool playing, Vector2 bottom, float width)
     {
         var height = 0f;
         ImGui.SetNextWindowPos(bottom, ImGuiCond.Always, new Vector2(0.5f, 1f));
@@ -49,6 +50,11 @@ internal static unsafe class BlueprintControls
             if (fourWheel)
             {
                 Box(TextId.HudFourWheelDrive, ref options.FourWheel);
+            }
+
+            if (openings)
+            {
+                Box(TextId.BlueprintOpenings, ref options.Open);
             }
 
             var percent = options.Explode * 100f;

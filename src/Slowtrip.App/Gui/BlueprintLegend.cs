@@ -22,7 +22,8 @@ internal sealed unsafe class BlueprintLegend
     /// <summary>Draws it in the current window.</summary>
     /// <param name="present">Bit per kind of part on stage.</param>
     /// <returns>Bit per kind pointed at.</returns>
-    public ulong Draw(VehicleBlueprint blueprint, ulong present, ref BlueprintOptions options)
+    /// <param name="partner">What it is hitched to, whose parts are counted along; null for none.</param>
+    public ulong Draw(VehicleBlueprint blueprint, VehicleBlueprint? partner, ulong present, ref BlueprintOptions options)
     {
         var shown = options.Kinds & present;
         if (UiWidgets.Segment(UiText.Label(TextId.BlueprintAll), shown == present, 0, 3))
@@ -57,7 +58,7 @@ internal sealed unsafe class BlueprintLegend
             pointed |= Row(UiText.Text(UiNames.BlueprintLayer(layer)), BlueprintColors.Of(layer), mask, present, 0, several ? i : -1, ref options);
             if (several && (_unfolded & (1u << i)) != 0)
             {
-                pointed |= Kinds(blueprint, mask, present, ref options);
+                pointed |= Kinds(blueprint, partner, mask, present, ref options);
             }
 
             ImGui.PopID();
@@ -75,7 +76,7 @@ internal sealed unsafe class BlueprintLegend
         return pointed;
     }
 
-    private ulong Kinds(VehicleBlueprint blueprint, ulong mask, ulong present, ref BlueprintOptions options)
+    private ulong Kinds(VehicleBlueprint blueprint, VehicleBlueprint? partner, ulong mask, ulong present, ref BlueprintOptions options)
     {
         var pointed = 0UL;
         Span<byte> text = stackalloc byte[64];
@@ -88,7 +89,8 @@ internal sealed unsafe class BlueprintLegend
 
             var kind = (BlueprintPartKind)k;
             scoped var name = UiText.Text(UiNames.BlueprintPart(kind));
-            if (blueprint.CountOf(kind) > 1 && Utf8.TryWrite(text, $"{name} ×{blueprint.CountOf(kind)}", out var written))
+            var count = blueprint.CountOf(kind) + (partner?.CountOf(kind) ?? 0);
+            if (count > 1 && Utf8.TryWrite(text, $"{name} ×{count}", out var written))
             {
                 name = text[..written];
             }

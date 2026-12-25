@@ -16,12 +16,15 @@ internal sealed class BlueprintStage(Hologram hologram)
     private const float TailBeamOpacity = 0.22f;
     private const float ShortBeams = 0.45f; // Of their length, beside another vehicle: they stay on their side.
     private const float LampGlow = 1.1f; // Added to the lamps that are on.
+    private const float SecondaryShare = 0.3f; // How much a vehicle shows that is only there for another one.
     private const float GhostShare = 0.4f; // Of a hidden part at full ghost.
 
     private readonly VehicleHologram _builder = new();
     private readonly HologramMesh _mesh = new();
     private readonly float[] _shown = new float[HologramRenderer.MaxParts]; // Eased, per part: how much it shows...
     private readonly float[] _pointed = new float[HologramRenderer.MaxParts]; // ...and whether it is pointed at.
+    private BlueprintRig? _rig;
+    private bool _leads = true;
     private float _formed;
 
     /// <summary>Null until <see cref="Show"/>.</summary>
@@ -47,11 +50,25 @@ internal sealed class BlueprintStage(Hologram hologram)
     /// <summary>The vehicle itself as it is in the game now, null for a new one.</summary>
     public Vehicle? Live { get; set; }
 
+    /// <summary>In vehicle space.</summary>
     public Vector3 CenterOfMass => Live?.CenterOfMass ?? Blueprint.Definition.Chassis.CenterOfMass;
 
-    /// <summary>Where a part is, standing still.</summary>
-    public Vector3 CenterOf(in BlueprintPart part, float explode) =>
-        part.Kind == BlueprintPartKind.CenterOfMass ? CenterOfMass : part.Center + (part.Explode * explode);
+    /// <summary>Vehicle space to that of the view: a trailer goes behind what tows it.</summary>
+    public Matrix4x4 Placement { get; private set; } = Matrix4x4.Identity;
+
+    /// <summary>What stands open, up or down.</summary>
+    public BlueprintMotion Motion { get; set; }
+
+    /// <summary>Bit per kind of part that is not there at all.</summary>
+    public ulong Absent { get; private set; }
+
+    /// <summary>Only there to show how another one is used: its outline, pale and without colour.</summary>
+    public bool Secondary { get; set; }
+
+    /// <summary>Where a part is, standing still, in the space of the view.</summary>
+    public Vector3 CenterOf(in BlueprintPart part, float explode) => Vector3.Transform(
+        part.Kind == BlueprintPartKind.CenterOfMass ? CenterOfMass : Vector3.Transform(part.Center, Blueprint.Move(part, Motion)) + (part.Explode * explode),
+        Placement);
 
     public bool Formed => _formed >= Blueprint.Size.Y;
 
@@ -61,12 +78,17 @@ internal sealed class BlueprintStage(Hologram hologram)
         set => hologram.Visible = value;
     }
 
-    public void Show(VehicleBlueprint blueprint)
+    /// <param name="rig">What it stands in, null when alone.</param>
+    /// <param name="leads">It is the one picked: the floor under both is its own.</param>
+    public void Show(VehicleBlueprint blueprint, BlueprintRig? rig = null, bool leads = true)
     {
-        if (blueprint != Blueprint)
+        Placement = rig != null && blueprint == rig.Trailer ? rig.Placement : Matrix4x4.Identity;
+        Absent = rig is { BedTaken: true } && blueprint == rig.Tow ? VehicleBlueprint.MaskOf(BlueprintPartKind.Cargo) : 0UL;
+        if (blueprint != Blueprint || rig != _rig || leads != _leads)
         {
             Blueprint = blueprint;
-            _builder.Build(blueprint, _mesh);
+            (_rig, _leads) = (rig, leads);
+            _builder.Build(blueprint, _mesh, rig == null ? null : leads ? rig.Size : Vector3.Zero, rig?.Middle ?? default);
             hologram.SetMesh(_mesh);
             Array.Fill(_shown, 1f);
             Array.Clear(_pointed);
@@ -91,23 +113,29 @@ internal sealed class BlueprintStage(Hologram hologram)
     }
 
     /// <summary>Width, height and length of what is shown.</summary>
-    public Vector3 Size(float explode) =>
-        Blueprint.Size * new Vector3(1f + (0.5f * explode), 1f + (1.7f * explode), 1f); // Exploded parts rise.
+    public static Vector3 Size(Vector3 assembled, float explode) =>
+        assembled * new Vector3(1f + (0.5f * explode), 1f + (1.7f * explode), 1f); // Exploded parts rise.
 
     /// <summary>The part of what is shown under a point of the window.</summary>
     public int Pick(Vector2 at, ulong kinds, float explode)
     {
         var inside = at.X >= Region.X && at.Y >= Region.Y && at.X < Region.Z && at.Y < Region.W;
-        return inside ? Blueprint.Pick(View.Eye, View.Ray(at), kinds, explode, CenterOfMass) : -1;
+        if (!inside || !Matrix4x4.Invert(Placement, out var back))
+        {
+            return -1;
+        }
+
+        return Blueprint.Pick(Vector3.Transform(View.Eye, back), Vector3.TransformNormal(View.Ray(at), back), kinds & ~Absent, explode, CenterOfMass, Motion);
     }
 
     /// <summary>Readies the hologram of this frame, once <see cref="View"/> is placed.</summary>
     /// <param name="highlight">Bit per kind of part to bring out.</param>
     /// <param name="alone">It has the window for itself: nothing to keep clear of.</param>
+    /// <param name="aside">A part of another one is pointed at.</param>
     /// <param name="ride">Driven round it, null when it stands still.</param>
-    public void Update(float dt, in BlueprintOptions options, in BlueprintPose pose, ulong highlight, bool alone, BlueprintRide? ride = null)
+    public void Update(float dt, in BlueprintOptions options, in BlueprintPose pose, ulong highlight, bool alone, bool aside = false, BlueprintRide? ride = null)
     {
-        var height = Size(pose.Explode).Y;
+        var height = Size(Blueprint.Size, pose.Explode).Y;
         var whole = height * 1.5f; // Past the top: no edge left to see.
         _formed = ride != null ? whole : MathF.Min(_formed + (height * FormingSpeed * dt), whole);
 
@@ -115,15 +143,15 @@ internal sealed class BlueprintStage(Hologram hologram)
         ref var frame = ref hologram.Frame;
         frame.ViewProjection = View.ViewProjection;
         frame.EyeTime = new Vector4(View.Eye, pose.Time);
-        frame.Source = new Vector4(Vector3.Transform(Blueprint.Layout.Engine.Center, ride?.Body ?? Matrix4x4.Identity), pose.Flow);
+        frame.Source = new Vector4(Vector3.Transform(Blueprint.Layout.Engine.Center, ride?.Body ?? Placement), pose.Flow);
         frame.Screen.Z = LineWidth;
         frame.Screen.W = _formed >= whole ? float.MaxValue : _formed;
         var window = io.DisplaySize;
         hologram.Clip = alone ? new Vector4(0f, 0f, 1f, 1f) : Region / new Vector4(window.X, window.Y, window.X, window.Y);
-        PlaceParts(1f - MathF.Exp(-EaseRate * dt), options, pose, highlight, alone ? 1f : ShortBeams, ride);
+        PlaceParts(1f - MathF.Exp(-EaseRate * dt), options, pose, highlight, alone ? 1f : ShortBeams, aside, ride);
     }
 
-    private void PlaceParts(float ease, in BlueprintOptions options, in BlueprintPose pose, ulong highlight, float beamLength, BlueprintRide? ride)
+    private void PlaceParts(float ease, in BlueprintOptions options, in BlueprintPose pose, ulong highlight, float beamLength, bool aside, BlueprintRide? ride)
     {
         var parts = Blueprint.Parts;
         var states = hologram.Parts;
@@ -132,7 +160,7 @@ internal sealed class BlueprintStage(Hologram hologram)
             highlight |= VehicleBlueprint.PointedWith(parts[Hovered].Kind);
         }
 
-        var pointing = Hovered >= 0 || (highlight & Blueprint.Kinds) != 0;
+        var pointing = aside || Hovered >= 0 || (highlight & Blueprint.Kinds) != 0;
         for (var i = 0; i < parts.Length; i++)
         {
             ref readonly var part = ref parts[i];
@@ -140,18 +168,25 @@ internal sealed class BlueprintStage(Hologram hologram)
             var pointed = Hovered == i || (highlight & kind) != 0;
             var target = (options.Kinds & kind) != 0 ? 1f : options.Ghost * GhostShare;
             target = pointed ? MathF.Max(target, 0.6f) : pointing ? target * Dimmed : target; // Pointed at in the legend, a hidden part shows itself.
+            if (Secondary)
+            {
+                target = (kind & VehicleBlueprint.Silhouette) != 0 ? SecondaryShare : 0f;
+            }
+
+            target = (Absent & kind) != 0 ? 0f : target;
             _shown[i] += (target - _shown[i]) * ease;
             _pointed[i] += ((pointed ? 1f : 0f) - _pointed[i]) * ease;
 
             var carries = Blueprint.Carries(part, options.FourWheel);
             var free = part.Kind is BlueprintPartKind.Wheel or BlueprintPartKind.Tire or BlueprintPartKind.Fan; // A shaft left out stands still.
-            var offset = CenterOf(part, pose.Explode) - part.Center;
+            var offset = part.Kind == BlueprintPartKind.CenterOfMass ? CenterOfMass - part.Center : part.Explode * pose.Explode;
+            var move = Blueprint.Move(part, Motion) * Matrix4x4.CreateTranslation(offset);
             ref var state = ref states[i];
             state.World = part.Axis != Vector3.Zero && (carries || free)
-                ? Matrix4x4.CreateTranslation(-part.Center) * Matrix4x4.CreateFromAxisAngle(part.Axis, pose.Angle * part.Ratio) * Matrix4x4.CreateTranslation(part.Center + offset)
-                : Matrix4x4.CreateTranslation(offset);
-            state.World = ride != null ? state.World * ride.Parts[i] : state.World;
-            var color = BlueprintColors.Of(part.Kind);
+                ? Matrix4x4.CreateTranslation(-part.Center) * Matrix4x4.CreateFromAxisAngle(part.Axis, pose.Angle * part.Ratio) * Matrix4x4.CreateTranslation(part.Center) * move
+                : move;
+            state.World *= ride != null ? ride.Parts[i] : Placement;
+            var color = Secondary ? BlueprintColors.Secondary : BlueprintColors.Of(part.Kind);
             var opacity = BlueprintColors.FaceOpacity(part.Kind);
             if (Live is { } live)
             {

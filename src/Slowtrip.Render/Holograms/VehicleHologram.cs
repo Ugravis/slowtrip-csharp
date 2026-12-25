@@ -43,11 +43,13 @@ public sealed class VehicleHologram
     public static int TailBeams(VehicleBlueprint blueprint) => blueprint.Parts.Length + 2;
 
     /// <summary>Across the projector's floor with its graduations, m.</summary>
-    public static float FloorDiameter(VehicleBlueprint blueprint) => 2f * (FloorRadius(blueprint) + Graduations);
+    public static float FloorDiameter(VehicleBlueprint blueprint) => 2f * (FloorRadius(blueprint.Size) + Graduations);
 
-    private static float FloorRadius(VehicleBlueprint blueprint) => MathF.Ceiling(blueprint.Size.Z + 1.2f) * 0.5f;
+    private static float FloorRadius(Vector3 size) => MathF.Ceiling(size.Z + 1.2f) * 0.5f;
 
-    public void Build(VehicleBlueprint blueprint, HologramMesh mesh)
+    /// <param name="floorSize">Of what stands on its floor, width, height and length; null for the vehicle alone, zero for no floor.</param>
+    /// <param name="floorMiddle">Of the floor.</param>
+    public void Build(VehicleBlueprint blueprint, HologramMesh mesh, Vector3? floorSize = null, Vector3 floorMiddle = default)
     {
         mesh.Clear();
         var d = blueprint.Definition;
@@ -61,7 +63,11 @@ public sealed class VehicleHologram
             AddAxle(mesh, blueprint, a);
         }
 
-        AddFloor(mesh, blueprint);
+        if (floorSize != Vector3.Zero)
+        {
+            AddFloor(mesh, FloorPart(blueprint), FloorRadius(floorSize ?? blueprint.Size), floorSize == null ? blueprint.Middle : floorMiddle);
+        }
+
         if (d.Trailer == null)
         {
             AddBeams(mesh, HeadBeams(blueprint), d.Lights.Head, new Vector3(0f, -MathF.Sin(d.Lights.HeadPitch * MathF.PI / 180f), -1f) * HeadReach, new Vector2(1.7f, 0.75f));
@@ -646,11 +652,8 @@ public sealed class VehicleHologram
     }
 
     /// <summary>A round grid of 1 m squares, in a graduated ring.</summary>
-    private static void AddFloor(HologramMesh mesh, VehicleBlueprint blueprint)
+    private static void AddFloor(HologramMesh mesh, int part, float radius, Vector3 middle)
     {
-        var part = FloorPart(blueprint);
-        var radius = FloorRadius(blueprint);
-        var middle = blueprint.Middle;
         for (var x = GridCell * MathF.Ceiling((-radius + 0.1f) / GridCell); x < radius - 0.1f; x += GridCell)
         {
             var reach = MathF.Sqrt((radius * radius) - (x * x));

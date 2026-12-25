@@ -28,5 +28,8 @@ internal record struct BlueprintOptions
     /// <summary>Lamps on, with their beams.</summary>
     public bool Lit;
 
+    /// <summary>Doors open, ramps down.</summary>
+    public bool Open;
+
     public static BlueprintOptions Initial => new() { Kinds = VehicleBlueprint.AllKinds, Turning = true };
 }

@@ -39,6 +39,7 @@ internal static unsafe class BlueprintList
             if (ImGui.BeginChild("##vehicles"u8, new Vector2(0f, -UiTheme.Scaled(Footer)), ImGuiChildFlags.None, ImGuiWindowFlags.NoNav))
             {
                 var none = true;
+                var section = -1;
                 foreach (var i in filter.Order)
                 {
                     if (!filter.Accepts(i))
@@ -46,10 +47,19 @@ internal static unsafe class BlueprintList
                         continue;
                     }
 
-                    var name = UiText.Text(catalog.NameOf(catalog.Definitions[i]));
+                    var name = UiText.Text(catalog.NameOf(catalog.All[i]));
                     none = false;
+                    var trailer = filter.IsTrailer(i) ? 1 : 0;
+                    if (section != trailer)
+                    {
+                        section = trailer;
+                        ImGui.PushStyleColor(ImGuiCol.Text, UiTheme.TextDimU32);
+                        ImGui.SeparatorText(UiText.Text(trailer != 0 ? TextId.BlueprintTrailers : TextId.BlueprintVehicles));
+                        ImGui.PopStyleColor();
+                    }
+
                     ImGui.PushID(i);
-                    if (Item(catalog.Definitions[i], name, i == selected, i == compared, out var compare))
+                    if (Item(catalog.All[i], name, i == selected, i == compared, out var compare))
                     {
                         picked = i;
                     }
@@ -80,7 +90,7 @@ internal static unsafe class BlueprintList
         var scale = UiTheme.Scaled(PointsPerMeter);
         var pad = UiTheme.Scaled(Pad);
         var line = ImGui.GetFrameHeight(); // TruncatedText sits on a framed row.
-        var drawing = d.Chassis.OverallHeight * scale;
+        var drawing = (d.Trailer?.Deck is { Ramps.Stow: RampStow.Upright } upright ? d.Chassis.BeltHeight + upright.Ramps.Length : d.Chassis.OverallHeight) * scale;
         var size = new Vector2(ImGui.GetContentRegionAvail().X, (3f * pad) + line + drawing);
         var min = ImGui.GetCursorScreenPos();
         var hovered = ImGui.IsWindowHovered(ImGuiHoveredFlags.AllowWhenBlockedByActiveItem) && // Pressing the row must not unhover its button.
@@ -147,15 +157,40 @@ internal static unsafe class BlueprintList
     {
         var c = d.Chassis;
         var front = c.BodyForward + (c.Length * 0.5f);
+        front = d.Trailer != null ? MathF.Max(front, d.Trailer.CouplerForward) : front;
         var thickness = MathF.Max(1f, UiTheme.Scaled(1f));
-        if (d.Category == VehicleCategory.Van)
+        if (d.IsOneVolume)
         {
             Van();
         }
         else
         {
             Box(c.LowerForward, c.LowerLength, d.BodyBottom, c.BeltHeight);
-            Box(c.BodyForward + c.CabForward, c.CabLength, c.BeltHeight, c.Height);
+            if (d.Trailer == null)
+            {
+                Box(c.BodyForward + c.CabForward, c.CabLength, c.BeltHeight, c.Height);
+            }
+        }
+
+        if (d.Trailer is { } trailer)
+        {
+            var legs = trailer.Legs;
+            list.AddLine(At(legs.Forward, legs.Top), At(legs.Forward, 0f), color, thickness);
+            if (trailer.Coupling.HasDrawbar())
+            {
+                list.AddLine(At(trailer.DrawbarRoot?.Forward ?? trailer.FrameFront(c), trailer.DrawbarRoot?.Height ?? d.FrameTop), At(trailer.CouplerForward, trailer.CouplerHeight), color, thickness);
+            }
+
+            if (c.Neck is { } neck && !d.IsOneVolume)
+            {
+                Box(neck.RearForward(c) + (neck.Length * 0.5f), neck.Length, neck.Bottom, neck.Top);
+            }
+
+            if (trailer.Deck is { Ramps.Stow: RampStow.Upright } deck)
+            {
+                var rear = c.BodyForward - (c.Length * 0.5f);
+                list.AddLine(At(rear, c.BeltHeight), At(rear, c.BeltHeight + deck.Ramps.Length), color, thickness);
+            }
         }
 
         if (c.BareFrame > 0f)
