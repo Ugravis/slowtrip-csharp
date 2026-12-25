@@ -42,7 +42,7 @@ A mannequin sits at the wheel of the driven vehicle, hands on a steering wheel t
 in the vehicle's JSON places the seat, the floor, the pedals and the steering wheel (`lockAngle`: its turn from centre to lock); the eyes of the
 first-person view follow from the seated body (`DriverDefinition`, `DriverPose`, `SteeringGrip`, `SteeringMotion`).
 
-Winches: every vehicle but the compact SUV, the GT3, the three tractors and the road train's truck has one at the front; the 6x6 truck has a second one at
+Winches: every vehicle but the compact SUV, the GT3, the two vans, the three tractors and the road train's truck has one at the front; the 6x6 truck has a second one at
 the rear. T frees the cursor and opens the winch panel; the anchors within reach light up (bollards, rocks,
 stumps, trees, other vehicles' tow points). Click one to hook the cable, which starts loose and bends over the
 ground and obstacles in its way; a click anywhere else captures the mouse again (Esc frees it). Y (held) reels
@@ -183,6 +183,17 @@ in place (`RideSmoke`: worked out once with the ride, one draw call, no upload).
 The legend unfolds each layer into its parts: the eye hides, a click on the name isolates, and a slider leaves a ghost of what is hidden; it can
 also name the parts on the drawing. The centre of mass is a part like the others. Pointing at a part names it; a click isolates it; the bodywork counts as one. The parts are those of the game
 (`VehicleBlueprint`), so a new vehicle's JSON is enough to get its blueprint. `--blueprints` starts there.
+
+Vans: `van_cargo`, a panel van with four independent wheels and no option, its hold loaded like any other; and `van_camper_4x4`, the same one raised, 4x4 (independent in front, leaf
+axle behind) and fitted out to live in. On foot, E opens and closes its side and rear doors; one walks straight in by the side (the rear is its hold, under the bed). Inside, E works what you
+face: shower door and water, tap, hob, ceiling light, and the driver's seat, which takes the wheel. At the wheel, Shift+C goes to the back. The outer doors move like the ramps of a car trailer
+(`SwingMotion`, shared with `RampMotion`): they stop and bounce on obstacles; the rear ones give way to what comes against them, fold back as far as half a turn, shake with the van's jolts, and come back; the sliding one, open, is part of the
+van for the physics (`VehicleInterior.SolidLeaves`). They close by themselves as the van drives off, never on somebody. The shower door swings through whoever
+is in its way, then eases them aside. `interior` in the JSON gives any plain-bodied vehicle such a room: floor, walls, `doors`, `windows` and `furniture` (`InteriorDefinition`). For the physics the rest of the body
+stays one solid shape, drawn as one volume (`VanOutline`); only people on foot meet its walls, furniture and goods (`Vehicle.WalkColliders`, shown by F7). In the blueprints, the furniture is the last layer of the legend, which unfolds by sort.
+`--inside` starts in the van given by `--vehicle`, all open and on.
+
+The quick menu (X held) offers everything a prompt does: doors and fittings, refuelling (which then goes on by itself until full), repairs, goods.
 
 On foot (first person, 1.80 m like the mannequin): WASD walk, Shift runs, C (held) crouches, Space
 jumps (held, it keeps jumping). Vehicles block you with their collision shape (lower body and cab, the
