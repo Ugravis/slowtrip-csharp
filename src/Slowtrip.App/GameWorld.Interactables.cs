@@ -58,12 +58,19 @@ public sealed unsafe partial class GameWorld
         InteractionPrompt.Draw(screen, "E"u8, UiText.Text(ActionText(action)), ControlsList.Key(key, SDL_Scancode.SDL_SCANCODE_Q), UiText.Text(ActionText(following)));
     }
 
-    /// <summary>Over the coupler of a trailer the vehicle has backed up to but has no hitch for: which one it needs.</summary>
+    /// <summary>Over the coupler of a trailer the vehicle has backed up to but cannot attach: which hitch it needs, or that goods are in the way.</summary>
     private void DrawIncompatibleTrailer(in Camera camera)
     {
-        if (_exchange.IsOpen || _active.SelectedAction != null || _active.Fleet.TrailerIncompatible is not { } trailer
+        var blocked = _active.Fleet.TrailerBlocked;
+        if (_exchange.IsOpen || _active.SelectedAction != null || (blocked ?? _active.Fleet.TrailerIncompatible) is not { } trailer
             || !camera.Project(CouplerAnchor(trailer), ImGui.GetIO().DisplaySize, out var screen))
         {
+            return;
+        }
+
+        if (blocked != null)
+        {
+            InteractionPrompt.DrawNotice(screen, UiText.Text(TextId.TrailerBedLoaded), UiText.Text(TextId.HitchGooseneck));
             return;
         }
 

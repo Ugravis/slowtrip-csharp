@@ -21,6 +21,7 @@ using Slowtrip.Sim.Interactables;
 using Slowtrip.Sim.Terrain;
 using Slowtrip.Vehicles;
 using Slowtrip.Vehicles.Definitions;
+using Slowtrip.Vehicles.Interiors;
 using Slowtrip.Vehicles.Parking;
 using Slowtrip.Vehicles.Refueling;
 using Slowtrip.Vehicles.Simulation;
@@ -187,7 +188,7 @@ public sealed class MapSession : IDisposable
         }
 
         var targets = 0;
-        foreach (var vehicle in Fleet.Vehicles)
+        foreach (var vehicle in Fleet.All)
         {
             targets = Math.Max(targets, vehicle.Interior?.MostTargets ?? 0);
         }
@@ -303,17 +304,18 @@ public sealed class MapSession : IDisposable
         {
             if (Inside >= 0)
             {
-                CarryWith(Fleet.Vehicles[Inside].Body);
+                CarryWith(Fleet.All[Inside].Body);
             }
 
             UpdateVehicleBoxes();
             Pedestrian.Step(dt, _groundHeight, _boxes);
             Inside = FindInside();
+            Pedestrian.KeepLow = Inside >= 0 && Fleet.All[Inside] is var around && around.Definition.Interior!.IsInAlcove(around.ToLocal(Pedestrian.Position));
             NoteRoomPose();
         }
     }
 
-    /// <summary>Fleet index of the vehicle whose interior the player walks in, -1 for none.</summary>
+    /// <summary>Index in <see cref="VehicleFleet.All"/> of the vehicle or trailer whose interior the player walks in, -1 for none.</summary>
     public int Inside { get; private set; } = -1;
 
     /// <summary>How far that vehicle has turned with the player in it since this was last read, radians: their view turns with it.</summary>
@@ -325,7 +327,7 @@ public sealed class MapSession : IDisposable
     }
 
     /// <summary>
-    /// What the player on foot can point at on the doors and in the interior of vehicle <paramref name="index"/>, world space, as of
+    /// What the player on foot can point at on the doors and in the interior of <paramref name="index"/> in <see cref="VehicleFleet.All"/>, world space, as of
     /// the last step; empty without an interior. Valid until the next call.
     /// </summary>
     /// <param name="owners">For each box, to give <see cref="Slowtrip.Vehicles.Interiors.VehicleInterior.UseOf"/>.</param>
@@ -334,7 +336,7 @@ public sealed class MapSession : IDisposable
     {
         owners = default;
         background = 0;
-        if (index < 0 || Fleet.Vehicles[index] is not { Interior: { } interior } vehicle)
+        if (index < 0 || Fleet.All[index] is not { Interior: { } interior } vehicle)
         {
             return default;
         }
@@ -351,31 +353,60 @@ public sealed class MapSession : IDisposable
     }
 
     /// <summary>The driver leaves the wheel for the room behind them; the vehicle freezes. False without an interior.</summary>
-    public bool GoToRear()
+    public bool GoToRear() => StandIn(Fleet.Active);
+
+    /// <summary>The player is on foot in the room of a vehicle or a trailer. False without an interior.</summary>
+    public bool StandIn(Vehicle vehicle)
     {
-        var vehicle = Fleet.Active;
         if (vehicle.Definition.Interior is not { } room)
         {
             return false;
         }
 
-        var index = Fleet.ActiveIndex;
+        var index = Fleet.All.IndexOf(vehicle);
         PlaceOnFoot(vehicle.Body.Position + Vector3.Transform(new Vector3(room.Standing.Offset, room.Floor, -room.Standing.Forward), vehicle.Body.Rotation));
         Inside = index;
         NoteRoomPose();
         return true;
     }
 
+    /// <summary>The player, in the room of a vehicle or a trailer, climbs into its raised bed. False when <paramref name="use"/> is not about one.</summary>
+    public bool ClimbIntoBed(Vehicle vehicle, InteriorUse use)
+    {
+        if (vehicle.Interior?.ClimbTo(use) is not { } bed)
+        {
+            return false;
+        }
+
+        Pedestrian.Place(vehicle.Body.Position + Vector3.Transform(bed, vehicle.Body.Rotation), low: true);
+        return true;
+    }
+
+    /// <summary>Index in <see cref="VehicleFleet.All"/> of a trailer people walk in, within <paramref name="range"/> of a point; -1 for none.</summary>
+    public int RoomyTrailerNear(Vector3 point, float range)
+    {
+        var trailers = Fleet.Trailers;
+        for (var i = 0; i < trailers.Length; i++)
+        {
+            if (trailers[i].Interior != null && trailers[i].IsWithin(range, point))
+            {
+                return Fleet.Vehicles.Length + i;
+            }
+        }
+
+        return -1;
+    }
+
     private int FindInside()
     {
-        if (Inside >= 0 && Fleet.Vehicles[Inside].Holds(Pedestrian.Position))
+        if (Inside >= 0 && Fleet.All[Inside].Holds(Pedestrian.Position))
         {
             return Inside;
         }
 
-        for (var i = 0; i < Fleet.Vehicles.Length; i++)
+        for (var i = 0; i < Fleet.All.Length; i++)
         {
-            if (Fleet.Vehicles[i].Holds(Pedestrian.Position))
+            if (Fleet.All[i].Holds(Pedestrian.Position))
             {
                 return i;
             }
@@ -388,7 +419,7 @@ public sealed class MapSession : IDisposable
     {
         if (Inside >= 0)
         {
-            var room = Fleet.Vehicles[Inside].Body;
+            var room = Fleet.All[Inside].Body;
             (_roomPosition, _roomRotation) = (room.Position, room.Rotation);
         }
     }
@@ -476,8 +507,8 @@ public sealed class MapSession : IDisposable
             return useful && within;
         }
 
-        return (within && vehicle.Definition.LoadsGoods)
-            || (vehicle.Trailer is { } trailer && trailer.Definition.LoadsGoods && (within || trailer.IsWithin(station.Range, station.Position)));
+        return (within && vehicle.TakesGoods)
+            || (vehicle.Trailer is { } trailer && trailer.TakesGoods && (within || trailer.IsWithin(station.Range, station.Position)));
     }
 
     private static VehicleAction ActionOf(InteractableKind kind) => kind switch

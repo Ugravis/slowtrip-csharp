@@ -17,11 +17,21 @@ public static class CargoHud
     private const float ListScale = 0.86f; // The longest name fits next to its weight.
 
     /// <summary>Draws the panel in the left column (<see cref="HudPanel.BeginColumn"/>).</summary>
-    public static void Draw(CargoHold hold)
+    /// <param name="taken">A trailer's gooseneck stands in the bed: no goods.</param>
+    public static void Draw(CargoHold hold, bool taken)
     {
         if (HudPanel.Begin("hud-cargo"u8, TextId.HudCargo))
         {
-            DrawHold(hold);
+            if (taken)
+            {
+                ImGui.PushStyleColor(ImGuiCol.Text, UiTheme.TextDim);
+                ImGui.TextUnformatted(UiText.Text(TextId.CargoBedTaken));
+                ImGui.PopStyleColor();
+            }
+            else
+            {
+                DrawHold(hold);
+            }
         }
 
         HudPanel.End();

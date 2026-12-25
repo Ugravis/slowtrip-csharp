@@ -797,7 +797,7 @@ public sealed unsafe partial class GameWorld : IDisposable
         ConditionHud.Draw(vehicle);
         if (vehicle.Definition.HasCargo)
         {
-            CargoHud.Draw(vehicle.Cargo);
+            CargoHud.Draw(vehicle.Cargo, vehicle.BedTaken);
         }
 
         var trailerClicked = TrailerHud.Draw(_active.Fleet, vehicle, _catalog);

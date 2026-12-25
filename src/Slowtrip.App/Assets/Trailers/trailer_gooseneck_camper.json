@@ -1,0 +1,75 @@
+// Gooseneck caravan for the ball in a pickup's bed: two close axles set back, a raised front over the bed with a double bed in it.
+{
+  "id": "trailer_gooseneck_camper",
+  "nameKey": "TrailerGooseneckCamper",
+  "mass": 3000,
+  "chassis": {
+    "length": 8.45, "width": 2.35, "collisionBottom": 0.5, "bodyForward": 1.675,
+    "centerOfMassHeight": 1.25, "centerOfMassForward": 1.05,
+    "cabInset": 0, "beltHeight": 3.4, "height": 3.4,
+    // Over the bed's sides (1.58 m) with room to pitch; its front corners and those of the body behind it clear the cab and the tail at any angle.
+    "neck": { "length": 2.55, "bottom": 1.95, "top": 3.4, "dropLength": 0, "rake": 0.7 },
+    "ladderFrame": true, "dragArea": 3.2
+  },
+  "trailer": {
+    "coupling": "Gooseneck", "couplerHeight": 1.12, "couplerForward": 5.2, "body": "Caravan",
+    "legs": { "offset": 0.95, "forward": 3.0, "raisedHeight": 0.4, "top": 0.85 }
+  },
+  // From the front: the bed over the hitch; bathroom in the left corner, shower ahead, toilet and basin behind, side door on the right, then the kitchen, one unit; benches round a table across the rear, goods under the rear one.
+  "interior": {
+    "floor": 0.9, "ceiling": 3.33, "front": 3.3, "rear": -2.5, "halfWidth": 1.125,
+    "alcove": { "floor": 1.97, "front": 5.85 },
+    "standing": { "offset": 0.15, "forward": 0.6 },
+    "doors": [
+      { "kind": "HingedSide", "side": "Right", "forward": 2.1, "width": 0.72, "top": 2.9, "walkUp": true, "window": { "bottom": 2.05, "top": 2.65, "margin": 0.14 } },
+      { "kind": "Hinged", "offset": -0.285, "forward": 2.2, "width": 0.6, "top": 2.9, "hingedAhead": true }
+    ],
+    "windows": [
+      { "side": "Left", "forward": 0.6, "width": 1.3, "bottom": 1.85, "top": 2.45 },
+      { "side": "Left", "forward": -1.5, "width": 1.1, "bottom": 1.95, "top": 2.5 },
+      { "side": "Right", "forward": 0.4, "width": 1.2, "bottom": 2.0, "top": 2.4 },
+      { "side": "Right", "forward": -1.5, "width": 1.1, "bottom": 1.95, "top": 2.5 },
+      { "side": "Left", "forward": 4.7, "width": 0.9, "bottom": 2.4, "top": 2.85 },
+      { "side": "Right", "forward": 4.7, "width": 0.9, "bottom": 2.4, "top": 2.85 }
+    ],
+    "furniture": [
+      { "kind": "Bed", "forward": 4.88, "length": 1.9, "width": 1.6, "bottom": 1.97, "top": 2.12, "back": "Front" },
+      // The bathroom's walls go up to the ceiling, over its door too.
+      { "kind": "Shower", "offset": -0.7, "forward": 2.325, "length": 1.95, "width": 0.85, "bottom": 0.9, "top": 3.33, "headForward": 2.87 },
+      { "kind": "Partition", "offset": -0.29, "forward": 2.9, "length": 0.8, "width": 0.03, "bottom": 0.9, "top": 3.33 },
+      { "kind": "Partition", "offset": -0.29, "forward": 1.625, "length": 0.55, "width": 0.03, "bottom": 0.9, "top": 3.33 },
+      { "kind": "Partition", "offset": -0.29, "forward": 2.2, "length": 0.6, "width": 0.03, "bottom": 2.9, "top": 3.33 },
+      { "kind": "Sink", "offset": -0.935, "forward": 1.615, "length": 0.46, "width": 0.36, "bottom": 0.9, "top": 1.75 },
+      { "kind": "Toilet", "offset": -0.53, "forward": 1.625, "length": 0.48, "width": 0.4, "bottom": 0.9, "top": 1.7 },
+      { "kind": "Lamp", "offset": -0.7, "forward": 2.25, "length": 0.4, "width": 0.12, "bottom": 3.305, "top": 3.325 },
+      { "kind": "Counter", "offset": 0.875, "forward": 0.4, "length": 2.4, "width": 0.5, "bottom": 0.9, "top": 1.8 },
+      { "kind": "Sink", "offset": 0.875, "forward": 1.2, "length": 0.6, "width": 0.5, "bottom": 1.7, "top": 1.8, "inset": true },
+      { "kind": "Hob", "offset": 0.875, "forward": 0.4, "length": 0.58, "width": 0.5, "bottom": 1.7, "top": 1.8, "inset": true },
+      { "kind": "Cabinet", "offset": 0.975, "forward": 0.4, "length": 2.4, "width": 0.3, "bottom": 2.7, "top": 3.31 },
+      { "kind": "Bench", "forward": -2.15, "length": 0.7, "width": 2.25, "bottom": 1.24, "top": 1.85, "seat": 1.36, "wraps": true },
+      { "kind": "Bench", "offset": -0.85, "forward": -1.35, "length": 0.9, "width": 0.55, "bottom": 0.9, "top": 1.85, "seat": 1.36, "back": "Left" },
+      { "kind": "Bench", "offset": 0.85, "forward": -1.35, "length": 0.9, "width": 0.55, "bottom": 0.9, "top": 1.85, "seat": 1.36, "back": "Right" },
+      { "kind": "Table", "forward": -1.3, "length": 0.8, "width": 0.7, "bottom": 0.9, "top": 1.62 },
+      { "kind": "Lamp", "forward": 0.2, "length": 0.8, "width": 0.12, "bottom": 3.305, "top": 3.325 },
+      { "kind": "Lamp", "forward": 3.9, "length": 0.12, "width": 0.6, "bottom": 3.305, "top": 3.325 }
+    ]
+  },
+  // Under the rear bench.
+  "cargo": { "maxWeight": 300, "length": 0.66, "width": 2.2, "bottom": 0.92, "top": 1.22, "forward": -2.15 },
+  "lights": { "tail": { "offset": 0.98, "height": 0.85, "forward": -2.555, "width": 0.16, "faceHeight": 0.3 } },
+  "towPoints": [{ "side": "Rear", "height": 0.72, "forward": -2.55 }],
+  "axles": [
+    {
+      "forward": 0.42, "track": 1.98, "brakeTorque": 2200, "handbrakeTorque": 1800, "ratedLoad": 1900,
+      "suspension": { "kind": "Independent", "spring": "RubberTorsion", "stiffness": 62000, "damping": 3500, "travel": 0.16, "rollCenterHeight": 0.45, "antiRoll": 30000 },
+      "wheel": { "radius": 0.37, "width": 0.235, "inertia": 1.6, "rimRadius": 0.22 }
+    },
+    {
+      "forward": -0.42, "track": 1.98, "brakeTorque": 2200, "handbrakeTorque": 1800, "ratedLoad": 1900,
+      "suspension": { "kind": "Independent", "spring": "RubberTorsion", "stiffness": 62000, "damping": 3500, "travel": 0.16, "rollCenterHeight": 0.45, "antiRoll": 30000 },
+      "wheel": { "radius": 0.37, "width": 0.235, "inertia": 1.6, "rimRadius": 0.22 }
+    }
+  ],
+  "handling": { "rollAssist": 0.35 },
+  "tire": { "lateralStiffness": 16, "ratedDeflection": 0.028, "treadDepth": 0.008 }
+}

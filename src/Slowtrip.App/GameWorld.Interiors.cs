@@ -35,7 +35,7 @@ public sealed unsafe partial class GameWorld
             return room.Doors[use.Index].Kind switch
             {
                 DoorKind.HingedPair => open ? TextId.InteractCloseRearDoors : TextId.InteractOpenRearDoors,
-                DoorKind.Hinged => open ? TextId.InteractCloseShower : TextId.InteractOpenShower,
+                DoorKind.Hinged when !Array.Exists(room.Furniture, f => f.Kind == FurnitureKind.Toilet) => open ? TextId.InteractCloseShower : TextId.InteractOpenShower,
                 _ => open ? TextId.InteractCloseDoor : TextId.InteractOpenDoor,
             };
         }
@@ -48,21 +48,23 @@ public sealed unsafe partial class GameWorld
         var on = interior.IsOn(use.Index);
         return room.Furniture[use.Index].Kind switch
         {
+            FurnitureKind.Bed => TextId.InteractClimbIntoBed,
             FurnitureKind.Hob => on ? TextId.InteractHobOff : TextId.InteractHobOn,
             FurnitureKind.Lamp => on ? TextId.InteractLightOff : TextId.InteractLightOn,
             _ => on ? TextId.InteractWaterOff : TextId.InteractWaterOn,
         };
     }
 
-    /// <summary>Dev option: on foot inside the active vehicle, its doors open and everything on.</summary>
+    /// <summary>Dev option: on foot inside the active vehicle, or else its trailer, its doors open and everything on.</summary>
     private void StartInside()
     {
-        if (ActiveVehicle.Interior is not { } interior)
+        var vehicle = ActiveVehicle.Interior == null && ActiveVehicle.Trailer is { } trailer ? trailer : ActiveVehicle;
+        if (vehicle.Interior is not { } interior)
         {
-            throw new ArgumentException($"'{ActiveVehicle.Definition.Id}' has no interior.");
+            throw new ArgumentException($"'{vehicle.Definition.Id}' has no interior.");
         }
 
-        var room = ActiveVehicle.Definition.Interior!;
+        var room = vehicle.Definition.Interior!;
         for (var i = 0; i < room.Doors.Length; i++)
         {
             interior.Toggle(new InteriorUse(InteriorUseKind.Door, i));
@@ -73,6 +75,6 @@ public sealed unsafe partial class GameWorld
             interior.Toggle(new InteriorUse(InteriorUseKind.Furniture, i));
         }
 
-        _player.GoToRear();
+        _player.StandIn(vehicle);
     }
 }

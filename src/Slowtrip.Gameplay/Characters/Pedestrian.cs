@@ -50,12 +50,16 @@ public sealed class Pedestrian
 
     public float EyeHeight => Height - Settings.EyeBelowTop;
 
-    /// <summary>Puts the feet at <paramref name="feet"/>, at rest and standing; falls from there if in the air.</summary>
-    public void Place(Vector3 feet)
+    /// <summary>No height to stand up where they are: crouched whatever the <see cref="Input"/>.</summary>
+    public bool KeepLow { get; set; }
+
+    /// <summary>Puts the feet at <paramref name="feet"/>, at rest and standing, or <see cref="KeepLow"/>; falls from there if in the air.</summary>
+    public void Place(Vector3 feet, bool low = false)
     {
+        KeepLow = low;
         Position = _previousPosition = feet;
         Velocity = Vector3.Zero;
-        Height = _previousHeight = Settings.Height;
+        Height = _previousHeight = low ? Settings.CrouchHeight : Settings.Height;
         Grounded = false;
         _jumpRequested = false;
         _carried = Vector3.Zero;
@@ -86,6 +90,7 @@ public sealed class Pedestrian
         Position += _carried;
         _carried = Vector3.Zero;
         var input = Input;
+        input = input with { Crouch = input.Crouch || KeepLow };
 
         Height = MoveTowards(Height, input.Crouch ? s.CrouchHeight : s.Height, s.CrouchRate * dt);
 
