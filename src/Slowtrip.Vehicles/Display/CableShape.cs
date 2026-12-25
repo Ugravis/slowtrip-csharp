@@ -81,7 +81,7 @@ public static class CableShape
             for (var k = 1; k <= steps; k++)
             {
                 var t = k / (float)steps;
-                var drop = DropAt(world, a + (span * t), ends[i] + (length * t), total, sag, radius);
+                var drop = DropAt(world, path.Scope, a + (span * t), ends[i] + (length * t), total, sag, radius);
                 if (MathF.Abs(drop - last) > Steepest * flat / steps && edges < MaxEdges)
                 {
                     // An edge in between: the last point before the drop, on the high side of it.
@@ -91,7 +91,7 @@ public static class CableShape
                     for (var r = 0; r < EdgeRefinements; r++)
                     {
                         var half = (high + low) * 0.5f;
-                        var at = DropAt(world, a + (span * half), ends[i] + (length * half), total, sag, radius);
+                        var at = DropAt(world, path.Scope, a + (span * half), ends[i] + (length * half), total, sag, radius);
                         if (at < middle)
                         {
                             (high, top) = (half, at);
@@ -116,7 +116,7 @@ public static class CableShape
                         for (var way = -1; way <= 1; way += 2)
                         {
                             var u = r == 0 ? middle : middle + (way * move);
-                            var under = DropAt(world, a + (span * u), ends[i] + (length * u), total, sag, radius);
+                            var under = DropAt(world, path.Scope, a + (span * u), ends[i] + (length * u), total, sag, radius);
                             var excess = float.Lerp(drop, last, (t - u) * steps) - under;
                             (at, top, over) = excess > over ? (u, under, excess) : (at, top, over);
                             if (r == 0)
@@ -183,11 +183,11 @@ public static class CableShape
     }
 
     /// <summary>How far below the taut cable it hangs, down to what is under it.</summary>
-    private static float DropAt(PhysicsWorld world, Vector3 point, float distance, float total, float sag, float radius)
+    private static float DropAt(PhysicsWorld world, in GroundScope scope, Vector3 point, float distance, float total, float sag, float radius)
     {
         var t = distance / total;
         var drop = 4f * sag * t * (1f - t);
         var reach = drop + radius;
-        return MathF.Max(MathF.Min(drop, (reach * world.CastDistanceStatic(point, new Vector3(0f, -reach, 0f))) - radius), 0f);
+        return MathF.Max(MathF.Min(drop, (reach * world.CastDistance(scope, point, new Vector3(0f, -reach, 0f))) - radius), 0f);
     }
 }

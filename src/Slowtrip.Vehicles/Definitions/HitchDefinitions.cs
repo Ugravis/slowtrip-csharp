@@ -120,6 +120,9 @@ public enum TrailerBody
 
     /// <summary>A cylinder lying along the trailer.</summary>
     Tank,
+
+    /// <summary>A bare floor for vehicles, with ramps (<see cref="TrailerDefinition.Deck"/>).</summary>
+    Deck,
 }
 
 /// <summary>What makes a <see cref="VehicleDefinition"/> a trailer: no engine nor driver, a coupler and legs to stand on.</summary>
@@ -139,6 +142,9 @@ public sealed record TrailerDefinition
     public DrawbarRootDefinition? DrawbarRoot { get; init; }
 
     public TrailerBody Body { get; init; }
+
+    /// <summary>Set for a trailer that carries vehicles, null for the others.</summary>
+    public DeckDefinition? Deck { get; init; }
 
     /// <summary>Where its deep frame rails start, distance ahead of the origin: at the legs of a semi-trailer, shallow over the tractor.</summary>
     public float FrameFront(ChassisDefinition chassis) =>

@@ -51,7 +51,10 @@ public sealed partial class Vehicle
             return;
         }
 
-        Crank();
+        if (StrappedTo == null)
+        {
+            Crank();
+        }
     }
 
     private void Crank()

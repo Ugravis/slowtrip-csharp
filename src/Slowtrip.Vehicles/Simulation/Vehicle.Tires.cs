@@ -53,12 +53,13 @@ public sealed partial class Vehicle
             PreviousDeflection = w.TireDeflection,
         };
 
-        if (world.CastRayStatic(mount, -up * l.Reach, out var ray))
+        if (world.CastRay(Scope, mount, -up * l.Reach, out var ray))
         {
             contact.Height = travel + radius - (ray.Fraction * l.Reach);
             contact.Point = ray.Point;
             contact.Normal = ray.Normal;
             contact.Surface = ray.Surface;
+            contact.Platform = ray.Platform;
         }
 
         var sweep = l.Reach - radius;
@@ -66,7 +67,7 @@ public sealed partial class Vehicle
         var uneven = 0f;
         var lip = new Lip { Carries = 1f };
         var patch = float.NegativeInfinity; // Height of the ground under the hub.
-        world.CastWheelStatic(_wheelShapes[l.Axle], mount, heading, -up * sweep, MinContactUp, out var hits);
+        world.CastWheel(Scope, _wheelShapes[l.Axle], mount, heading, -up * sweep, up, MinContactUp, float.MaxValue, out var hits);
         if (hits.Support is { } edge && edge.Penetration < MaxSweepOverlap * radius)
         {
             var under = contact.Height;
@@ -120,6 +121,7 @@ public sealed partial class Vehicle
                 contact.Point = under > float.NegativeInfinity ? Vector3.Lerp(contact.Point, middle, uneven) : middle;
                 contact.Normal = Vector3.Normalize(Vector3.Lerp(contact.Normal, Vector3.Lerp(lip.Normal, edge.Normal, lip.Carries), uneven));
                 contact.Surface = uneven > 0.5f ? edge.Surface : contact.Surface;
+                contact.Platform = uneven > 0.5f ? edge.Platform : contact.Platform;
             }
         }
 
@@ -146,7 +148,7 @@ public sealed partial class Vehicle
             // what the lip squashes, from where the hub is, pushes, and little of that upwards.
             var hub = w.HubCompression;
             var firm = patch; // Never the top of the lip: the wheel is not on it.
-            var approach = MathF.Max(-Vector3.Dot(Body.PointVelocity(contact.Point), met), 0f) + SquashRecoverySpeed;
+            var approach = MathF.Max(-Vector3.Dot(VelocityOver(contact.Platform, contact.Point), met), 0f) + SquashRecoverySpeed;
             var onTop = MathF.Min((contact.Height - hub) * contact.Up, w.TireDeflection + (approach * dt)); // As below: no faster than it closes.
             var squash = float.Lerp(lip.Squash, MathF.Max(onTop, lip.Squash), lip.Carries);
             contact.Up = float.Lerp(lip.Up, contact.Up, lip.Carries);
@@ -158,7 +160,7 @@ public sealed partial class Vehicle
 
         // Signed: a body moving away takes the rim off the ground. On the bump stop nothing climbs back
         // out: it would wind the stop up like a spring, and be shot out by it.
-        var velocity = Body.PointVelocity(contact.Point);
+        var velocity = VelocityOver(contact.Platform, contact.Point);
         var closing = -Vector3.Dot(velocity, contact.Normal) / contact.Up;
         if (uneven > 0f)
         {
@@ -180,6 +182,8 @@ public sealed partial class Vehicle
         w.ContactPoint = contact.Point;
         w.ContactNormal = contact.Normal;
         w.Surface = contact.Surface;
+        w.Platform = contact.Platform;
+        w.WallPlatform = null;
         w.OnEdge = contact.Touches && uneven > 0.5f;
         _tires[i] = contact;
         w.WallNormal = Vector3.Zero;
@@ -189,6 +193,7 @@ public sealed partial class Vehicle
         {
             w.WallNormal = lip.Normal;
             w.WallPoint = lip.Point;
+            w.WallPlatform = hits.Support?.Platform;
             w.WallRise = MathF.Max(lip.Rise, 0f);
         }
         else if (hits.Wall is { } wall && wall.Penetration < MaxSweepOverlap * radius && w.HubCompression <= travel - (wall.Fraction * sweep)
@@ -198,6 +203,7 @@ public sealed partial class Vehicle
             // step that already carries the tire: that one is being climbed.
             w.WallNormal = wall.Normal;
             w.WallPoint = wall.Point;
+            w.WallPlatform = wall.Platform;
         }
 
         return easing;
@@ -299,15 +305,17 @@ public sealed partial class Vehicle
         }
 
         side /= sideLength;
-        var closing = -Vector3.Dot(Body.PointVelocity(w.ContactPoint), side);
+        var closing = -Vector3.Dot(VelocityOver(w.Platform, w.ContactPoint), side);
         if (closing <= 0f)
         {
             return;
         }
 
         var push = w.Load * sideLength / MathF.Max(normalUp, MinContactUp);
-        var stop = closing * Body.EffectiveMass(w.ContactPoint, side) / (Math.Max(contacts, 1) * dt);
-        Body.AddForce(side * MathF.Min(push, stop), w.ContactPoint);
+        var stop = closing * MassAgainst(w.Platform, w.ContactPoint, side) / (Math.Max(contacts, 1) * dt);
+        var force = side * MathF.Min(push, stop);
+        Body.AddForce(force, w.ContactPoint);
+        PushPlatform(w.Platform, -force, w.ContactPoint);
     }
 
     /// <summary>
@@ -344,8 +352,8 @@ public sealed partial class Vehicle
         var rate = _tires[i].Rate;
         var push = MathF.Max(-Vector3.Dot(_tireForce[i], wall), 0f);
         var target = Math.Clamp((squash - (push / rate)) * WallRecovery / dt, 0f, WallRecoverySpeed); // Speed away from the face.
-        var closing = MathF.Max(target - Vector3.Dot(Body.PointVelocity(w.WallPoint), wall), 0f);
-        var stop = (closing * Body.EffectiveMass(w.WallPoint, wall) / (Math.Max(walls, 1) * dt)) + push;
+        var closing = MathF.Max(target - Vector3.Dot(VelocityOver(w.WallPlatform, w.WallPoint), wall), 0f);
+        var stop = (closing * MassAgainst(w.WallPlatform, w.WallPoint, wall) / (Math.Max(walls, 1) * dt)) + push;
         if (squash < l.RimDeflection)
         {
             stop = MathF.Min(stop, (rate * squash) + (_tires[i].Damping * closing));
@@ -356,11 +364,12 @@ public sealed partial class Vehicle
         }
 
         Body.AddForce(wall * stop, w.WallPoint);
+        PushPlatform(w.WallPlatform, wall * -stop, w.WallPoint);
 
         // The tread, turning, rubs its way up what stops it: at most its friction, at most what brings
         // both to the same speed. Felt by the hub at the next step.
         var rolling = MathF.Sqrt(MathF.Max(1f - (along * along), 0f)); // None through the sidewall.
-        var slip = (w.AngularVelocity * wheel.Radius) - Vector3.Dot(Body.PointVelocity(w.WallPoint), up);
+        var slip = (w.AngularVelocity * wheel.Radius) - Vector3.Dot(VelocityOver(w.WallPlatform, w.WallPoint), up);
         var match = MathF.Abs(slip) / (dt * ((wheel.Radius * wheel.Radius / wheel.Inertia) + (1f / Body.EffectiveMass(w.WallPoint, up))));
         w.Climb = MathF.Sign(slip) * MathF.Min(Definition.Tire.Friction * stop * rolling, match);
         w.AngularVelocity -= w.Climb * wheel.Radius * dt / wheel.Inertia;

@@ -88,8 +88,36 @@ public sealed record VehicleDefinition
     /// <summary>Bottom of the bodywork as it looks: on its frame, or down to <see cref="ChassisDefinition.CollisionBottom"/> without one.</summary>
     public float BodyBottom => Chassis.LadderFrame ? FrameTop : Chassis.CollisionBottom;
 
+    /// <summary>Bottom of its front end: that of the <see cref="ChassisDefinition.Neck"/> if it has one.</summary>
+    public float NoseBottom => Chassis.Neck?.Bottom ?? BodyBottom;
+
+    /// <summary>Width on the ground, wheels included.</summary>
+    public float OverallWidth
+    {
+        get
+        {
+            var width = Chassis.Width;
+            foreach (var axle in Axles)
+            {
+                width = MathF.Max(width, axle.Track + axle.Wheel.Width);
+            }
+
+            return width;
+        }
+    }
+
     /// <summary>Distance from the centreline to the cab's side windows.</summary>
     public float CabHalfWidth => (Chassis.Width * 0.5f) - Chassis.CabInset;
+
+    /// <summary>What broad sort of vehicle it is.</summary>
+    public VehicleCategory Category => Trailer != null ? VehicleCategory.Trailer
+        : Array.Exists(Hitches, h => h.Kind.IsFifthWheel()) ? VehicleCategory.Tractor
+        : Mass >= HeavyMass ? VehicleCategory.Truck
+        : Chassis.LadderFrame ? VehicleCategory.Pickup
+        : VehicleCategory.Car;
+
+    /// <summary>From there on, kg, it is a truck: the limit of a car licence.</summary>
+    public const float HeavyMass = 3500f;
 
     /// <summary>Distance between the frontmost and the rearmost axle.</summary>
     public float Wheelbase => Axles[0].Forward - Axles[^1].Forward;
@@ -146,6 +174,18 @@ public sealed record VehicleDefinition
     /// </summary>
     public System.Numerics.Vector3 DriverExitPoint(float clearance) =>
         new(-((Chassis.Width * 0.5f) + clearance), 0f, -Driver.SeatForward);
+}
+
+/// <summary>Broad sorts of vehicles: what the UI has a picture for.</summary>
+public enum VehicleCategory
+{
+    Car,
+    Pickup,
+    Truck,
+
+    /// <summary>A truck made to pull semi-trailers.</summary>
+    Tractor,
+    Trailer,
 }
 
 /// <summary>Driving aids, on top of the physics: how forgiving the vehicle is.</summary>
@@ -221,11 +261,14 @@ public sealed record ChassisDefinition
     /// <summary>Height of the plate that closes a <see cref="BareFrame"/> at the rear, down from the top of the rails.</summary>
     public const float FrameEndHeight = 0.25f;
 
-    /// <summary>Length of the lower body: all but the <see cref="BareFrame"/>.</summary>
-    public float LowerLength => Length - BareFrame;
+    /// <summary>Visual and collision: the front of a lowered trailer, raised over the tractor; null for a straight body.</summary>
+    public NeckDefinition? Neck { get; init; }
+
+    /// <summary>Length of the lower body: all but the <see cref="BareFrame"/> and the <see cref="Neck"/>.</summary>
+    public float LowerLength => Length - BareFrame - (Neck?.Length ?? 0f);
 
     /// <summary>Forward offset of the lower body's centre from the origin.</summary>
-    public float LowerForward => BodyForward + (BareFrame * 0.5f);
+    public float LowerForward => BodyForward + ((BareFrame - (Neck?.Length ?? 0f)) * 0.5f);
 
     /// <summary>Visual and collision: volumes on top of the two above (cargo box, rear wing...).</summary>
     public BodyBoxDefinition[] Boxes { get; set; } = [];

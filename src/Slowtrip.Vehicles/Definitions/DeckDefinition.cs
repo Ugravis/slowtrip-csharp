@@ -1,0 +1,113 @@
+using System.Numerics;
+using Slowtrip.Physics;
+
+namespace Slowtrip.Vehicles.Definitions;
+
+/// <summary>Where the ramps of a <see cref="DeckDefinition"/> wait.</summary>
+public enum RampStow
+{
+    /// <summary>In slots right under the floor: they slide out, then come down.</summary>
+    Under,
+
+    /// <summary>Folded up at the rear end of the floor.</summary>
+    Upright,
+}
+
+/// <summary>
+/// The floor of a trailer that carries vehicles. It covers the body, whose top it is (<see cref="ChassisDefinition.BeltHeight"/>),
+/// and its <see cref="ChassisDefinition.Neck"/> if any; two ramps at the rear lead to it.
+/// </summary>
+public sealed record DeckDefinition
+{
+    /// <summary>Most it carries, kg.</summary>
+    public required int MaxWeight { get; init; }
+
+    /// <summary>Half the width left open between two runways; 0 for a whole floor.</summary>
+    public float OpenHalfWidth { get; init; }
+
+    public required RampsDefinition Ramps { get; init; }
+
+    /// <summary>Way along the floor of the inner ramps, from it up to the neck, on which they fold; 0 without a neck.</summary>
+    public float NeckRampLength { get; init; }
+
+    /// <summary>What wheels ride on, in vehicle space, but for the ramps: the floor or its two runways, and the neck.</summary>
+    public ColliderBox[] Floors(ChassisDefinition chassis)
+    {
+        var c = chassis;
+        var half = new Vector3(c.Width * 0.5f, (c.BeltHeight - c.CollisionBottom) * 0.5f, c.LowerLength * 0.5f);
+        var center = new Vector3(0f, c.CollisionBottom + half.Y, -c.LowerForward);
+        var boxes = new List<ColliderBox>();
+        if (OpenHalfWidth > 0f)
+        {
+            var runway = (half.X - OpenHalfWidth) * 0.5f;
+            boxes.Add(new ColliderBox(center with { X = -OpenHalfWidth - runway }, half with { X = runway }));
+            boxes.Add(new ColliderBox(center with { X = OpenHalfWidth + runway }, half with { X = runway }));
+        }
+        else
+        {
+            boxes.Add(new ColliderBox(center, half));
+        }
+
+        if (c.Neck is { } neck)
+        {
+            boxes.AddRange(neck.Boxes(c));
+        }
+
+        return [.. boxes];
+    }
+
+    /// <summary>
+    /// A board hinged at <paramref name="hinge"/>, the front end of its upper face when it lies level to the rear.
+    /// </summary>
+    /// <param name="angle">Radians its far end is turned up from there: past a quarter turn it leans forward.</param>
+    public static ColliderBox Board(Vector3 hinge, float angle, float length, float width, float thickness)
+    {
+        var rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitX, -angle);
+        return new ColliderBox(hinge + Vector3.Transform(new Vector3(0f, -thickness * 0.5f, length * 0.5f), rotation), new Vector3(width, thickness, length) * 0.5f) { Rotation = rotation };
+    }
+}
+
+/// <summary>A pair of loading ramps, hinged to the rear end of the floor.</summary>
+public sealed record RampsDefinition
+{
+    public required RampStow Stow { get; init; }
+
+    public required float Length { get; init; }
+
+    public required float Width { get; init; }
+
+    /// <summary>Distance of the middle of each from the centreline.</summary>
+    public required float Offset { get; init; }
+
+    public float Thickness { get; set; } = 0.08f;
+}
+
+/// <summary>The raised front of a lowered trailer, over the tractor.</summary>
+public sealed record NeckDefinition
+{
+    /// <summary>Of the drop from the neck to the floor behind it.</summary>
+    public const float DropLength = 0.22f;
+
+    public required float Length { get; init; }
+
+    public required float Bottom { get; init; }
+
+    public required float Top { get; init; }
+
+    /// <summary>Distance of its rear end ahead of the origin.</summary>
+    public float RearForward(ChassisDefinition chassis) => chassis.BodyForward + (chassis.Length * 0.5f) - Length;
+
+    /// <summary>The neck and its drop, in vehicle space.</summary>
+    public ColliderBox[] Boxes(ChassisDefinition chassis)
+    {
+        var rear = RearForward(chassis);
+        return
+        [
+            Between(Bottom, rear, Length),
+            Between(chassis.CollisionBottom, rear, DropLength),
+        ];
+
+        ColliderBox Between(float bottom, float from, float length) =>
+            new(new Vector3(0f, (bottom + Top) * 0.5f, -from - (length * 0.5f)), new Vector3(chassis.Width * 0.5f, (Top - bottom) * 0.5f, length * 0.5f)) { CarriesWheels = true };
+    }
+}

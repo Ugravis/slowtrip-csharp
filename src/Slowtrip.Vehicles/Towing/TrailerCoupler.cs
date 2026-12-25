@@ -89,7 +89,7 @@ public sealed class TrailerCoupler
     }
 
     /// <summary>Whether <paramref name="tow"/> can let its trailer go: at a stop.</summary>
-    public bool CanDetach(Vehicle tow) => _leaving != tow && tow.Trailer != null && !tow.Dropping && IsStopped(tow);
+    public bool CanDetach(Vehicle tow) => _leaving != tow && tow.Trailer != null && !tow.Dropping && tow.StrappedTo == null && IsStopped(tow);
 
     /// <summary>Starts to attach the trailer in reach (see <see cref="FindTrailer"/>). False when there is none.</summary>
     public bool Attach(Vehicle tow, ReadOnlySpan<Vehicle> trailers)
@@ -238,7 +238,7 @@ public sealed class TrailerCoupler
 
     private void Forget() => (_tow, _trailer, _hitch) = (null, null, null);
 
-    private static bool IsFree(Vehicle tow) => tow.Trailer == null && tow.Definition.Hitches.Length > 0 && !tow.Dropping;
+    private static bool IsFree(Vehicle tow) => tow.Trailer == null && tow.Definition.Hitches.Length > 0 && !tow.Dropping && tow.StrappedTo == null;
 
     private static bool IsStopped(Vehicle tow) => tow.Body.LinearVelocity.LengthSquared() < StoppedSpeed * StoppedSpeed;
 
@@ -251,7 +251,7 @@ public sealed class TrailerCoupler
         var last = tow.Axles[^1];
         var bare = tow.Chassis.BareFrame > 0f; // The wheels stand higher than the frame.
         var height = bare ? 2f * last.Wheel.Radius : tow.Chassis.BeltHeight;
-        if (!trailer.Trailer!.Coupling.IsKingpin() || height < trailer.BodyBottom)
+        if (!trailer.Trailer!.Coupling.IsKingpin() || height < trailer.NoseBottom)
         {
             return 0f;
         }
@@ -279,7 +279,7 @@ public sealed class TrailerCoupler
     private static bool IsLoose(Vehicle trailer, Vector3 ahead, [NotNullWhen(true)] out TrailerDefinition? definition)
     {
         definition = trailer.Definition.Trailer;
-        return definition != null && trailer.TowedBy == null && !trailer.Dropping
+        return definition != null && trailer.TowedBy == null && !trailer.Dropping && trailer.StrappedTo == null
             && Vector3.Dot(ahead, Vector3.Transform(-Vector3.UnitZ, trailer.Body.Rotation)) >= LeastAlignment;
     }
 

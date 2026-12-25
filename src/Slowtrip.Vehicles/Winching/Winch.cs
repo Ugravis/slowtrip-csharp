@@ -109,12 +109,12 @@ public sealed class Winch
     public Vector3 Outward() => Vector3.Transform(Definition.Side.Outward(), Vehicle.Body.Rotation);
 
     /// <summary>
-    /// Hooks the cable, loose. False, and nothing changes, when the target is out of reach or on the
-    /// winch's own vehicle.
+    /// Hooks the cable, loose. False, and nothing changes, when the target is out of reach, on the
+    /// winch's own vehicle or the one that tows it, or on a vehicle strapped to a trailer.
     /// </summary>
     public bool Attach(in WinchTarget target)
     {
-        if (!target.Exists || target.Vehicle == Vehicle)
+        if (!target.Exists || target.Vehicle == Vehicle || (target.Vehicle is { } hooked && (hooked == Vehicle.TowedBy || hooked.StrappedTo != null)))
         {
             return false;
         }
@@ -159,7 +159,7 @@ public sealed class Winch
     {
         var from = Position();
         var to = Target.Position();
-        Path.Update(world, from, to, Target.Clearance);
+        Path.Update(world, from, to, Target.Clearance, new GroundScope(Vehicle.HasDeck));
         var distance = Path.Length;
         if (_fresh)
         {

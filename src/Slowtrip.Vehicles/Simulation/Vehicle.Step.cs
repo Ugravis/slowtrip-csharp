@@ -45,6 +45,11 @@ public sealed partial class Vehicle
     public void Step(PhysicsWorld world, float dt)
     {
         WeighCargo();
+        if (StrappedTo != null)
+        {
+            return;
+        }
+
         UpdatePressure(dt);
         if (IsTrailer)
         {
@@ -63,6 +68,7 @@ public sealed partial class Vehicle
             if (!WantsToMove())
             {
                 StopWheelProxy(dt);
+                PressGround();
                 ExpectVelocity(world, dt); // Another vehicle may run into it.
                 return;
             }
@@ -84,6 +90,7 @@ public sealed partial class Vehicle
         UpdateDrift(velocity, forward, right, dt);
         UpdateSteering(dt);
         var settling = IsTrailer && StepLegs(world, position, rotation, up, dt);
+        settling |= _deck != null && StepDeck(world, position, rotation, up, dt);
         for (var i = 0; i < _wheels.Length; i++)
         {
             settling |= ProbeTire(world, i, position, rotation, up, dt);
@@ -142,7 +149,7 @@ public sealed partial class Vehicle
 
         for (var i = 0; i < _wheels.Length; i++)
         {
-            PrepareTire(i, forward, right, contacts);
+            PrepareTire(i, forward, right, contacts, dt);
         }
 
         var walls = 0;
@@ -155,7 +162,7 @@ public sealed partial class Vehicle
         Driveline.Solve(_spins, _axleDriven, locked, locked || _driveline.FourWheelDrive, torque, reflected, meanOmega, dt, _spinOmega, _spinTorque);
         for (var i = 0; i < _wheels.Length; i++)
         {
-            ApplyTire(i, right, dt);
+            ApplyTire(i, up, right, dt);
             ApplyEdgeStop(i, position, rotation, up, contacts, walls, dt);
         }
 
@@ -612,7 +619,7 @@ public sealed partial class Vehicle
     }
 
     /// <summary>Contact frame and tire inputs of wheel <paramref name="i"/>, and its spin terms for the driveline.</summary>
-    private void PrepareTire(int i, Vector3 forward, Vector3 right, int contacts)
+    private void PrepareTire(int i, Vector3 forward, Vector3 right, int contacts, float dt)
     {
         ref readonly var w = ref _wheels[i];
         var axle = Definition.Axles[_layout[i].Axle];
@@ -632,9 +639,13 @@ public sealed partial class Vehicle
         var heading = (forward * cos) + (right * sin);
         var fx = Vector3.Normalize(heading - (n * Vector3.Dot(heading, n)));
         var fy = Vector3.Cross(fx, n);
-        var v = Body.PointVelocity(w.ContactPoint);
+        var v = VelocityOver(w.Platform, w.ContactPoint);
         _contactX[i] = fx;
         _contactY[i] = fy;
+
+        // A floor and what rides on it push on each other from both sides: each takes half of what would stop them in a step.
+        var shared = w.Platform != null || HasDeck;
+        var sideMass = MassAgainst(w.Platform, w.ContactPoint, fy) / Math.Max(contacts, 1) * (shared ? 0.5f : 1f);
         _tireInputs[i] = new TireInput
         {
             Load = w.Load,
@@ -643,13 +654,14 @@ public sealed partial class Vehicle
             BrakeTorque = brake,
             Inertia = inertia,
             Radius = axle.Wheel.Radius - w.TireDeflection, // Rolls on its squashed radius.
-            SideMass = Body.EffectiveMass(w.ContactPoint, fy) / Math.Max(contacts, 1),
+            SideMass = sideMass,
+            MostPatchDamping = shared ? sideMass / dt : 0f,
         };
         _spins[i] = TireModel.GroundSpin(w, _tireInputs[i], Grip(i));
     }
 
     /// <summary>Wheel <paramref name="i"/> takes the spin the driveline solved; on the ground, its tire pushes the body.</summary>
-    private void ApplyTire(int i, Vector3 right, float dt)
+    private void ApplyTire(int i, Vector3 up, Vector3 right, float dt)
     {
         ref var w = ref _wheels[i];
         var omega = _spinOmega[i];
@@ -657,6 +669,7 @@ public sealed partial class Vehicle
         {
             TireModel.SpinFree(ref w, omega);
             _tireForce[i] = Vector3.Zero;
+            _ridePush[i] = Vector3.Zero;
         }
         else
         {
@@ -670,6 +683,8 @@ public sealed partial class Vehicle
             Body.AddForce(_contactX[i] * forceX, w.ContactPoint + (n * _pitchCenterHeight[_layout[i].Axle]));
             Body.AddForce(_contactY[i] * forceY, w.ContactPoint + (n * _rollCenterHeight[_layout[i].Axle]));
             _tireForce[i] = force;
+            _ridePush[i] = w.Platform == null ? Vector3.Zero : (-w.Load * up) - force;
+            PushPlatform(w.Platform, _ridePush[i], w.ContactPoint);
             _axleSideForce[_layout[i].Axle] += Vector3.Dot(force, right);
         }
 

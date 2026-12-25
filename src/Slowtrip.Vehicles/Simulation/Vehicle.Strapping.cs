@@ -1,0 +1,238 @@
+using System.Numerics;
+using Slowtrip.Physics;
+
+namespace Slowtrip.Vehicles.Simulation;
+
+/// <summary>A strap, in the space of the trailer that carries the load.</summary>
+public readonly record struct Strap(Vector3 Load, Vector3 Floor);
+
+/// <summary>
+/// Vehicles strapped on a trailer's floor. A strapped one is out of the physics: it goes where its carrier goes, and its weight
+/// and its boxes are part of the carrier's body. It costs nothing but its pose. Strapping and unstrapping allocate.
+/// </summary>
+public sealed partial class Vehicle
+{
+    private const float StrapSpread = 0.7f; // m a strap goes lengthwise, away from the load's middle.
+    private const float StrapEdge = 0.1f; // m from the floor's side.
+
+    private readonly List<Vehicle> _loads = [];
+    private readonly List<Strap> _straps = [];
+    private bool _loadsChanged;
+    private Vector3 _strappedPosition; // On its carrier.
+    private Quaternion _strappedRotation = Quaternion.Identity;
+
+    /// <summary>The trailer it is strapped to, null when it is free.</summary>
+    public Vehicle? StrappedTo { get; private set; }
+
+    /// <summary>What is strapped on its floor.</summary>
+    public IReadOnlyList<Vehicle> Loads => _loads;
+
+    /// <summary>Those that hold its <see cref="Loads"/>, to draw.</summary>
+    public IReadOnlyList<Strap> Straps => _straps;
+
+    /// <summary>Weight of its <see cref="Loads"/>, kg.</summary>
+    public float LoadsMass
+    {
+        get
+        {
+            var mass = 0f;
+            for (var i = 0; i < _loads.Count; i++)
+            {
+                mass += _loads[i].Mass;
+            }
+
+            return mass;
+        }
+    }
+
+    /// <summary>Height of its highest point above the ground, loads included, m.</summary>
+    public float LoadedHeight
+    {
+        get
+        {
+            var top = Definition.Chassis.OverallHeight;
+            for (var i = 0; i < _loads.Count; i++)
+            {
+                top = MathF.Max(top, _loads[i]._strappedPosition.Y + _loads[i].LoadedHeight);
+            }
+
+            return top;
+        }
+    }
+
+    /// <summary>What moves it: itself, or the trailer it is strapped to, or the one that one is strapped to...</summary>
+    internal Vehicle Bearer
+    {
+        get
+        {
+            var bearer = this;
+            while (bearer.StrappedTo is { } carrier)
+            {
+                bearer = carrier;
+            }
+
+            return bearer;
+        }
+    }
+
+    /// <summary>Straps a vehicle where it stands. A pair joined by a hitch goes together: one call each, then <see cref="FinishLoads"/>.</summary>
+    internal void StrapOn(Vehicle load)
+    {
+        load.Freeze();
+        load.Settle();
+        if (load._joint is { } joint)
+        {
+            joint.Enabled = false;
+        }
+
+        (load._strappedPosition, load._strappedRotation) = load.PoseOn(Body);
+        load.StrappedTo = this;
+        load.Body.Leave();
+        load._wheelProxy.Leave();
+        load._wheelProxyMoving = false;
+        _loads.Add(load);
+        SetRide(0f, 0f); // It is part of the mass now; what else is loose is felt again at once.
+    }
+
+    /// <summary>Lets a load go where it is, as fast as its carrier moves. Same calls as <see cref="StrapOn"/>.</summary>
+    internal void UnstrapFrom(Vehicle load)
+    {
+        _loads.Remove(load);
+        SetRide(_rideWeight + (load.Mass * Gravity), _rideMoment + (load.Mass * Gravity * -LoadCenter(load).Z)); // Until its wheels are felt.
+        load.StrappedTo = null;
+        load.Body.Return(Body.PointVelocity(load.Body.CenterOfMass), Body.AngularVelocity);
+        load._wheelProxy.Return(Vector3.Zero, Vector3.Zero);
+        load._wheelProxyMoving = true;
+        load._restSnapshots = 0;
+        if (load._joint is { Enabled: false } joint && (load.Trailer ?? load.TowedBy)!.StrappedTo == null)
+        {
+            joint.Enabled = true;
+            joint.Reset();
+        }
+    }
+
+    /// <summary>After some loads came or went: the body takes their weight, balance and boxes.</summary>
+    internal void FinishLoads()
+    {
+        var boxes = new List<ColliderBox>(_colliders);
+        AddLoadBoxes(boxes, Vector3.Zero, Quaternion.Identity);
+        PhysicsWorld.SetColliders(Body, boxes.ToArray(), _wheelColliders);
+        TieStraps();
+        _loadsChanged = true;
+        WeighCargo();
+        for (var i = 0; i < _loads.Count; i++)
+        {
+            _loads[i].FollowCarrier();
+        }
+
+        Body.Wake();
+    }
+
+    /// <summary>Standing still for good: nothing of it moves until it is let go.</summary>
+    private void Settle()
+    {
+        Throttle = Brake = 0f;
+        ForwardSpeed = 0f;
+        for (var i = 0; i < _wheels.Length; i++)
+        {
+            _wheels[i].AngularVelocity = 0f;
+            _wheels[i].HubRate = 0f;
+            _wheels[i].PreviousCompression = _wheels[i].Compression;
+            _wheels[i].PreviousSpringCompression = _wheels[i].SpringCompression;
+        }
+
+        Snapshot();
+        _pose.CopyTo(_previousPose, 0);
+        _previousSteeringPose = _steeringPose;
+    }
+
+    /// <summary>Goes where its carrier went, with its own loads.</summary>
+    private void FollowCarrier()
+    {
+        var carrier = StrappedTo!;
+        var rotation = Quaternion.Normalize(carrier.Body.Rotation * _strappedRotation);
+        var position = carrier.Body.Position + Vector3.Transform(_strappedPosition, carrier.Body.Rotation);
+        var turn = Quaternion.Normalize(rotation * Quaternion.Conjugate(_rotation));
+        for (var i = 0; i < _wheels.Length; i++)
+        {
+            ref var w = ref _wheels[i]; // Tires stay drawn squashed on the floor.
+            w.ContactPoint = position + Vector3.Transform(w.ContactPoint - _position, turn);
+            w.ContactNormal = Vector3.Transform(w.ContactNormal, turn);
+        }
+
+        _previousPosition = _position;
+        _previousRotation = _rotation;
+        _position = position;
+        _rotation = rotation;
+        Body.Carry(position, rotation);
+        PlacePlatforms();
+        for (var i = 0; i < _loads.Count; i++)
+        {
+            _loads[i].FollowCarrier();
+        }
+    }
+
+    /// <summary>Boxes of its loads, and of theirs, in the space of the carrier they all end up on.</summary>
+    private void AddLoadBoxes(List<ColliderBox> boxes, Vector3 position, Quaternion rotation)
+    {
+        foreach (var load in _loads)
+        {
+            var at = position + Vector3.Transform(load._strappedPosition, rotation);
+            var facing = Quaternion.Normalize(rotation * load._strappedRotation);
+            foreach (var box in load._colliders)
+            {
+                boxes.Add(new ColliderBox(at + Vector3.Transform(box.Center, facing), box.HalfExtents) { Rotation = Quaternion.Normalize(facing * box.Rotation) });
+            }
+
+            load.AddLoadBoxes(boxes, at, facing);
+        }
+    }
+
+    /// <summary>Weight of the loads times where it is, and their inertia about <paramref name="center"/>, in vehicle space.</summary>
+    private Matrix4x4 LoadsInertia(Vector3 center)
+    {
+        var inertia = default(Matrix4x4);
+        foreach (var load in _loads)
+        {
+            // Its box, turned with it: as large as it reaches along each of the carrier's axes.
+            var size = load._emptyInertiaBox;
+            var x = Vector3.Abs(Vector3.Transform(new Vector3(size.X, 0f, 0f), load._strappedRotation));
+            var y = Vector3.Abs(Vector3.Transform(new Vector3(0f, size.Y, 0f), load._strappedRotation));
+            var z = Vector3.Abs(Vector3.Transform(new Vector3(0f, 0f, size.Z), load._strappedRotation));
+            inertia += PhysicsBody.BoxInertia(x + y + z, load.Mass, LoadCenter(load) - center);
+        }
+
+        return inertia;
+    }
+
+    private static Vector3 LoadCenter(Vehicle load) => load._strappedPosition + Vector3.Transform(load.CenterOfMass, load._strappedRotation);
+
+    /// <summary>Four per load: from its front and rear ends, down to both sides of the floor.</summary>
+    private void TieStraps()
+    {
+        _straps.Clear();
+        var c = Definition.Chassis;
+        var side = (c.Width * 0.5f) - StrapEdge;
+        var rear = -c.BodyForward + (c.Length * 0.5f) - StrapEdge;
+        foreach (var load in _loads)
+        {
+            var d = load.Definition;
+            var front = -d.Chassis.BodyForward - (d.Chassis.Length * 0.5f);
+            for (var end = -1f; end <= 1f; end += 2f)
+            {
+                // At the height of its bumpers, or of its frame.
+                var height = float.Lerp(d.BodyBottom, d.Chassis.BeltHeight, 0.35f);
+                var z = end < 0f ? front : front + d.Chassis.Length;
+                for (var across = -1f; across <= 1f; across += 2f)
+                {
+                    var hook = load._strappedPosition + Vector3.Transform(new Vector3(across * d.Chassis.Width * 0.3f, height, z), load._strappedRotation);
+                    var away = Vector3.Transform(new Vector3(across, 0f, end * StrapSpread), load._strappedRotation);
+                    var floor = new Vector3(MathF.CopySign(side, away.X), 0f, Math.Clamp(hook.Z + away.Z, -c.BodyForward - (c.Length * 0.5f) + StrapEdge, rear));
+                    var onNeck = c.Neck is { } neck && -floor.Z > neck.RearForward(c);
+                    floor.Y = onNeck ? c.Neck!.Top : c.BeltHeight;
+                    _straps.Add(new Strap(hook, floor));
+                }
+            }
+        }
+    }
+}

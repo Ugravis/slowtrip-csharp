@@ -60,13 +60,16 @@ internal static class WinchSystem
     private static bool IsHookedTo(Winch winch, Vehicle vehicle) =>
         winch.Target.Vehicle is { } hooked && (hooked == vehicle || hooked.TowedBy == vehicle);
 
+    /// <summary>One of its winches, or of the trailer it tows, which it works like its own.</summary>
+    private static bool IsOn(Vehicle fitted, Vehicle vehicle) => fitted == vehicle || fitted.TowedBy == vehicle;
+
     private static bool IsPulledOn(ReadOnlySpan<Vehicle> vehicles, Vehicle vehicle)
     {
         foreach (var other in vehicles)
         {
             foreach (var winch in other.Winches)
             {
-                if (winch.Tension > 0f && (other == vehicle || IsHookedTo(winch, vehicle)))
+                if (winch.Tension > 0f && (IsOn(other, vehicle) || IsHookedTo(winch, vehicle)))
                 {
                     return true;
                 }
@@ -83,7 +86,7 @@ internal static class WinchSystem
         {
             foreach (var winch in other.Winches)
             {
-                if (winch.Tension > 0f && (other == vehicle
+                if (winch.Tension > 0f && (IsOn(other, vehicle)
                     ? winch.Target.Vehicle is not { HandbrakeEngaged: false }
                     : IsHookedTo(winch, vehicle) && other.HandbrakeEngaged && winch.Command == WinchCommand.ReelIn))
                 {
@@ -102,7 +105,7 @@ internal static class WinchSystem
         {
             foreach (var winch in other.Winches)
             {
-                if ((other == vehicle || IsHookedTo(winch, vehicle)) && winch.Command == WinchCommand.ReelIn && winch.Tension > 0f)
+                if ((IsOn(other, vehicle) || IsHookedTo(winch, vehicle)) && winch.Command == WinchCommand.ReelIn && winch.Tension > 0f)
                 {
                     return true;
                 }
