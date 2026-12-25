@@ -41,6 +41,7 @@ public class SuspensionKindTests
     [Theory]
     [InlineData("semi_curtain")]
     [InlineData("semi_mega")]
+    [InlineData("trailer_central_axle")]
     public void AirSprings_HoldTheRideHeight_WhateverTheLoad(string id)
     {
         using var world = new TestWorld();
@@ -52,6 +53,16 @@ public class SuspensionKindTests
         Assert.InRange(trailer.Wheels[2].Load / trailer.Layout[2].StaticLoad, 2f, 8f);
         Assert.InRange(trailer.Wheels[2].SpringCompression - empty, -0.015f, 0.015f);
     }
+
+    /// <summary>The bar gives what is asked until one wheel carries the whole axle, whatever the side; never more.</summary>
+    [Theory]
+    [InlineData(1000f, 0f, 1000f)]
+    [InlineData(50000f, 0f, 10000f)]
+    [InlineData(-50000f, 0f, -10000f)]
+    [InlineData(50000f, 5000f, 5000f)]
+    [InlineData(50000f, 12000f, 0f)]
+    public void BeamAntiRoll_StopsWhenTheAxleLiftsAWheel(float asked, float difference, float expected) =>
+        Assert.Equal(expected, Suspension.BeamAntiRoll(asked, total: 10000f, difference, springRatio: 0.5f), 1e-2f);
 
     [Fact]
     public void RubberTorsionAxle_WheelsMoveOnTheirOwn_AndSinkUnderLoad()

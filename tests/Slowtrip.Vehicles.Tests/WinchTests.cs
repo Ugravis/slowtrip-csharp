@@ -16,6 +16,22 @@ public class WinchTests
     public static TheoryData<string> WinchedIds => [.. Winched];
 
     /// <summary>Vehicles side by side, 12 m apart, facing +Z; the first one driven, handbrake off.</summary>
+    /// <summary>One on each side, clear of the fuel filler.</summary>
+    [Theory]
+    [InlineData("tractor_4x2")]
+    [InlineData("tractor_6x4")]
+    [InlineData("tractor_low")]
+    [InlineData("rigid_6x4")]
+    public void RoadTrucks_HaveATowPointOnEachSide(string id)
+    {
+        var d = TestWorld.Load(id);
+        foreach (var side in (VehicleSide[])[VehicleSide.Front, VehicleSide.Rear, VehicleSide.Left, VehicleSide.Right])
+        {
+            var point = Assert.Single(d.TowPoints, p => p.Side == side);
+            Assert.True(Vector3.Distance(point.Position, d.Fuel.Filler.Position) > point.HalfSize + (FuelFillerDefinition.Size * 0.5f));
+        }
+    }
+
     private static VehicleFleet CreateFleet(TestWorld world, params string[] ids)
     {
         var definitions = Array.ConvertAll(ids, TestWorld.Load);

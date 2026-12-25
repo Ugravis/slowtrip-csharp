@@ -8,6 +8,21 @@ namespace Slowtrip.Vehicles.Tests;
 
 public class FleetStateTests
 {
+    [Theory]
+    [InlineData("rigid_6x4")]
+    [InlineData("tractor_4x2")]
+    [InlineData("pickup_ifs")]
+    public void Parked_TheBodyIsCentredInItsSlot(string id)
+    {
+        using var world = new TestWorld();
+        var d = TestWorld.Load(id);
+        var parking = Parking.ParkingLayout.Create([new Vector2(d.Chassis.Width, d.Chassis.Length)], new Vector2(20f, 30f), 0.5f);
+        var vehicle = new VehicleFleet(world.World, [d], parking, (_, _) => 0f).Active;
+        var middle = vehicle.Body.Position + Vector3.Transform(new Vector3(0f, 0f, -d.Chassis.BodyForward), vehicle.Body.Rotation);
+        Assert.Equal(20f, middle.X, 1e-3f);
+        Assert.Equal(30f, middle.Z, 1e-3f);
+    }
+
     private static VehicleFleet CreateFleet(TestWorld world, int count)
     {
         var definition = TestWorld.Load("pickup_ifs");

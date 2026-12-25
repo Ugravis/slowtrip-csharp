@@ -7,7 +7,7 @@ namespace Slowtrip.Vehicles.Tests;
 public class VehicleDynamicsTests
 {
     /// <summary>Every vehicle shipped.</summary>
-    public static TheoryData<string> Vehicles => ["race_gt3", "suv_compact", "pickup_ifs", "pickup_hd_ifs_leaf", "pickup_hd_coil_leaf", "truck_6x6", "military_10x10", "tractor_4x2", "tractor_6x4", "tractor_low"];
+    public static TheoryData<string> Vehicles => ["race_gt3", "suv_compact", "pickup_ifs", "pickup_hd_ifs_leaf", "pickup_hd_coil_leaf", "truck_6x6", "military_10x10", "tractor_4x2", "tractor_6x4", "tractor_low", "rigid_6x4"];
 
     /// <summary>Those with driveline options.</summary>
     public static TheoryData<string> OffRoaders => ["pickup_ifs", "pickup_hd_ifs_leaf", "pickup_hd_coil_leaf", "truck_6x6", "military_10x10"];
@@ -192,7 +192,7 @@ public class VehicleDynamicsTests
         {
             var idle = Launch(id, drive, revSeconds: 0f);
             var revved = Launch(id, drive, revSeconds: 2f);
-            var gain = id switch { "military_10x10" => 1.25f, "tractor_4x2" or "tractor_6x4" or "tractor_low" => 1.2f, _ => 1.35f }; // Heavy: the flywheel weighs less in the launch.
+            var gain = id switch { "military_10x10" => 1.25f, "tractor_4x2" or "tractor_6x4" or "tractor_low" or "rigid_6x4" => 1.2f, _ => 1.35f }; // Heavy: the flywheel weighs less in the launch.
             Assert.True(revved > idle * gain, $"Drive {drive}: {revved:F2} m/s revved, {idle:F2} m/s from idle.");
         }
     }
