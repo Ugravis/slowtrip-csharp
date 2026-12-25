@@ -106,7 +106,7 @@ Rolling over: an anti-roll bar (`antiRoll`) holds the body up to the point where
 load like the springs. `rollAssist` takes a share of the overturning moment off, whole as long as half of the wheels are on the ground. Fully loaded, a road train
 or a semi-trailer takes full lock at 70 km/h; banks, obstacles and more speed still turn it over.
 
-Trailers: six of them (`src/Slowtrip.App/Assets/Trailers`) wait in their own parking row, 15 m behind the vehicles. Each goes on the hitches made for it
+Trailers: nine of them (`src/Slowtrip.App/Assets/Trailers`) wait in their own parking row, 15 m behind the vehicles. Each goes on the hitches made for it
 (`Couplings.Accepts`), which says nothing of the power to pull it:
 
 | Trailer | Hitch | Fitted to |
@@ -117,6 +117,9 @@ Trailers: six of them (`src/Slowtrip.App/Assets/Trailers`) wait in their own par
 | Curtain-sider semi, 24 t, 2.70 m high inside | standard fifth wheel | 4x2 road tractor; 4x2 low tractor |
 | Mega semi, 24 t, 3.00 m high inside | low fifth wheel | 4x2 low tractor |
 | Tanker semi, 24 t of fuel (`cargo.liquid`), 18 t on board at the start; no loading yet | high fifth wheel | 6x4 tractor; 4x2 road tractor |
+| Car trailer, one car of 1.5 t | ball, or combined | as the compact one |
+| Flatbed, 30 t of vehicles, for leaving the road | high fifth wheel | 6x4 tractor; 4x2 road tractor |
+| Gooseneck low-loader, 40 t of vehicles | high fifth wheel | 6x4 tractor; 4x2 road tractor |
 
 Three tractors, each for its use: the 4x2 road tractor (standard and high fifth wheel, differential lock, low range), the 6x4 all-round
 one (high fifth wheel, front axle that can be driven, locks, low range, for leaving the road) and the 4x2 low one (low and standard fifth wheel, low-profile tires, no
@@ -135,6 +138,22 @@ from the winch panel releases the vehicle that tows it, and the two come along t
 rear axle, and hardly leans on its own. The trailer brakes and lights its tail lamps with the vehicle; R and the stations move both, still
 attached. When E could do several things, the first by priority is offered (`VehicleAction`), and Q picks the next one.
 `--trailer <id>` starts with one attached, `--vehicle <id>` in a given vehicle.
+
+Trailers that carry vehicles (`trailer.deck` in the JSON: `trailer_car`, `semi_flatbed`, `semi_lowbed`): attach the trailer, stop, lower its ramps (K),
+change vehicle and drive up, or pull a wreck aboard with the trailer's winch; then strap everything on the floor (J) and fold the ramps, even while driving. Both keys
+work at the wheel of what tows the trailer (also in the "Trailer" panel and the quick menu) or stands on it, and on foot beside it. Vehicles go up with their own
+trailer, several at a time. A vehicle with an axle in the air at the top of the ramps needs its diff locks. Each ramp finds the ground under it (`RampGround`), whatever the slope, and
+swings about its hinge (`RampMotion`), and stops against a load that sticks out past the floor as it folds (`LimitRamps`): it bounces behind a trailer that drives off with its ramps down. Stands hold the tail meanwhile, and raise it if it had sunk.
+The ramps up to the neck of the low-loader fold on it, which frees its whole floor: a small button of the panel, or the quick menu.
+The two semi-trailers have a winch, which the vehicle that tows them works like its own (T). The panel lists the vehicles strapped and their weight; more than
+`maxWeight` shows in red, nothing else: the consequences are the driver's.
+
+Wheels feel the static world only, for speed. The floor and the ramps are `Platform`s: boxes in a layer of their own, which only the casts of
+vehicles near such a trailer look at (`GroundScope`), and which push back on the trailer what the wheels put on them. A strapped vehicle (`Vehicle.Strapping.cs`) is
+taken out of the physics: it is moved with the trailer, whose body takes its mass, balance, inertia and collision boxes. It costs nothing but its pose.
+The springs of the trailer and of its tractor follow the load as it drives on (`LevelForRide`), so strapping it moves nothing. What is parked on or against such a
+trailer goes to sleep with it as one (`RestTogether`): they would nudge each other for ever.
+`--load <id>,<id>` starts with vehicles strapped on the trailer given, `--ramps` with its ramps coming down.
 
 Ignition: the starter turns for 0.6 s (GT3) to 2 s (10x10), from the vehicle's mass (`Vehicle.Ignition.cs`), while the engine and the
 edge of a toast crackle in green, faster towards the end. A broken engine crackles in red and gets stuck part of the way, for as long as I is held; so does an empty tank, in amber. The exhaust then
