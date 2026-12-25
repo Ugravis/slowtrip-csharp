@@ -694,7 +694,7 @@ public sealed partial class Vehicle
         return partner < 0 ? d.Axles[axle].Forward : (d.Axles[axle].Forward + d.Axles[partner].Forward) * 0.5f;
     }
 
-    /// <summary>What hangs under a trailer's body or sticks out ahead of it: its rails as one box, and the two beams of its drawbar.</summary>
+    /// <summary>What hangs under a trailer's body or sticks out ahead of it: its rails as one box, the two beams of its drawbar, and their hangers if any.</summary>
     private static ColliderBox[] TrailerFrame(VehicleDefinition d, TrailerDefinition trailer)
     {
         const float ClearOfHitch = 0.25f; // Short of the coupler: the hitch has to get there.
@@ -703,21 +703,35 @@ public sealed partial class Vehicle
         var rear = c.BodyForward - (c.Length * 0.5f) + ChassisDefinition.FrameInset;
         var half = (d.FrameTop - d.FrameBottom) * 0.5f;
         var rails = new ColliderBox(new Vector3(0f, d.FrameTop - half, -(front + rear) * 0.5f), new Vector3(UnderbodyPart.FrameHalfWidth, half, (front - rear) * 0.5f));
-        return trailer.Coupling.IsKingpin() ? [rails]
-            : [rails, DrawbarBeam(d, trailer.Coupler, -1f, ClearOfHitch), DrawbarBeam(d, trailer.Coupler, 1f, ClearOfHitch)];
+        if (trailer.Coupling.IsKingpin())
+        {
+            return [rails];
+        }
+
+        ColliderBox[] hangers = trailer.DrawbarRoot is { } root ? [DrawbarHanger(d, root, -1f), DrawbarHanger(d, root, 1f)] : [];
+        return [rails, DrawbarBeam(d, trailer.Coupler, -1f, ClearOfHitch), DrawbarBeam(d, trailer.Coupler, 1f, ClearOfHitch), .. hangers];
     }
 
-    /// <summary>One of the two beams from the front of a trailer's rails to its coupler, lying along its box's Z axis.</summary>
+    private const float DrawbarRailMiddle = 0.445f; // From the centreline to the middle of a rail.
+
+    /// <summary>What holds the rear end of a low drawbar's beam under its rail.</summary>
+    /// <param name="side">-1 left, 1 right.</param>
+    public static ColliderBox DrawbarHanger(VehicleDefinition d, DrawbarRootDefinition root, float side) =>
+        new(new Vector3(side * DrawbarRailMiddle, (d.FrameBottom + root.Height) * 0.5f, -root.Forward), new Vector3(0.036f, (d.FrameBottom - root.Height) * 0.5f, 0.12f));
+
+    /// <summary>One of the two beams from the front of a trailer's rails, or its <see cref="TrailerDefinition.DrawbarRoot"/>, to its coupler, lying along its box's Z axis.</summary>
     /// <param name="coupler">In vehicle space: the drawbar goes up and down with it.</param>
     /// <param name="side">-1 left, 1 right.</param>
     /// <param name="shorter">m cut from the coupler's end.</param>
     public static ColliderBox DrawbarBeam(VehicleDefinition d, Vector3 coupler, float side, float shorter = 0f)
     {
-        const float RailMiddle = 0.445f;
         const float HalfWidth = 0.036f;
         const float TipBack = 0.1f; // Behind the coupler.
         var half = MathF.Min((d.FrameTop - d.FrameBottom) * 0.5f, 0.06f);
-        var from = new Vector3(side * RailMiddle, d.FrameTop - half, -d.Trailer!.FrameFront(d.Chassis));
+        var trailer = d.Trailer!;
+        var from = trailer.DrawbarRoot is { } root
+            ? new Vector3(side * DrawbarRailMiddle, root.Height, -root.Forward)
+            : new Vector3(side * DrawbarRailMiddle, d.FrameTop - half, -trailer.FrameFront(d.Chassis));
         var to = coupler + new Vector3(side * half * 0.5f, 0f, TipBack);
         var along = Vector3.Normalize(to - from);
         to -= along * MathF.Max(shorter - TipBack, 0f);

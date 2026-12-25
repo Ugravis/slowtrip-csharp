@@ -14,6 +14,12 @@ public enum HitchKind
     /// <summary>A hook whose lower jaw is a ball: takes both.</summary>
     Combined,
 
+    /// <summary>
+    /// Pintle hook low under the frame, well ahead of its rear end: the trailer follows close behind the body yet swings freely.
+    /// Only a <see cref="CouplingKind.LowDrawbar"/> gets there.
+    /// </summary>
+    UnderslungHook,
+
     /// <summary>Fifth wheel of low tractors: large volume semi-trailers, their floor close to the ground.</summary>
     LowFifthWheel,
 
@@ -35,6 +41,9 @@ public enum CouplingKind
 {
     Ball,
     Hook,
+
+    /// <summary>The eye of a long drawbar, low enough to go under the tail of a truck: for any hook.</summary>
+    LowDrawbar,
     LowKingpin,
     StandardKingpin,
     HighKingpin,
@@ -48,6 +57,7 @@ public static class Couplings
     {
         CouplingKind.Ball => hitch is HitchKind.Ball or HitchKind.Combined,
         CouplingKind.Hook => hitch is HitchKind.Hook or HitchKind.Combined,
+        CouplingKind.LowDrawbar => hitch is HitchKind.Hook or HitchKind.Combined or HitchKind.UnderslungHook,
         CouplingKind.LowKingpin => hitch is HitchKind.LowFifthWheel or HitchKind.LowStandardFifthWheel,
         CouplingKind.StandardKingpin => hitch is HitchKind.StandardFifthWheel or HitchKind.LowStandardFifthWheel or HitchKind.StandardHighFifthWheel,
         _ => hitch is HitchKind.HighFifthWheel or HitchKind.StandardHighFifthWheel,
@@ -65,12 +75,14 @@ public static class Couplings
 
     /// <summary>
     /// Most the trailer turns each way, degrees: about the vertical, nose up or down, and to a side. A fifth wheel's
-    /// plate rocks fore and aft but hardly sideways: tractor and trailer lean together.
+    /// plate rocks fore and aft but hardly sideways: tractor and trailer lean together. A low drawbar has the truck's tail
+    /// just above it, and a tall trailer behind it: freer, a trailer folded by reversing tips over.
     /// </summary>
     public static (float Yaw, float Pitch, float Roll) Freedom(this CouplingKind coupling) => coupling switch
     {
         CouplingKind.Ball => (85f, 30f, 25f),
         CouplingKind.Hook => (85f, 35f, 60f),
+        CouplingKind.LowDrawbar => (70f, 12f, 12f),
         _ => (100f, 15f, 5f),
     };
 }
@@ -123,6 +135,9 @@ public sealed record TrailerDefinition
 
     public required LandingLegsDefinition Legs { get; init; }
 
+    /// <summary>Where a drawbar starts under the frame, on hangers; null when it goes on from the front of the rails.</summary>
+    public DrawbarRootDefinition? DrawbarRoot { get; init; }
+
     public TrailerBody Body { get; init; }
 
     /// <summary>Where its deep frame rails start, distance ahead of the origin: at the legs of a semi-trailer, shallow over the tractor.</summary>
@@ -134,7 +149,7 @@ public sealed record TrailerDefinition
 
     /// <summary>How far its drawbar goes up (or down) for a hitch at <paramref name="hitchHeight"/>. A semi-trailer has none.</summary>
     public float DrawbarShift(float hitchHeight) =>
-        Coupling is CouplingKind.Ball or CouplingKind.Hook ? Math.Clamp(hitchHeight - CouplerHeight, -DrawbarPlay, DrawbarPlay) : 0f;
+        !Coupling.IsKingpin() ? Math.Clamp(hitchHeight - CouplerHeight, -DrawbarPlay, DrawbarPlay) : 0f;
 
     /// <summary>In vehicle space, its drawbar level.</summary>
     public Vector3 Coupler => new(0f, CouplerHeight, -CouplerForward);
@@ -148,6 +163,16 @@ public sealed record TrailerDefinition
     private float Front(ChassisDefinition chassis) => MathF.Max(chassis.BodyForward + (chassis.Length * 0.5f), CouplerForward);
 
     private static float Rear(ChassisDefinition chassis) => chassis.BodyForward - (chassis.Length * 0.5f);
+}
+
+/// <summary>The rear end of a low drawbar's two beams, hung under the rails.</summary>
+public sealed record DrawbarRootDefinition
+{
+    /// <summary>Height of the beams above the ground.</summary>
+    public required float Height { get; init; }
+
+    /// <summary>Distance ahead of the origin.</summary>
+    public required float Forward { get; init; }
 }
 
 /// <summary>What holds the front of a trailer standing alone: a pair of legs, or a single jockey wheel on the centreline.</summary>

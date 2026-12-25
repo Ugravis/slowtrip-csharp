@@ -270,6 +270,14 @@ public sealed record BodyBoxDefinition
 
     /// <summary>Distance of its centre ahead of the origin (negative behind).</summary>
     public required float Forward { get; init; }
+
+    /// <summary>Dev visual: curtains along its sides, on the posts that hold its roof (<see cref="CurtainBays"/>).</summary>
+    public bool Curtain { get; init; }
+
+    /// <summary>How many bays the posts of a curtain-sided body divide its length into.</summary>
+    public static int CurtainBays(float length) => (int)MathF.Ceiling(length / LongestBay);
+
+    private const float LongestBay = 3.5f;
 }
 
 public enum SuspensionKind

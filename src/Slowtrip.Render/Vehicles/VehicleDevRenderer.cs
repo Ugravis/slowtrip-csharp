@@ -628,7 +628,7 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
 
         if (d.Trailer?.Body == TrailerBody.Curtain)
         {
-            AddPosts(world, c);
+            AddPosts(world, c.BodyForward, c.Length, c.Width, c.CollisionBottom, c.BeltHeight);
         }
 
         foreach (var box in c.Boxes)
@@ -640,6 +640,10 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
             }
 
             AddEdges(world, new Vector3(-box.Width * 0.5f, box.Bottom, -box.Forward - (box.Length * 0.5f)), new Vector3(box.Width * 0.5f, box.Top, -box.Forward + (box.Length * 0.5f)), EdgeColor);
+            if (box.Curtain)
+            {
+                AddPosts(world, box.Forward, box.Length, box.Width, box.Bottom, box.Top);
+            }
         }
 
         if (d.LoadsGoods)
@@ -648,17 +652,17 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
         }
     }
 
-    /// <summary>Between the front and rear walls of a curtain-sider: the posts that hold its roof.</summary>
-    private void AddPosts(in Matrix4x4 world, ChassisDefinition c)
+    /// <summary>Between the front and rear walls of a curtain-sided body: the posts that hold its roof.</summary>
+    private void AddPosts(in Matrix4x4 world, float forward, float length, float width, float bottom, float top)
     {
-        const int Bays = 4;
-        for (var post = 1; post < Bays; post++)
+        var bays = BodyBoxDefinition.CurtainBays(length);
+        for (var post = 1; post < bays; post++)
         {
-            var z = -c.BodyForward + (c.Length * ((post / (float)Bays) - 0.5f));
+            var z = -forward + (length * ((post / (float)bays) - 0.5f));
             for (var side = -1f; side <= 1f; side += 2f)
             {
-                var foot = new Vector3(side * c.Width * 0.5f, c.CollisionBottom, z);
-                _lines.AddLine(Vector3.Transform(foot, world), Vector3.Transform(foot with { Y = c.BeltHeight }, world), EdgeColor);
+                var foot = new Vector3(side * width * 0.5f, bottom, z);
+                _lines.AddLine(Vector3.Transform(foot, world), Vector3.Transform(foot with { Y = top }, world), EdgeColor);
             }
         }
     }
@@ -745,15 +749,23 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
         }
     }
 
-    /// <summary>A trailer's drawbar: two beams of its frame, from the front of the rails to its coupler. They look like the rest of it.</summary>
+    /// <summary>A trailer's drawbar: two beams of its frame, from the front of the rails or hangers under them to its coupler. They look like the rest of it.</summary>
     private void AddDrawbar(ref PropMeshBuilder shell, VehicleDefinition d, Vector3 coupler, in Matrix4x4 world)
     {
         for (var side = -1f; side <= 1f; side += 2f)
         {
-            var box = Vehicle.DrawbarBeam(d, coupler, side);
-            var beam = Matrix4x4.CreateFromQuaternion(box.Rotation) * Matrix4x4.CreateTranslation(box.Center) * world;
-            shell.AddBox(beam, box.HalfExtents, FrameColor);
-            AddEdges(beam, -box.HalfExtents, box.HalfExtents, FrameEdgeColor);
+            AddFrameBox(ref shell, Vehicle.DrawbarBeam(d, coupler, side), world);
+            if (d.Trailer!.DrawbarRoot is { } root)
+            {
+                AddFrameBox(ref shell, Vehicle.DrawbarHanger(d, root, side), world);
+            }
+        }
+
+        void AddFrameBox(ref PropMeshBuilder mesh, in ColliderBox box, in Matrix4x4 at)
+        {
+            var placed = Matrix4x4.CreateFromQuaternion(box.Rotation) * Matrix4x4.CreateTranslation(box.Center) * at;
+            mesh.AddBox(placed, box.HalfExtents, FrameColor);
+            AddEdges(placed, -box.HalfExtents, box.HalfExtents, FrameEdgeColor);
         }
     }
 

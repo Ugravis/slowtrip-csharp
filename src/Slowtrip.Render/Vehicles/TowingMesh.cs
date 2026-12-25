@@ -68,6 +68,22 @@ internal static class TowingMesh
             return;
         }
 
+        if (hitch.Kind == HitchKind.UnderslungHook)
+        {
+            // Under the frame: a bar across between two plates that come down from the rails, just ahead of the hook.
+            const float Ahead = 0.2f;
+            const float PlateX = 0.445f;
+            var z = at.Z - Ahead;
+            var half = (d.FrameTop - height) * 0.5f;
+            for (var side = -1f; side <= 1f; side += 2f)
+            {
+                solid.AddBox(Matrix4x4.CreateTranslation(side * PlateX, height + half, z) * body, new Vector3(0.012f, half, 0.1f), DrumColor);
+            }
+
+            solid.AddBox(Matrix4x4.CreateTranslation(0f, height, z) * body, new Vector3(PlateX, 0.05f, 0.04f), DrumColor);
+            start = z;
+        }
+
         AddPintle(ref solid, at, start, hitch.Kind == HitchKind.Combined, body);
     }
 

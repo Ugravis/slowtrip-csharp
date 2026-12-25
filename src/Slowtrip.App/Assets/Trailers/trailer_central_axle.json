@@ -1,0 +1,36 @@
+// Central-axle trailer of a road train: two axles under the middle of a curtain-sided body for volume, a long drawbar low enough to go under the tail of the truck.
+{
+  "id": "trailer_central_axle",
+  "nameKey": "TrailerCentralAxle",
+  "mass": 5000,
+  "chassis": {
+    "length": 7.82, "width": 2.5, "collisionBottom": 1.02, "bodyForward": 0.15,
+    "centerOfMassHeight": 1.2, "centerOfMassForward": 0.2,
+    "beltHeight": 4.0, "height": 4.0,
+    "ladderFrame": true, "dragArea": 3.5
+  },
+  // The eye is 1.95 m ahead of the body: 0.75 m between the two bodies, and 1.2 m under the truck.
+  "trailer": {
+    "coupling": "LowDrawbar", "couplerHeight": 0.4, "couplerForward": 6.01, "body": "Curtain",
+    "drawbarRoot": { "height": 0.46, "forward": 1.9 },
+    "legs": { "offset": 0.9, "forward": 3.3, "raisedHeight": 0.42, "top": 1.02 }
+  },
+  "lights": { "tail": { "offset": 1.05, "height": 1.17, "forward": -3.765, "width": 0.32 } },
+  "towPoints": [{ "side": "Rear", "height": 1.22, "forward": -3.76 }],
+  "axles": [
+    {
+      "forward": 0.7, "track": 2.04, "brakeTorque": 10000, "handbrakeTorque": 8000, "ratedLoad": 9000,
+      "suspension": { "kind": "SolidAxle", "spring": "Air", "stiffness": 107000, "damping": 10500, "travel": 0.2, "rollCenterHeight": 0.8, "springTrack": 0.9, "antiRoll": 150000 },
+      "wheel": { "radius": 0.48, "width": 0.385, "inertia": 15, "rimRadius": 0.29 }
+    },
+    {
+      "forward": -0.7, "track": 2.04, "brakeTorque": 10000, "handbrakeTorque": 8000, "ratedLoad": 9000,
+      "suspension": { "kind": "SolidAxle", "spring": "Air", "stiffness": 107000, "damping": 10500, "travel": 0.2, "rollCenterHeight": 0.8, "springTrack": 0.9, "antiRoll": 150000 },
+      "wheel": { "radius": 0.48, "width": 0.385, "inertia": 15, "rimRadius": 0.29 }
+    }
+  ],
+  // 2.87 m high inside. 18 t in all.
+  "cargo": { "maxWeight": 13000, "length": 7.7, "width": 2.44, "bottom": 1.08, "top": 3.95, "forward": 0.15 },
+  "handling": { "rollAssist": 0.35 },
+  "tire": { "lateralStiffness": 20, "ratedDeflection": 0.035, "treadDepth": 0.012 }
+}
