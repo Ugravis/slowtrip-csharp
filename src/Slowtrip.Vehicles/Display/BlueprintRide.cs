@@ -6,7 +6,8 @@ namespace Slowtrip.Vehicles.Display;
 /// <summary>
 /// A blueprint driven round a <see cref="RideTrack"/>, for show: the body on its springs, the wheels following the ground,
 /// the axles and shafts following the wheels, the driver's hand on the steering, smoke behind it. It stays where it is and the ground passes under it. Also puts it together
-/// from its parts on the move, and winches it up the hill of its track. Same motion every time, whatever the frame rate, and
+/// from its parts on the move, and winches it up the hill of its track. With a trailer, it first backs up to it and takes it, and waits
+/// for the vehicle that drives up onto it, if any. Same motion every time, whatever the frame rate, and
 /// it can go to any moment of it at once; allocates only when created.
 /// </summary>
 public sealed class BlueprintRide
@@ -27,19 +28,38 @@ public sealed class BlueprintRide
     private const float SlowMotion = 0.2f;
     private const float FollowRate = 40f; // Per second: how fast a wheel comes down to the ground.
     private const float Rad = MathF.PI / 180f;
-    private const float Stagger = 0.62f; // Share of the gathering between the first part and the last.
     private const float EngineStart = 2.6f; // s: it catches once it is whole, before the body...
     private const float EngineStop = 112f; // ...and stops as it is blown away, on the last lap, units.
     private const float SteerPerTilt = 1.6f; // Turn of the steering wheel per rad the ground tilts under the front axle: no faster than arms go.
+    private const float DoorsOpen = 5f; // On the last lap, units: open by then...
+    private const float DoorsFrom = 24f; // ...and shut again from there...
+    private const float DoorsShut = 30f; // ...to there.
+    private const float SlalomTurn = 0.32f; // Share of the lock, to show rear axles that steer...
+    private const float SlalomRate = 0.28f; // rad per unit.
+    private const float SlalomTo = 98f; // ...from the landing of the last lap to there, units.
+
+    // With a trailer, s from the start: once both are whole, one backs up to the other.
+    private const float BackFrom = 3.6f;
+    private const float BackTo = 7f;
+    private const float BackWay = 5f; // m.
+    private const float CoupledAt = 7.8f;
+    private const float LegsFrom = 7.6f;
+    private const float LegsTo = 9f;
+    private const float RampsDownFrom = 9.2f; // Only for a load.
+    private const float RampsDownTo = 11f;
+    private const float LoadTo = 15f;
+    private const float StrapsTo = 16f;
+    private const float RampsUpTo = 17.6f;
+    private const float PullAway = 1.6f; // s to reach its speed.
+
     private const float SteerDrift = 0.14f; // rad, of the same: a driver always corrects a little.
 
     private readonly VehicleBlueprint _blueprint;
     private readonly float[] _springs; // Per wheel: acceleration of the body per metre, 1/s².
     private readonly float[] _sags;
-    private readonly float[] _wheels; // Up from where they stand at rest, m.
+    private readonly RideBody _shape;
+    private readonly float[] _wheels; // Its lifts.
     private readonly float[] _contacts; // Same, last step, not smoothed.
-    private readonly Matrix4x4[] _parts;
-    private readonly Matrix4x4[] _axles;
     private readonly Vector3 _pivot;
     private readonly float _pitchArm; // m²: how the mass is spread along...
     private readonly float _rollArm; // ...and across.
@@ -47,7 +67,6 @@ public sealed class BlueprintRide
     private readonly int _winch; // The one ahead, -1 for none.
     private readonly RideSmoke _smoke;
     private readonly RidePuff[] _puffs = new RidePuff[RideSmoke.MaxPuffs];
-    private readonly Vector3 _steeringAxis; // Of the steering wheel, towards the driver.
     private int _puffCount;
     private float _clock; // s, slowed with the vehicle.
     private float _speed; // m/s.
@@ -62,21 +81,39 @@ public sealed class BlueprintRide
     private int _steps; // Since the start.
     private readonly Moment[] _moments; // One every StepsPerMoment, to go back to...
     private readonly float[] _momentWheels; // ...and what they keep of each wheel, moment after moment.
+    private readonly RideTrailer? _trailer;
+    private readonly RideLoad? _load;
+    private readonly RideTrailer.State[] _trailerMoments = []; // As the moments.
+    private readonly float[] _trailerWheels = [];
     private readonly float[] _landed = [float.MaxValue, float.MaxValue]; // When, in each lap, s.
 
     private readonly record struct Moment(float Distance, float Height, float Climb, float Pitch, float PitchRate, float Roll, float RollRate, bool Airborne, float Clock);
 
     public BlueprintRide(VehicleBlueprint blueprint)
+        : this(blueprint, null)
+    {
+    }
+
+    /// <param name="load">Driven up onto the trailer; null for none.</param>
+    public BlueprintRide(BlueprintRig rig, VehicleBlueprint? load = null)
+        : this(rig.Tow, rig, load)
+    {
+    }
+
+    private BlueprintRide(VehicleBlueprint blueprint, BlueprintRig? rig, VehicleBlueprint? load = null)
     {
         _blueprint = blueprint;
-        Track = new RideTrack(blueprint.Definition);
+        Rig = rig;
+        Track = new RideTrack(blueprint.Definition, towing: rig != null);
+        _shape = new RideBody(blueprint);
+        _trailer = rig != null ? new RideTrailer(rig) : null;
+        _load = rig != null && load != null ? new RideLoad(rig.Trailer, load) : null;
+        Departure = rig == null ? 0f : _load != null ? RampsUpTo : LegsTo;
         var wheels = blueprint.Wheels;
         _springs = new float[wheels.Length];
         _sags = new float[wheels.Length];
-        _wheels = new float[wheels.Length];
+        _wheels = _shape.Lifts;
         _contacts = new float[wheels.Length];
-        _parts = new Matrix4x4[blueprint.Parts.Length];
-        _axles = new Matrix4x4[wheels.Length / 2];
         foreach (var wheel in wheels)
         {
             _pivot += wheel.Center / wheels.Length;
@@ -93,15 +130,41 @@ public sealed class BlueprintRide
         }
 
         _winch = Track.HasHill ? Array.FindIndex(blueprint.Definition.Winches, w => w.Side == VehicleSide.Front) : -1;
-        _steeringAxis = Vector3.TransformNormal(Vector3.UnitZ, SteeringGrip.WheelToVehicle(blueprint.Definition.Driver));
         _smoke = new RideSmoke(blueprint.Definition.Engine.Exhaust);
         (TakeOff, Landing) = FindJump();
-        (_moments, _momentWheels) = Record();
+        (_moments, _momentWheels, _trailerMoments, _trailerWheels) = Record();
         Duration = _steps * Step;
         Restart();
     }
 
     public RideTrack Track { get; }
+
+    /// <summary>With the trailer, null when driven alone.</summary>
+    public BlueprintRig? Rig { get; }
+
+    /// <summary>The vehicle driven...</summary>
+    public RideBody Driven => _shape;
+
+    /// <summary>...its trailer, null for none...</summary>
+    public RideBody? Towed => _trailer?.Shape;
+
+    /// <summary>...and what is on that one, null for none.</summary>
+    public RideBody? Loaded => _load?.Shape;
+
+    /// <summary>When it drives off with its trailer, s; 0 without one.</summary>
+    public float Departure { get; }
+
+    /// <summary>When its trailer is on its hitch, s from the start...</summary>
+    public static float Coupling => BackTo;
+
+    /// <summary>...and when something starts to be loaded on it.</summary>
+    public static float Loading => LegsTo;
+
+    /// <summary>The straps over its load, from it down to the floor. Empty until it is strapped.</summary>
+    public ReadOnlySpan<(Vector3 Load, Vector3 Floor)> Straps => _load != null && Time >= LoadTo ? _load.Straps : default;
+
+    /// <summary>How far they are pulled, 0 to 1.</summary>
+    public float Strapped => Math.Clamp((Time - LoadTo) / (StrapsTo - LoadTo), 0f, 1f);
 
     /// <summary>Since the start, s, slow motion included.</summary>
     public float Time => (_steps * Step) + _leftover;
@@ -160,21 +223,23 @@ public sealed class BlueprintRide
     public ReadOnlySpan<RidePuff> Smoke => _puffs.AsSpan(0, _puffCount);
 
     /// <summary>Body: rest to now.</summary>
-    public Matrix4x4 Body { get; private set; } = Matrix4x4.Identity;
+    public Matrix4x4 Body => _shape.Body;
 
     /// <summary>What each part undergoes on top of its own turning, in the order of the blueprint's.</summary>
-    public ReadOnlySpan<Matrix4x4> Parts => _parts;
+    public ReadOnlySpan<Matrix4x4> Parts => _shape.Parts;
 
     /// <summary>Goes back to the start. Call <see cref="Arrange"/> next.</summary>
     public void Restart()
     {
-        Distance = _leftover = _clock = _speed = _winching = 0f;
+        Distance = Rig != null ? BackWay : 0f;
+        _leftover = _clock = _speed = _winching = 0f;
         _steps = 0;
         _climb = _pitch = _pitchRate = _roll = _rollRate = 0f;
         _height = Track.Height(0f, 0f);
         Array.Clear(_wheels);
         Array.Clear(_contacts);
         Airborne = false;
+        _trailer?.Restart();
     }
 
     /// <summary>One frame on. Call <see cref="Arrange"/> next.</summary>
@@ -198,6 +263,7 @@ public sealed class BlueprintRide
         var wheels = _momentWheels.AsSpan(index * _wheels.Length * 2);
         wheels[.._wheels.Length].CopyTo(_wheels);
         wheels.Slice(_wheels.Length, _wheels.Length).CopyTo(_contacts);
+        _trailer?.Restore(_trailerMoments[index], _trailerWheels.AsSpan(index * _trailer.Shape.Lifts.Length * 2));
         _steps = index * StepsPerMoment;
         _leftover = 0f;
         Advance(time - Time);
@@ -207,11 +273,13 @@ public sealed class BlueprintRide
     public float GroundAt(float x, float z) => Track.Height(x, Distance - z);
 
     /// <summary>The whole ride, to go back to any moment of it.</summary>
-    private (Moment[] Moments, float[] Wheels) Record()
+    private (Moment[] Moments, float[] Wheels, RideTrailer.State[] Trailer, float[] TrailerWheels) Record()
     {
         Restart();
         var moments = new List<Moment>();
         var wheels = new List<float>();
+        var trailer = new List<RideTrailer.State>();
+        var trailerWheels = new List<float>();
         while (Laps < 2)
         {
             if (_steps % StepsPerMoment == 0)
@@ -219,6 +287,12 @@ public sealed class BlueprintRide
                 moments.Add(new Moment(Distance, _height, _climb, _pitch, _pitchRate, _roll, _rollRate, Airborne, _clock));
                 wheels.AddRange(_wheels);
                 wheels.AddRange(_contacts);
+                if (_trailer != null)
+                {
+                    trailer.Add(_trailer.Now);
+                    trailerWheels.AddRange(_trailer.Shape.Lifts);
+                    trailerWheels.AddRange(_trailer.Contacts);
+                }
             }
 
             Simulate();
@@ -231,13 +305,13 @@ public sealed class BlueprintRide
             }
         }
 
-        return ([.. moments], [.. wheels]);
+        return ([.. moments], [.. wheels], [.. trailer], [.. trailerWheels]);
     }
 
     /// <summary>The start of a lap, to know where it flies.</summary>
     private (float TakeOff, float Landing) FindJump()
     {
-        var jump = (0f, 0f);
+        var jump = (RideTrack.Lip, RideTrack.Lip + 2f); // Unless it flies.
         Restart();
         var nose = 0f; // Where the front wheels left the ground.
         var from = 0f;
@@ -272,10 +346,22 @@ public sealed class BlueprintRide
         // In the air, time slows down.
         var slow = RideTrack.Smooth((Place - TakeOff + 1f) / 1.5f) * (1f - RideTrack.Smooth((Place - Landing + 0.6f) / 0.6f));
         var step = Step * float.Lerp(1f, SlowMotion, slow);
+        var time = _steps * Step;
         _steps++;
         _winching = _winch >= 0 && Laps == 0 ? RideTrack.Smooth((Place - 98f) / 6.5f) * (1f - RideTrack.Smooth((Place - CableIn) / 7f)) : 0f;
         _speed = float.Lerp(CruiseSpeed, WinchingSpeed, _winching) * Track.Scale;
-        Distance += _speed * step;
+        if (time < Departure)
+        {
+            var before = Distance;
+            Distance = BackWay * (1f - RideTrack.Smooth((time + Step - BackFrom) / (BackTo - BackFrom)));
+            _speed = (Distance - before) / step;
+        }
+        else
+        {
+            _speed *= Rig != null ? RideTrack.Smooth((time + Step - Departure) / PullAway) : 1f;
+            Distance += _speed * step;
+        }
+
         _clock += step;
         var wheels = _blueprint.Wheels;
         var (lift, pitching, rolling) = (-Gravity, 0f, 0f);
@@ -311,10 +397,15 @@ public sealed class BlueprintRide
         _height += _climb * step;
         _pitch += _pitchRate * step;
         _roll += _rollRate * step;
+        if (_trailer != null)
+        {
+            var coupled = RideTrack.Smooth((time + Step - BackTo) / (CoupledAt - BackTo));
+            _trailer.Step(this, Vector3.Transform(Rig!.HitchPoint, BodyNow()), _pitch, _roll, coupled, step);
+        }
     }
 
     /// <summary>How high the ground holds a wheel, touching it anywhere on its lower half.</summary>
-    private float Ground(float x, float along, float radius)
+    internal float Ground(float x, float along, float radius)
     {
         var highest = float.MinValue;
         for (var k = -3; k <= 3; k++)
@@ -330,23 +421,35 @@ public sealed class BlueprintRide
     /// <param name="gathered">0 its parts are scattered, 1 it is whole.</param>
     public void Arrange(float gathered)
     {
-        Body = BodyNow();
-        PlaceCable();
+        var time = Time;
+        PlaceCable(BodyNow());
         Steer();
-        var d = _blueprint.Definition;
-        for (var a = 0; a < _axles.Length; a++)
+        var doors = Laps == 1 ? RideTrack.Smooth(Place / DoorsOpen) * (1f - RideTrack.Smooth((Place - DoorsFrom) / (DoorsShut - DoorsFrom))) : 0f;
+        _shape.Motion = (Rig?.TowMotion ?? default) with { Doors = doors };
+        if (Rig != null)
         {
-            var share = d.Axles[a].Suspension.IsBeam ? 1f : 0.5f; // Arms: half way between the body and the wheels.
-            var hub = _blueprint.Wheels[a * 2].Center with { X = 0f };
-            var tilt = MathF.Atan2(_wheels[(a * 2) + 1] - _wheels[a * 2], d.Axles[a].Track);
-            _axles[a] = Matrix4x4.CreateTranslation(-hub) * Matrix4x4.CreateRotationZ(tilt * share) * Matrix4x4.CreateTranslation(hub + new Vector3(0f, Middle(a) * share, 0f));
+            _shape.Motion = _shape.Motion with { HitchLift = Rig.TowMotion.HitchLift * RideTrack.Smooth((time - BackTo) / (CoupledAt - BackTo)) };
         }
 
-        for (var i = 0; i < _parts.Length; i++)
+        _shape.WheelAngle = WheelAngle;
+        _shape.Arrange(BodyNow(), gathered, Steering, Vector3.Distance(CableStart, CableEnd) / DrumShown);
+        if (_trailer == null)
         {
-            ref readonly var part = ref _blueprint.Parts[i];
-            _parts[i] = Scatter(part, i, gathered) * Articulate(part) * Body;
+            return;
         }
+
+        var ramps = _load != null ? RideTrack.Smooth((time - RampsDownFrom) / (RampsDownTo - RampsDownFrom)) * (1f - RideTrack.Smooth((time - StrapsTo) / (RampsUpTo - StrapsTo))) : 0f;
+        var rest = Rig!.TrailerMotion;
+        _trailer.Shape.Motion = new BlueprintMotion
+        {
+            Doors = doors,
+            Ramps = ramps,
+            LegsUp = RideTrack.Smooth((time - LegsFrom) / (LegsTo - LegsFrom)),
+            PostDown = RideTrack.Smooth((time - BackTo) / (CoupledAt - BackTo)),
+            DrawbarShift = rest.DrawbarShift * RideTrack.Smooth((time - BackTo + 1f) / 1f),
+        };
+        _trailer.Arrange(BodyNow(), Distance, time < Departure, gathered);
+        _load?.Arrange(_trailer.Shape.Body, Math.Clamp((time - RampsDownTo) / (LoadTo - RampsDownTo), 0f, 1f), gathered);
     }
 
     /// <summary>Places the smoke for this moment, after <see cref="Arrange"/>.</summary>
@@ -372,10 +475,14 @@ public sealed class BlueprintRide
         var tilt = MathF.Atan2(GroundAt(hub.X, hub.Z) - GroundAt(-hub.X, hub.Z), 2f * hub.X);
         var along = Distance / Track.Scale;
         var turn = (tilt * SteerPerTilt) + (SteerDrift * (MathF.Sin(along * 0.55f) + (0.6f * MathF.Sin(along * 1.3f))));
-        Steering = Math.Clamp(turn / (_blueprint.Definition.Driver.Wheel.LockAngle * Rad), -1f, 1f);
+        var slalom = _blueprint.Definition.Driveline.RearSteer != null && Laps == 1
+            ? RideTrack.Smooth((Place - Landing - 2f) / 6f) * (1f - RideTrack.Smooth((Place - SlalomTo) / 10f))
+            : 0f;
+        turn = float.Lerp(turn / (_blueprint.Definition.Driver.Wheel.LockAngle * Rad), SlalomTurn * MathF.Sin((Place - Landing) * SlalomRate), slalom);
+        Steering = Math.Clamp(turn, -1f, 1f);
     }
 
-    private void PlaceCable()
+    private void PlaceCable(in Matrix4x4 body)
     {
         if (_winch < 0)
         {
@@ -383,86 +490,9 @@ public sealed class BlueprintRide
         }
 
         CableReach = Laps == 0 ? RideTrack.Smooth((Place - CableOut) / 1.4f) * (1f - RideTrack.Smooth((Place - CableIn) / 1.5f)) : 0f;
-        CableStart = Vector3.Transform(_blueprint.Definition.Winches[_winch].Position + new Vector3(0f, WinchDefinition.DrumRadius, 0f), Body);
+        CableStart = Vector3.Transform(_blueprint.Definition.Winches[_winch].Position + new Vector3(0f, WinchDefinition.DrumRadius, 0f), body);
         var x = -((_blueprint.Size.X * 0.5f) + (1.5f * Track.Scale));
         var z = Distance - (AnchorPlace * Track.Scale);
         Anchor = new Vector3(x, GroundAt(x, z) + AnchorHeight, z);
-    }
-
-    private float Middle(int axle) => (_wheels[axle * 2] + _wheels[(axle * 2) + 1]) * 0.5f;
-
-    /// <summary>Where the suspension takes a part, seen from the body.</summary>
-    private Matrix4x4 Articulate(in BlueprintPart part)
-    {
-        var d = _blueprint.Definition;
-        switch (part.Kind)
-        {
-            case BlueprintPartKind.Wheel or BlueprintPartKind.Tire:
-                var axle = d.Axles[part.Index / 2];
-                var follow = axle.Suspension.IsBeam ? _axles[part.Index / 2] : Matrix4x4.CreateTranslation(0f, _wheels[part.Index], 0f);
-                return axle.FrontSteered ? Matrix4x4.CreateRotationY(-Steering * axle.MaxSteer * Rad, part.Center) * follow : follow;
-            case BlueprintPartKind.SteeringWheel:
-                return Matrix4x4.CreateTranslation(-part.Center) * Matrix4x4.CreateFromAxisAngle(_steeringAxis, -Steering * d.Driver.Wheel.LockAngle * Rad)
-                    * Matrix4x4.CreateTranslation(part.Center);
-            case BlueprintPartKind.HalfShaft:
-                if (d.Axles[part.Index / 2].Suspension.IsBeam)
-                {
-                    return _axles[part.Index / 2];
-                }
-
-                var shaft = _blueprint.Shafts[_blueprint.Layout.HalfShaft(part.Index)];
-                var (inner, outer) = MathF.Abs(shaft.Start.X) < MathF.Abs(shaft.End.X) ? (shaft.Start, shaft.End) : (shaft.End, shaft.Start);
-                return Matrix4x4.CreateRotationZ(MathF.Atan(_wheels[part.Index] / (outer.X - inner.X)), inner);
-            case BlueprintPartKind.AxleBeam or BlueprintPartKind.Suspension:
-                return _axles[part.Index];
-            case BlueprintPartKind.Differential:
-                return d.Axles[part.Index].Suspension.IsBeam ? _axles[part.Index] : Matrix4x4.Identity;
-            case BlueprintPartKind.Winch when part.Index == _winch:
-                return Matrix4x4.CreateRotationX(Vector3.Distance(CableStart, CableEnd) / DrumShown, part.Center);
-            case BlueprintPartKind.Propshaft:
-                return Follow(_blueprint.Shafts[part.Index], part.Index);
-            default:
-                return Matrix4x4.Identity;
-        }
-    }
-
-    /// <summary>A propshaft between what drives it and its axle, each at its height.</summary>
-    private Matrix4x4 Follow(in ShaftPose shaft, int axle)
-    {
-        var source = _blueprint.Layout.SourceOf(axle);
-        var near = source >= 0 ? BeamHeight(source) : 0f;
-        var far = BeamHeight(axle);
-        var target = _blueprint.Layout.Differential(axle, _blueprint.Wheels);
-        var (from, to) = Vector3.DistanceSquared(shaft.End, target) < Vector3.DistanceSquared(shaft.Start, target) ? (shaft.Start, shaft.End) : (shaft.End, shaft.Start);
-        return Matrix4x4.CreateRotationX(MathF.Atan(-(far - near) / (to.Z - from.Z)), from) * Matrix4x4.CreateTranslation(0f, near, 0f);
-    }
-
-    private float BeamHeight(int axle) => _blueprint.Definition.Axles[axle].Suspension.IsBeam ? Middle(axle) : 0f;
-
-    /// <summary>On its way from far off, tumbling; the wheels come first, the body last.</summary>
-    private Matrix4x4 Scatter(in BlueprintPart part, int index, float gathered)
-    {
-        var turn = part.Layer switch
-        {
-            BlueprintLayer.RunningGear => 0f,
-            BlueprintLayer.Frame => 0.2f,
-            BlueprintLayer.Drivetrain => 0.35f,
-            BlueprintLayer.Engine => 0.5f,
-            BlueprintLayer.Storage => 0.7f,
-            BlueprintLayer.Equipment => 0.8f,
-            _ => 1f,
-        };
-        var share = Math.Clamp((gathered - (turn * Stagger)) / (1f - Stagger), 0f, 1f);
-        if (share >= 1f)
-        {
-            return Matrix4x4.Identity;
-        }
-
-        var away = MathF.Pow(1f - share, 3f);
-        var angle = index * 2.4f; // Golden angle: every part comes from its own side.
-        var size = _blueprint.Size.Z;
-        var from = new Vector3(MathF.Cos(angle) * size * 1.6f, size * (0.5f + (0.4f * MathF.Sin(index * 1.7f))), size * (1.6f + MathF.Sin(angle)));
-        var axis = Vector3.Normalize(new Vector3(MathF.Sin(index), 1f, MathF.Cos(index * 1.3f)));
-        return Matrix4x4.CreateTranslation(-part.Center) * Matrix4x4.CreateFromAxisAngle(axis, away * 5f) * Matrix4x4.CreateTranslation(part.Center + (from * away));
     }
 }

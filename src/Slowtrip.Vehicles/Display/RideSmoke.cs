@@ -24,6 +24,7 @@ public sealed class RideSmoke
     private const float Rise = 0.7f; // m/s²: hot.
     private const float Carried = 0.65f; // Share of the vehicle's speed a puff leaves with: more than in game, to stay in the picture.
     private const float FadeIn = 0.03f; // Share of its life: short, or it would show only far behind the pipe.
+    private const float StandingShare = 0.18f; // Standing still, the puffs pile up in one place: thinner.
     private const float SmallestPipe = 0.035f; // m
     private const float BurstTime = 0.7f; // s, as the engine catches.
 
@@ -59,6 +60,7 @@ public sealed class RideSmoke
         {
             _burst = !running ? -1f : _burst < 0f ? 1f : MathF.Max(_burst - (1f / (Rate * BurstTime)), 0f);
             var strength = running ? 0.3f + (0.15f * _soot) + ((0.2f + (0.25f * _soot)) * load) + (0.35f * _burst) : 0f;
+            strength *= float.Lerp(StandingShare, 1f, MathF.Min(MathF.Abs(speed), 1f));
             for (var pipe = 0; pipe < _pipes; pipe++)
             {
                 var side = new Vector3(pipe == 0 ? 1f : -1f, 1f, 1f);

@@ -133,8 +133,9 @@ internal sealed class BlueprintStage(Hologram hologram)
     /// <param name="alone">It has the window for itself: nothing to keep clear of.</param>
     /// <param name="aside">A part of another one is pointed at.</param>
     /// <param name="ride">Driven round it, null when it stands still.</param>
-    public void Update(float dt, in BlueprintOptions options, in BlueprintPose pose, ulong highlight, bool alone, bool aside = false, BlueprintRide? ride = null)
+    public void Update(float dt, in BlueprintOptions options, in BlueprintPose pose, ulong highlight, bool alone, bool aside = false, RideBody? ride = null)
     {
+        Motion = ride?.Motion ?? Motion;
         var height = Size(Blueprint.Size, pose.Explode).Y;
         var whole = height * 1.5f; // Past the top: no edge left to see.
         _formed = ride != null ? whole : MathF.Min(_formed + (height * FormingSpeed * dt), whole);
@@ -151,7 +152,7 @@ internal sealed class BlueprintStage(Hologram hologram)
         PlaceParts(1f - MathF.Exp(-EaseRate * dt), options, pose, highlight, alone ? 1f : ShortBeams, aside, ride);
     }
 
-    private void PlaceParts(float ease, in BlueprintOptions options, in BlueprintPose pose, ulong highlight, float beamLength, bool aside, BlueprintRide? ride)
+    private void PlaceParts(float ease, in BlueprintOptions options, in BlueprintPose pose, ulong highlight, float beamLength, bool aside, RideBody? ride)
     {
         var parts = Blueprint.Parts;
         var states = hologram.Parts;
@@ -160,6 +161,7 @@ internal sealed class BlueprintStage(Hologram hologram)
             highlight |= VehicleBlueprint.PointedWith(parts[Hovered].Kind);
         }
 
+        var angle = ride?.WheelAngle ?? pose.Angle; // In the film, the cuts and the slow motion do not wait.
         var pointing = aside || Hovered >= 0 || (highlight & Blueprint.Kinds) != 0;
         for (var i = 0; i < parts.Length; i++)
         {
@@ -183,7 +185,7 @@ internal sealed class BlueprintStage(Hologram hologram)
             var move = Blueprint.Move(part, Motion) * Matrix4x4.CreateTranslation(offset);
             ref var state = ref states[i];
             state.World = part.Axis != Vector3.Zero && (carries || free)
-                ? Matrix4x4.CreateTranslation(-part.Center) * Matrix4x4.CreateFromAxisAngle(part.Axis, pose.Angle * part.Ratio) * Matrix4x4.CreateTranslation(part.Center) * move
+                ? Matrix4x4.CreateTranslation(-part.Center) * Matrix4x4.CreateFromAxisAngle(part.Axis, angle * part.Ratio) * Matrix4x4.CreateTranslation(part.Center) * move
                 : move;
             state.World *= ride != null ? ride.Parts[i] : Placement;
             var color = Secondary ? BlueprintColors.Secondary : BlueprintColors.Of(part.Kind);

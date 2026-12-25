@@ -185,7 +185,13 @@ The steering wheel and the front wheels turn over the moguls, seen over the driv
 in place (`RideSmoke`: worked out once with the ride, one draw call, no upload).
 The legend unfolds each layer into its parts: the eye hides, a click on the name isolates, and a slider leaves a ghost of what is hidden; it can
 also name the parts on the drawing. The centre of mass is a part like the others. Pointing at a part names it; a click isolates it; the bodywork counts as one. The parts are those of the game
-(`VehicleBlueprint`), so a new vehicle's JSON is enough to get its blueprint. `--blueprints` starts there.
+(`VehicleBlueprint`), so a new vehicle's JSON is enough to get its blueprint. `--blueprints` starts there; `--film 12.5` holds the animation at that moment, of the trailer
+given by `--trailer` alone, or of it behind the one given by `--vehicle`.
+Trailers follow the vehicles in the list. "Attach", on the sheet, hitches the one shown to any vehicle or trailer that goes with it (`BlueprintRig`, same rules as in game: `Couplings.Accepts`);
+opened from a game, the blueprints show the trailer in tow. "Doors and ramps" opens what opens (`BlueprintMotion`).
+With a trailer, the animation starts as the vehicle backs up to it; one that carries vehicles then gets the heaviest that fits (`RideLoad`), up its ramps and strapped. A trailer shown alone gets a
+vehicle to tow it: that one and the load are pale outlines, only there for it. The track is gentler and has no hill (`RideTrailer`: the trailer turns about the hitch, as far as the coupling lets it).
+On the last lap the doors of a room open and the camera goes through it; rear axles that steer show it.
 
 Vans: `van_cargo`, a panel van with four independent wheels and no option, its hold loaded like any other; and `van_camper_4x4`, the same one raised, 4x4 (solid axles, on coils in front, on leaves
 behind) and fitted out to live in. On foot, E opens and closes its side and rear doors; one walks straight in by the side (the rear is its hold, under the bed). Inside, E works what you

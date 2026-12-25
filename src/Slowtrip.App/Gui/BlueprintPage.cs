@@ -37,6 +37,7 @@ public sealed class BlueprintPage : IDisposable
     private readonly HologramRenderer _holograms;
     private readonly BlueprintStage _main;
     private readonly BlueprintStage _beside; // The vehicle compared, or hitched to the main one.
+    private readonly BlueprintStage _loaded; // In the film, on the trailer.
     private readonly BlueprintFilm _film;
     private readonly BlueprintLegend _legend = new();
     private readonly BlueprintFilter _filter;
@@ -60,10 +61,11 @@ public sealed class BlueprintPage : IDisposable
     public BlueprintPage(GpuContext gpu)
     {
         _filter = new BlueprintFilter(_catalog);
-        _holograms = new HologramRenderer(gpu, count: 4);
+        _holograms = new HologramRenderer(gpu, count: 5);
         _film = new BlueprintFilm(_holograms[2], _holograms[3]);
         _main = new BlueprintStage(_holograms[0]);
         _beside = new BlueprintStage(_holograms[1]);
+        _loaded = new BlueprintStage(_holograms[4]) { Secondary = true };
         _blueprints = new VehicleBlueprint?[_catalog.All.Length];
         _partners = new int[_catalog.All.Length];
     }
@@ -77,7 +79,7 @@ public sealed class BlueprintPage : IDisposable
     {
         _driven = driven;
         var index = driven != null ? Array.FindIndex(_catalog.All, d => d.Id == driven.Definition.Id) : _selected;
-        _film.Stop();
+        Play(false);
         _options = BlueprintOptions.Initial;
         _options.FourWheel = driven?.FourWheelDrive ?? false;
         _options.Lit = driven?.HeadlightsOn ?? false;
@@ -96,9 +98,26 @@ public sealed class BlueprintPage : IDisposable
         _main.Visible = _holograms.Visible = true;
     }
 
+    /// <summary>Shows one by its id, and holds its film at a moment, s, if any (dev).</summary>
+    public void Open(string? id, float? film)
+    {
+        var index = Array.FindIndex(_catalog.All, d => d.Id == id);
+        if (index >= 0)
+        {
+            Select(index);
+        }
+
+        if (film is { } moment)
+        {
+            StartFilm();
+            _film.Seek(moment);
+            _film.Paused = true;
+        }
+    }
+
     public void Close()
     {
-        _film.Stop();
+        Play(false);
         _holograms.Visible = false;
         _driven = null;
     }
@@ -181,13 +200,13 @@ public sealed class BlueprintPage : IDisposable
             _main.Move(region, Middle(region), 1f - MathF.Exp(-EaseRate * dt));
             _film.Update(dt, _main.View, _main.Center, display);
             shown = _film.Options;
-            _beside.Visible = false;
+            _beside.Visible = _film.Ride!.Rig != null;
+            _loaded.Visible = _film.Ride.Loaded != null;
         }
 
         _pose.Update(shown, dt, EaseRate);
         if (_film.Ride is { } ride)
         {
-            _pose.Angle = ride.WheelAngle; // The cuts and the slow motion do not wait.
             _pose.Explode = shown.Explode;
             _pose.Lights = _film.Lights;
             _pose.Time = _film.Time;
@@ -198,6 +217,12 @@ public sealed class BlueprintPage : IDisposable
         }
 
         Point(shown);
+        if (_film.Ride is { } film)
+        {
+            UpdateFilm(dt, film, shown);
+            return back;
+        }
+
         SetMotion();
         if (_beside.Visible && _rig != null)
         {
@@ -208,7 +233,7 @@ public sealed class BlueprintPage : IDisposable
         }
 
         var compared = _beside.Visible;
-        _main.Update(dt, shown, _pose, _highlight, alone: !compared, ride: _film.Ride);
+        _main.Update(dt, shown, _pose, _highlight, alone: !compared);
         BlueprintOverlay.Draw(_main, shown, _pose.Explode, compared || _fullScreen ? NameOf(_selected) : null, BlueprintColors.Line);
         if (compared)
         {
@@ -217,6 +242,25 @@ public sealed class BlueprintPage : IDisposable
         }
 
         return back;
+    }
+
+    /// <summary>Those in the film, all seen by its camera.</summary>
+    private void UpdateFilm(float dt, BlueprintRide ride, in BlueprintOptions shown)
+    {
+        var body = _main.Blueprint.Definition.Trailer == null ? ride.Driven : ride.Towed!;
+        _main.Update(dt, shown, _pose, _highlight, alone: true, ride: body);
+        BlueprintOverlay.Draw(_main, shown, _pose.Explode, _fullScreen ? NameOf(_selected) : null, BlueprintColors.Line);
+        if (_beside.Visible)
+        {
+            _beside.View.Share(_main.View);
+            _beside.Update(dt, shown, _pose, 0UL, alone: true, ride: body == ride.Driven ? ride.Towed : ride.Driven);
+        }
+
+        if (_loaded.Visible)
+        {
+            _loaded.View.Share(_main.View);
+            _loaded.Update(dt, shown, _pose, 0UL, alone: true, ride: ride.Loaded);
+        }
     }
 
     private bool DrawList(float margin, float height)
@@ -303,9 +347,8 @@ public sealed class BlueprintPage : IDisposable
             _beside.Visible = _rig != null;
             if (_rig != null)
             {
-                _beside.View.Follow(view);
-                Place(_beside, region, Middle(region), size.Y, 1f);
                 _beside.Move(_main.Region, _main.Center, 1f);
+                _beside.View.Share(view);
             }
 
             return;
@@ -415,14 +458,47 @@ public sealed class BlueprintPage : IDisposable
     {
         if (on)
         {
-            _film.Start(_main.Blueprint);
+            StartFilm();
         }
         else if (_film.Playing)
         {
             _film.Stop();
+            _loaded.Visible = _beside.Secondary = false;
             _main.View.Settle(); // A cut, back to its stand.
             _main.Form();
         }
+    }
+
+    /// <summary>A trailer alone gets something to tow it, one that carries vehicles gets one to carry: both pale, there only for it.</summary>
+    private void StartFilm()
+    {
+        var star = _catalog.All[_selected];
+        var rig = _rig;
+        var partner = _attached;
+        if (rig == null && star.Trailer != null)
+        {
+            partner = _partners[0]; // The lightest.
+            rig = BlueprintRig.Create(BlueprintOf(_selected), BlueprintOf(partner));
+        }
+
+        VehicleBlueprint? load = null;
+        _beside.Secondary = rig != null && _rig == null;
+        if (rig != null)
+        {
+            _compared = -1;
+            _beside.Show(BlueprintOf(partner), rig, leads: false);
+            _beside.Live = _rig == null ? null : _beside.Live;
+            var carried = RideLoad.Pick(_catalog.Definitions, rig.Trailer.Definition, rig.Tow.Definition);
+            if (carried != null)
+            {
+                load = BlueprintOf(Array.IndexOf(_catalog.All, carried));
+                _loaded.Show(load);
+            }
+        }
+
+        _loaded.Visible = load != null;
+        _film.TowIsSecondary = rig != null && _rig == null;
+        _film.Start(_main.Blueprint, rig, load);
     }
 
     /// <summary>The next vehicle of those the list shows.</summary>
@@ -444,7 +520,11 @@ public sealed class BlueprintPage : IDisposable
 
     private void Select(int index)
     {
-        Attach(-1);
+        if (index != _selected || _attached >= 0)
+        {
+            Attach(-1);
+        }
+
         _compared = -1; // Two at once is for the compare button alone.
         if (index == _selected)
         {
@@ -456,7 +536,7 @@ public sealed class BlueprintPage : IDisposable
         Show(_main, index);
         if (_film.Playing)
         {
-            _film.Start(_main.Blueprint); // The next star.
+            StartFilm(); // The next star.
         }
     }
 

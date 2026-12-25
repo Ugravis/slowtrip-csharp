@@ -19,6 +19,8 @@ public static class TrackHologram
     private const int Hook = MaxSlices + 1;
     private const int Rock = MaxSlices + 2;
     private const int Sling = MaxSlices + 3; // Round the rock.
+    private const int Straps = MaxSlices + 4; // Over a load, one part each.
+    private const int StrapCount = 4;
     private const float RockReach = 1.05f; // From its middle to the hook, units.
     private const float RockOpacity = 0.14f;
 
@@ -66,6 +68,11 @@ public static class TrackHologram
     private static void AddWinching(HologramMesh mesh, float scale, float height)
     {
         mesh.AddLine(Cable, Vector3.Zero, Vector3.UnitZ);
+        for (var i = 0; i < StrapCount; i++)
+        {
+            mesh.AddLine(Straps + i, Vector3.Zero, Vector3.UnitZ);
+        }
+
         mesh.AddCircle(Hook, Vector3.Zero, Vector3.UnitZ, 0.07f * scale, 16);
         mesh.AddCircle(Hook, Vector3.Zero, Vector3.UnitX, 0.07f * scale, 16);
 
@@ -128,6 +135,7 @@ public static class TrackHologram
     public static void Place(BlueprintRide ride, Span<HologramPart> parts, Vector3 color, Vector3 cableColor, float wave, float waveStrength)
     {
         PlaceCable(ride, parts, cableColor);
+        PlaceStraps(ride, parts, cableColor);
         var scale = ride.Track.Scale;
         for (var i = 0; i < SlicesOf(ride.Track); i++)
         {
@@ -139,6 +147,24 @@ public static class TrackHologram
             part.World = Matrix4x4.CreateTranslation(0f, 0f, -ahead * scale);
             part.Color = new Vector4(Vector3.Lerp(color, Vector3.One, crest * 0.6f), shows * shows * (1f + (2.5f * crest)));
             part.State = new Vector4(0f, 0f, 0f, 1f);
+        }
+    }
+
+    /// <summary>They are pulled from the load down to the floor.</summary>
+    private static void PlaceStraps(BlueprintRide ride, Span<HologramPart> parts, Vector3 color)
+    {
+        var straps = ride.Straps;
+        for (var i = 0; i < StrapCount; i++)
+        {
+            ref var part = ref parts[Straps + i];
+            part.Color = new Vector4(color, i < straps.Length ? 1f : 0f);
+            part.State = new Vector4(0.5f, 0f, 0f, 1f);
+            if (i < straps.Length)
+            {
+                var way = straps[i].Floor - straps[i].Load;
+                part.World = Matrix4x4.CreateScale(1f, 1f, MathF.Max(way.Length() * ride.Strapped, 0.01f))
+                    * Matrix4x4.CreateWorld(straps[i].Load, -Vector3.Normalize(way), Vector3.UnitY);
+            }
         }
     }
 
