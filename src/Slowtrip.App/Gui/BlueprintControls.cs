@@ -16,9 +16,9 @@ internal static unsafe class BlueprintControls
 
     /// <summary>Draws the bar, its bottom centre at <paramref name="bottom"/>. Returns its height.</summary>
     /// <param name="fourWheel">A vehicle on stage has selectable four-wheel drive.</param>
-    /// <param name="openings">One has doors or ramps to open.</param>
+    /// <param name="unfolds">One has something to open, put down or raise; else the box is dim.</param>
     /// <param name="playing">The film is on. Edited in place; a view picked stops it.</param>
-    public static float Draw(ref BlueprintOptions options, HologramView view, bool fourWheel, bool openings, BlueprintFilm shown, ref bool playing, Vector2 bottom, float width)
+    public static float Draw(ref BlueprintOptions options, HologramView view, bool fourWheel, bool unfolds, BlueprintFilm shown, ref bool playing, Vector2 bottom, float width)
     {
         var height = 0f;
         ImGui.SetNextWindowPos(bottom, ImGuiCond.Always, new Vector2(0.5f, 1f));
@@ -52,10 +52,7 @@ internal static unsafe class BlueprintControls
                 Box(TextId.HudFourWheelDrive, ref options.FourWheel);
             }
 
-            if (openings)
-            {
-                Box(TextId.BlueprintOpenings, ref options.Open);
-            }
+            Box(TextId.BlueprintUnfold, ref options.Unfolded, unfolds);
 
             var percent = options.Explode * 100f;
             if (UiWidgets.Slider(UiText.Label(TextId.BlueprintExplode), ref percent, 0f, 100f, "F0") != SliderResult.None)
@@ -91,7 +88,7 @@ internal static unsafe class BlueprintControls
     }
 
     /// <summary>A checkbox after the one before, or on a new line when there is no room left.</summary>
-    private static void Box(TextId name, ref bool value)
+    private static void Box(TextId name, ref bool value, bool enabled = true)
     {
         var label = UiText.Label(name);
         var text = UiText.Text(name);
@@ -105,7 +102,7 @@ internal static unsafe class BlueprintControls
             }
         }
 
-        UiWidgets.Checkbox(label, ref value);
+        UiWidgets.Checkbox(label, ref value, enabled);
         _boxesEnd = ImGui.GetItemRectMax().X;
     }
 

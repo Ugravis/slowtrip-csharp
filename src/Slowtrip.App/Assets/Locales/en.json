@@ -518,7 +518,7 @@
   "BlueprintCarrier": "Vehicle carrier",
   "BlueprintVehicles": "Vehicles",
   "BlueprintTrailers": "Trailers",
-  "BlueprintOpenings": "Doors and ramps",
+  "BlueprintUnfold": "Unfold systems",
   "BlueprintMaxLoad": "Max load",
   "BlueprintTotalLength": "Overall length",
   "BlueprintTotalMass": "Overall mass"

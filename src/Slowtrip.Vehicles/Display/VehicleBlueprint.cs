@@ -61,7 +61,7 @@ public enum BlueprintPartKind
     Coupler,
     Drawbar,
 
-    /// <summary>What a trailer stands on alone: the first one is what moves, the second what it slides in.</summary>
+    /// <summary>What a trailer stands on alone: the first one is what moves, the second what it slides in, the third the stands of a floor.</summary>
     LandingLegs,
 
     /// <summary>Floor of a trailer that carries vehicles.</summary>

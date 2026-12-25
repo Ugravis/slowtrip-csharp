@@ -188,7 +188,8 @@ also name the parts on the drawing. The centre of mass is a part like the others
 (`VehicleBlueprint`), so a new vehicle's JSON is enough to get its blueprint. `--blueprints` starts there; `--film 12.5` holds the animation at that moment, of the trailer
 given by `--trailer` alone, or of it behind the one given by `--vehicle`.
 Trailers follow the vehicles in the list. "Attach", on the sheet, hitches the one shown to any vehicle or trailer that goes with it (`BlueprintRig`, same rules as in game: `Couplings.Accepts`);
-opened from a game, the blueprints show the trailer in tow. "Doors and ramps" opens what opens (`BlueprintMotion`).
+opened from a game, the blueprints show the trailer in tow. "Unfold systems" opens the doors, outside and inside, puts ramps and stands down and raises a lifted
+fifth wheel (`BlueprintMotion`); shown running, the exhausts smoke (`RideSmoke.PlaceStanding`).
 With a trailer, the animation starts as the vehicle backs up to it; one that carries vehicles then gets the heaviest that fits (`RideLoad`), up its ramps and strapped. A trailer shown alone gets a
 vehicle to tow it: that one and the load are pale outlines, only there for it. The track is gentler and has no hill (`RideTrailer`: the trailer turns about the hitch, as far as the coupling lets it).
 On the last lap the doors of a room open and the camera goes through it; rear axles that steer show it.

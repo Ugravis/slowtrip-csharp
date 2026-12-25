@@ -13,8 +13,32 @@ public sealed partial class VehicleBlueprint
     private const float SlideShare = 0.4f; // Of a ramp's way: out of its slot...
     private const float HookShare = 0.2f; // ...then up onto its hinge; the rest, down.
 
-    /// <summary>Bit per kind of part that <see cref="BlueprintMotion.Doors"/> or <see cref="BlueprintMotion.Ramps"/> opens.</summary>
-    public static readonly ulong Openings = MaskOf(BlueprintPartKind.Door) | MaskOf(BlueprintPartKind.Ramp);
+    /// <summary>It has something to open, put down or raise: see <see cref="Unfolded"/>.</summary>
+    public bool Unfolds => Definition.Interior != null || Definition.Trailer is { Deck: not null } or { Coupling: CouplingKind.Gooseneck }
+        || Array.Exists(Definition.Hitches, h => h.Kind.IsLifted());
+
+    /// <summary>How far its ramps reach behind it once down, m; 0 without any.</summary>
+    public float RampReach => Definition.Trailer?.Deck is { } deck ? deck.Ramps.Length * MathF.Cos(deck.RampDown(Definition.Chassis)) : 0f;
+
+    /// <summary>Everything it has open, down or raised, <paramref name="share"/> of the way, on top of <paramref name="motion"/>.</summary>
+    public BlueprintMotion Unfolded(in BlueprintMotion motion, float share)
+    {
+        var lift = 0f;
+        foreach (var hitch in Definition.Hitches)
+        {
+            lift = hitch.Kind.IsLifted() ? hitch.RaisedHeight - hitch.Height : lift;
+        }
+
+        return motion with
+        {
+            Doors = share,
+            InnerDoors = share,
+            Ramps = share,
+            Stands = share,
+            PostDown = MathF.Max(motion.PostDown, share),
+            HitchLift = motion.Hitched ? motion.HitchLift : lift * share,
+        };
+    }
 
     /// <summary>Bit per kind of part that is enough to tell a vehicle by its outline.</summary>
     public static readonly ulong Silhouette = MaskOf(BlueprintPartKind.Body) | MaskOf(BlueprintPartKind.Cab) | MaskOf(BlueprintPartKind.Tire)
@@ -30,6 +54,13 @@ public sealed partial class VehicleBlueprint
                 var door = d.Interior!.Doors[part.Index / DoorShape.MaxLeaves];
                 var leaf = part.Index % DoorShape.MaxLeaves;
                 return Between(DoorShape.Leaf(d, door, leaf, 0f), DoorShape.Leaf(d, door, leaf, motion.Doors));
+            case BlueprintPartKind.Shower when motion.InnerDoors > 0f && part.Index >= d.Interior!.Furniture.Length:
+                var inner = d.Interior.Doors[part.Index - d.Interior.Furniture.Length];
+                return Between(DoorShape.Leaf(d, inner, 0, 0f), DoorShape.Leaf(d, inner, 0, motion.InnerDoors));
+            case BlueprintPartKind.LandingLegs when part.Index == Stands:
+                var hung = Vehicle.StandTop(d.Chassis, 0).Y;
+                var raised = 1f - (Vehicle.StandRaisedFoot(d.Chassis) / hung);
+                return Matrix4x4.CreateScale(1f, float.Lerp(raised, 1f, motion.Stands), 1f, new Vector3(0f, hung, 0f));
             case BlueprintPartKind.Ramp when motion.Ramps > 0f && part.Index < 2:
                 return Between(RampAt(part.Index, 0f), RampAt(part.Index, motion.Ramps));
             case BlueprintPartKind.LandingLegs when part.Index == 0 && motion.LegsUp > 0f:
@@ -52,6 +83,9 @@ public sealed partial class VehicleBlueprint
                 return Matrix4x4.Identity;
         }
     }
+
+    /// <summary>Index of the rear stands among the <see cref="BlueprintPartKind.LandingLegs"/>. Their shape is down, on the ground.</summary>
+    public const int Stands = 2;
 
     private static Vector3 DrawbarRoot(VehicleDefinition d, TrailerDefinition trailer) => trailer.DrawbarRoot is { } root
         ? new Vector3(0f, root.Height, -root.Forward)
@@ -147,6 +181,10 @@ public sealed partial class VehicleBlueprint
             top = Vector3.Max(top, floor.Center + floor.HalfExtents);
         }
 
+        var left = Vehicle.StandTop(c, 0);
+        var right = Vehicle.StandTop(c, 1);
+        var plate = new Vector3(0.1f, 0f, 0.1f);
+        Add(BlueprintPartKind.LandingLegs, Stands, (left with { Y = 0f }) - plate, right + plate, Vector3.Zero);
         Add(BlueprintPartKind.Deck, 0, bottom, top, up * 0.9f);
         for (var i = 0; i < (deck.NeckRampLength > 0f ? 4 : 2); i++)
         {

@@ -19,7 +19,7 @@ public sealed class BlueprintRig
         AxlesBehind = AxlesBehindCoupler(trailer);
         Placement = Place(HitchPoint, MathF.Asin(Lift / AxlesBehind), 0f);
         TrailerMotion = new BlueprintMotion { LegsUp = 1f, PostDown = 1f, DrawbarShift = shift };
-        TowMotion = new BlueprintMotion { HitchLift = HitchPoint.Y - hitch.Height };
+        TowMotion = new BlueprintMotion { Hitched = true, HitchLift = HitchPoint.Y - hitch.Height };
 
         var back = trailer.Middle - Coupler + HitchPoint; // As if level: the slope is slight.
         var front = MathF.Min(tow.Middle.Z - (tow.Size.Z * 0.5f), back.Z - (trailer.Size.Z * 0.5f));

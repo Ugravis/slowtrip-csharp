@@ -207,6 +207,13 @@ public sealed class VehicleHologram
             case BlueprintPartKind.LandingLegs when part.Index == 0:
                 TrailerMesh.AddLegs(ref solid, d.Trailer!.Legs, 0f, 0f, Matrix4x4.Identity);
                 break;
+            case BlueprintPartKind.LandingLegs when part.Index == VehicleBlueprint.Stands:
+                for (var side = 0; side < 2; side++)
+                {
+                    DeckMesh.AddStand(ref solid, Vehicle.StandTop(d.Chassis, side), 0f, Matrix4x4.Identity);
+                }
+
+                break;
             case BlueprintPartKind.LandingLegs:
                 TrailerMesh.AddSheaths(ref solid, d.Trailer!.Legs, Matrix4x4.Identity);
                 break;
@@ -402,7 +409,7 @@ public sealed class VehicleHologram
         }
     }
 
-    /// <summary>The boxes wheels ride on in outline, the plates on them, the fenders and the rear stands.</summary>
+    /// <summary>The boxes wheels ride on in outline, the plates on them and the fenders.</summary>
     private void AddDeck(HologramMesh mesh, int index, VehicleDefinition d)
     {
         var floors = d.Trailer!.Deck!.Floors(d.Chassis);
@@ -415,11 +422,6 @@ public sealed class VehicleHologram
         mesh.AddSolid(index, _solid.AsSpan(0, solid.Count));
         solid = new PropMeshBuilder(_solid);
         DeckMesh.AddFloors(ref solid, d, floors, Matrix4x4.Identity);
-        for (var side = 0; side < 2; side++)
-        {
-            DeckMesh.AddStand(ref solid, Vehicle.StandTop(d.Chassis, side), Vehicle.StandRaisedFoot(d.Chassis), Matrix4x4.Identity);
-        }
-
         mesh.AddSolid(index, _solid.AsSpan(0, solid.Count), 0.4f);
     }
 

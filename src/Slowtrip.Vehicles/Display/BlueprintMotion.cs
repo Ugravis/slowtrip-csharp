@@ -12,11 +12,20 @@ public record struct BlueprintMotion
     /// <summary>A trailer's drawbar goes that much up for the hitch, m.</summary>
     public float DrawbarShift;
 
+    /// <summary>A trailer is on its hitch: that one is where it has to be.</summary>
+    public bool Hitched;
+
     /// <summary>A fifth wheel on a lift goes that much up, m.</summary>
     public float HitchLift;
 
     /// <summary>Outer doors: 0 closed, 1 open.</summary>
     public float Doors;
+
+    /// <summary>Doors inside a room: 0 closed, 1 open.</summary>
+    public float InnerDoors;
+
+    /// <summary>Stands under the rear end of a floor: 0 raised, 1 on the ground.</summary>
+    public float Stands;
 
     /// <summary>Loading ramps: 0 stowed, 1 down on level ground.</summary>
     public float Ramps;

@@ -526,7 +526,7 @@ public enum TextId
     BlueprintCarrier,
     BlueprintVehicles,
     BlueprintTrailers,
-    BlueprintOpenings,
+    BlueprintUnfold,
     BlueprintMaxLoad,
     BlueprintTotalLength,
     BlueprintTotalMass,

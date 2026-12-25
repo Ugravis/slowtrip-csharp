@@ -61,10 +61,10 @@ public sealed class BlueprintPage : IDisposable
     public BlueprintPage(GpuContext gpu)
     {
         _filter = new BlueprintFilter(_catalog);
-        _holograms = new HologramRenderer(gpu, count: 5);
+        _holograms = new HologramRenderer(gpu, count: 7);
         _film = new BlueprintFilm(_holograms[2], _holograms[3]);
-        _main = new BlueprintStage(_holograms[0]);
-        _beside = new BlueprintStage(_holograms[1]);
+        _main = new BlueprintStage(_holograms[0], _holograms[5]);
+        _beside = new BlueprintStage(_holograms[1], _holograms[6]);
         _loaded = new BlueprintStage(_holograms[4]) { Secondary = true };
         _blueprints = new VehicleBlueprint?[_catalog.All.Length];
         _partners = new int[_catalog.All.Length];
@@ -92,7 +92,7 @@ public sealed class BlueprintPage : IDisposable
         _scale = 0f;
         _main.View.Look(HologramView.Default.X, HologramView.Default.Y, flat: false, snap: true);
         _selected = Math.Max(index, 0);
-        _options.Open = IsOpen(driven) || IsOpen(driven?.Trailer);
+        _options.Unfolded = IsOpen(driven) || IsOpen(driven?.Trailer);
         FindPartners();
         Attach(driven?.Trailer is { } trailer ? Array.FindIndex(_catalog.All, d => d.Id == trailer.Definition.Id) : -1);
         _main.Visible = _holograms.Visible = true;
@@ -198,7 +198,7 @@ public sealed class BlueprintPage : IDisposable
         if (_film.Playing)
         {
             _main.Move(region, Middle(region), 1f - MathF.Exp(-EaseRate * dt));
-            _film.Update(dt, _main.View, _main.Center, display);
+            _film.Update(dt, _main.View, _main.Center, _main.Max - _main.Min, display);
             shown = _film.Options;
             _beside.Visible = _film.Ride!.Rig != null;
             _loaded.Visible = _film.Ride.Loaded != null;
@@ -299,9 +299,9 @@ public sealed class BlueprintPage : IDisposable
 
         var playing = _film.Playing;
         var fourWheel = blueprint.Definition.Driveline.FourWheelDrive || other is { Definition.Driveline.FourWheelDrive: true };
-        var openings = ((blueprint.Kinds | (other?.Kinds ?? 0UL)) & VehicleBlueprint.Openings) != 0;
+        var unfolds = blueprint.Unfolds || other is { Unfolds: true };
         var barWidth = MathF.Min(UiTheme.Scaled(BarWidth), right - left);
-        var barHeight = BlueprintControls.Draw(ref _options, _main.View, fourWheel, openings, _film, ref playing, new Vector2((left + right) * 0.5f, display.Y - margin), barWidth);
+        var barHeight = BlueprintControls.Draw(ref _options, _main.View, fourWheel, unfolds, _film, ref playing, new Vector2((left + right) * 0.5f, display.Y - margin), barWidth);
         if (playing != _film.Playing)
         {
             Play(playing);
@@ -334,7 +334,7 @@ public sealed class BlueprintPage : IDisposable
         view.Update(dt, _dragging);
 
         var compared = _compared >= 0;
-        var size = BlueprintStage.Size(_rig?.Size ?? _main.Blueprint.Size, _pose.Explode);
+        var size = BlueprintStage.Size((_rig?.Size ?? _main.Blueprint.Size) + Ramps(_main), _pose.Explode);
         var margin = _pose.Room * BlueprintOverlay.DimensionRoom;
         var labels = _pose.LabelRoom * 2f * UiTheme.Scaled(BlueprintLabels.Room);
         var ease = _scale == 0f ? 1f : 1f - MathF.Exp(-EaseRate * dt);
@@ -355,7 +355,7 @@ public sealed class BlueprintPage : IDisposable
         }
 
         // Side by side or one over the other, whichever shows them larger; as close as their floors allow.
-        var other = BlueprintStage.Size(_beside.Blueprint.Size, _pose.Explode);
+        var other = BlueprintStage.Size(_beside.Blueprint.Size + Ramps(_beside), _pose.Explode);
         var level = MathF.Max(size.Y, other.Y); // On the same ground.
         var (floorA, floorB) = (VehicleHologram.FloorDiameter(_main.Blueprint), VehicleHologram.FloorDiameter(_beside.Blueprint));
         var a = view.Extent(size with { Y = level }, margin, floorA);
@@ -400,9 +400,12 @@ public sealed class BlueprintPage : IDisposable
         void Place(BlueprintStage stage, Vector4 to, Vector2 center, float height, float by)
         {
             stage.Move(to, center, by);
-            stage.View.Place((_rig?.Middle ?? stage.Blueprint.Middle) + new Vector3(0f, height * 0.5f, 0f), _scale, stage.Center, window);
+            stage.View.Place((_rig?.Middle ?? stage.Blueprint.Middle) + (Ramps(stage) * 0.5f) + new Vector3(0f, height * 0.5f, 0f), _scale, stage.Center, window);
         }
     }
+
+    /// <summary>What the ramps of a trailer add to the length on stage, as they come down.</summary>
+    private Vector3 Ramps(BlueprintStage stage) => new(0f, 0f, (_rig?.Trailer ?? stage.Blueprint).RampReach * _pose.Unfold);
 
     private static Vector2 Middle(Vector4 region) => new((region.X + region.Z) * 0.5f, (region.Y + region.W) * 0.5f);
 
@@ -618,8 +621,8 @@ public sealed class BlueprintPage : IDisposable
             Set(_beside);
         }
 
-        void Set(BlueprintStage stage) => stage.Motion = (stage.Blueprint == _rig?.Trailer ? _rig.TrailerMotion : stage.Blueprint == _rig?.Tow ? _rig.TowMotion : default)
-            with { Doors = _pose.Open, Ramps = _pose.Open };
+        void Set(BlueprintStage stage) => stage.Motion = stage.Blueprint.Unfolded(
+            stage.Blueprint == _rig?.Trailer ? _rig.TrailerMotion : stage.Blueprint == _rig?.Tow ? _rig.TowMotion : default, _pose.Unfold);
     }
 
     private void Show(BlueprintStage stage, int index)

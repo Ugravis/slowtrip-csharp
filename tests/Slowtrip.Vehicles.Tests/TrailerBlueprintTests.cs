@@ -65,12 +65,13 @@ public class TrailerBlueprintTests
 
     [Theory]
     [MemberData(nameof(TrailerModels))]
-    public void NothingMovesAtRestButAWaitingPost(string model)
+    public void NothingMovesAtRestButAWaitingPostAndRaisedStands(string model)
     {
         var blueprint = new VehicleBlueprint(TestWorld.LoadTrailer(model));
         foreach (var part in blueprint.Parts)
         {
             var waits = part.Kind == BlueprintPartKind.Coupler && blueprint.Definition.Trailer!.Coupling == CouplingKind.Gooseneck;
+            waits |= part is { Kind: BlueprintPartKind.LandingLegs, Index: VehicleBlueprint.Stands }; // Their shape is down.
             Assert.Equal(!waits, blueprint.Move(part, default).IsIdentity);
         }
     }
@@ -95,6 +96,51 @@ public class TrailerBlueprintTests
             var end = stowed.Center + Vector3.Transform(new Vector3(0f, stowed.HalfExtents.Y, stowed.HalfExtents.Z), stowed.Rotation);
             Assert.Equal(0f, Vector3.Transform(end, blueprint.Move(part, new BlueprintMotion { Ramps = 1f })).Y, 0.01f);
         }
+    }
+
+    [Theory]
+    [InlineData("trailer_car")]
+    [InlineData("semi_flatbed")]
+    [InlineData("semi_lowbed")]
+    public void StandsComeDownToTheGroundOnlyOnceUnfolded(string model)
+    {
+        var blueprint = new VehicleBlueprint(TestWorld.LoadTrailer(model));
+        Assert.True(blueprint.Unfolds);
+        Assert.True(blueprint.RampReach > 1f);
+        var stands = blueprint.Parts.ToArray().Single(p => p is { Kind: BlueprintPartKind.LandingLegs, Index: VehicleBlueprint.Stands });
+        var foot = stands.Center - new Vector3(0f, stands.HalfExtents.Y, 0f);
+        Assert.Equal(blueprint.Definition.Chassis.CollisionBottom - 0.15f, Vector3.Transform(foot, blueprint.Move(stands, default)).Y, 1e-3f);
+        Assert.Equal(0f, Vector3.Transform(foot, blueprint.Move(stands, blueprint.Unfolded(default, 1f))).Y, 1e-3f);
+    }
+
+    [Fact]
+    public void UnfoldingLeavesAHitchedFifthWheelWhereItIs()
+    {
+        var rig = Rig("tractor_4x2", "semi_curtain");
+        Assert.Equal(rig.TowMotion.HitchLift, rig.Tow.Unfolded(rig.TowMotion, 1f).HitchLift);
+        var hitch = rig.Tow.Definition.Hitches[0];
+        Assert.Equal(hitch.RaisedHeight - hitch.Height, rig.Tow.Unfolded(default, 1f).HitchLift);
+        Assert.False(new VehicleBlueprint(TestWorld.Load("suv_compact")).Unfolds);
+    }
+
+    [Fact]
+    public void AStandingVehicleSmokesOnlyWhileItRuns()
+    {
+        var exhaust = TestWorld.Load("pickup_ifs").Engine.Exhaust;
+        var smoke = new RideSmoke(exhaust);
+        var puffs = new RidePuff[RideSmoke.MaxPuffs];
+        Assert.Equal(0, smoke.PlaceStanding(5f, 6f, float.MaxValue, Vector3.Zero, puffs));
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        var count = smoke.PlaceStanding(605f, 0f, float.MaxValue, Vector3.Zero, puffs);
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.True(count > 10);
+        foreach (var puff in puffs.AsSpan(0, count))
+        {
+            Assert.InRange(Vector3.Distance(puff.Center with { X = MathF.Abs(puff.Center.X) }, exhaust.Path[^1].Position with { X = MathF.Abs(exhaust.Path[^1].Position.X) }), 0f, 4f);
+        }
+
+        Assert.InRange(smoke.PlaceStanding(605f, 0f, 604f, Vector3.Zero, puffs), 1, count - 1); // It drifts away...
+        Assert.Equal(0, smoke.PlaceStanding(610f, 0f, 604f, Vector3.Zero, puffs)); // ...and is gone.
     }
 
     [Fact]

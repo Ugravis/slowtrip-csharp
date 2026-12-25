@@ -7,7 +7,8 @@ using Slowtrip.Vehicles.Simulation;
 namespace Slowtrip.App.Gui;
 
 /// <summary>One vehicle on show: its hologram, the part of the window it stands in, what is pointed at. Allocates only when another vehicle comes on.</summary>
-internal sealed class BlueprintStage(Hologram hologram)
+/// <param name="smoke">For its exhausts when it is shown running; null for none.</param>
+internal sealed class BlueprintStage(Hologram hologram, Hologram? smoke = null)
 {
     private const float FormingSpeed = 1.5f; // Heights of the vehicle per second.
     private const float EaseRate = 9f; // Per second.
@@ -16,13 +17,20 @@ internal sealed class BlueprintStage(Hologram hologram)
     private const float TailBeamOpacity = 0.22f;
     private const float ShortBeams = 0.45f; // Of their length, beside another vehicle: they stay on their side.
     private const float LampGlow = 1.1f; // Added to the lamps that are on.
-    private const float SecondaryShare = 0.3f; // How much a vehicle shows that is only there for another one.
+    private const float SecondaryShare = 0.42f; // How much a vehicle shows that is only there for another one.
     private const float GhostShare = 0.4f; // Of a hidden part at full ghost.
 
     private readonly VehicleHologram _builder = new();
     private readonly HologramMesh _mesh = new();
     private readonly float[] _shown = new float[HologramRenderer.MaxParts]; // Eased, per part: how much it shows...
     private readonly float[] _pointed = new float[HologramRenderer.MaxParts]; // ...and whether it is pointed at.
+    private readonly RidePuff[] _puffs = new RidePuff[RideSmoke.MaxPuffs];
+    private RideSmoke? _smoke; // Null for a trailer.
+    private HologramMesh? _smokeMesh; // The same for every vehicle.
+    private float _smokeClock; // s.
+    private float _smokeShown; // Eased, with the exhaust.
+    private float _on; // When its engine caught, on that clock...
+    private float _off; // ...and stopped.
     private BlueprintRig? _rig;
     private bool _leads = true;
     private float _formed;
@@ -75,7 +83,14 @@ internal sealed class BlueprintStage(Hologram hologram)
     public bool Visible
     {
         get => hologram.Visible;
-        set => hologram.Visible = value;
+        set
+        {
+            hologram.Visible = value;
+            if (smoke != null && !value)
+            {
+                smoke.Visible = false;
+            }
+        }
     }
 
     /// <param name="rig">What it stands in, null when alone.</param>
@@ -88,6 +103,8 @@ internal sealed class BlueprintStage(Hologram hologram)
         {
             Blueprint = blueprint;
             (_rig, _leads) = (rig, leads);
+            _smoke = smoke != null && blueprint.Definition.Trailer == null ? new RideSmoke(blueprint.Definition.Engine.Exhaust) : null;
+            (_on, _off) = (float.MaxValue, 0f);
             _builder.Build(blueprint, _mesh, rig == null ? null : leads ? rig.Size : Vector3.Zero, rig?.Middle ?? default);
             hologram.SetMesh(_mesh);
             Array.Fill(_shown, 1f);
@@ -150,6 +167,55 @@ internal sealed class BlueprintStage(Hologram hologram)
         var window = io.DisplaySize;
         hologram.Clip = alone ? new Vector4(0f, 0f, 1f, 1f) : Region / new Vector4(window.X, window.Y, window.X, window.Y);
         PlaceParts(1f - MathF.Exp(-EaseRate * dt), options, pose, highlight, alone ? 1f : ShortBeams, aside, ride);
+        PlaceSmoke(dt, options, pose.Explode, ride == null);
+    }
+
+    /// <summary>Out of the exhausts while it is shown running; the film has its own.</summary>
+    private void PlaceSmoke(float dt, in BlueprintOptions options, float explode, bool standing)
+    {
+        if (smoke == null)
+        {
+            return;
+        }
+
+        smoke.Visible = standing && _smoke != null;
+        if (!smoke.Visible)
+        {
+            (_on, _off) = (float.MaxValue, 0f);
+            return;
+        }
+
+        if (_smokeMesh == null)
+        {
+            SmokeHologram.Build(_smokeMesh = new HologramMesh());
+            smoke.SetMesh(_smokeMesh);
+        }
+
+        var running = _on < _off;
+        if (options.Running && !running)
+        {
+            _smokeClock = 0f;
+            (_on, _off) = (0f, float.MaxValue);
+        }
+        else if (!options.Running && _off == float.MaxValue)
+        {
+            _off = _smokeClock; // What is in the air drifts away.
+        }
+
+        _smokeClock += dt;
+        var offset = Vector3.Zero;
+        var shown = (options.Kinds & VehicleBlueprint.MaskOf(BlueprintPartKind.Exhaust)) != 0 ? 1f : options.Ghost;
+        foreach (ref readonly var part in Blueprint.Parts)
+        {
+            offset = part.Kind == BlueprintPartKind.Exhaust ? part.Explode * explode : offset;
+        }
+
+        _smokeShown += (shown - _smokeShown) * (1f - MathF.Exp(-EaseRate * dt));
+        var count = _smoke!.PlaceStanding(_smokeClock, _on, _off, offset, _puffs);
+        smoke.Frame = hologram.Frame;
+        smoke.Frame.Screen.W = float.MaxValue;
+        smoke.Clip = hologram.Clip;
+        SmokeHologram.Place(_puffs.AsSpan(0, count), View.Eye, BlueprintColors.Smoke, _smokeShown, smoke.Parts);
     }
 
     private void PlaceParts(float ease, in BlueprintOptions options, in BlueprintPose pose, ulong highlight, float beamLength, bool aside, RideBody? ride)

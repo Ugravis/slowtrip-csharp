@@ -425,7 +425,7 @@ public sealed class BlueprintRide
         PlaceCable(BodyNow());
         Steer();
         var doors = Laps == 1 ? RideTrack.Smooth(Place / DoorsOpen) * (1f - RideTrack.Smooth((Place - DoorsFrom) / (DoorsShut - DoorsFrom))) : 0f;
-        _shape.Motion = (Rig?.TowMotion ?? default) with { Doors = doors };
+        _shape.Motion = (Rig?.TowMotion ?? default) with { Doors = doors, InnerDoors = doors };
         if (Rig != null)
         {
             _shape.Motion = _shape.Motion with { HitchLift = Rig.TowMotion.HitchLift * RideTrack.Smooth((time - BackTo) / (CoupledAt - BackTo)) };
@@ -443,7 +443,9 @@ public sealed class BlueprintRide
         _trailer.Shape.Motion = new BlueprintMotion
         {
             Doors = doors,
+            InnerDoors = doors,
             Ramps = ramps,
+            Stands = ramps,
             LegsUp = RideTrack.Smooth((time - LegsFrom) / (LegsTo - LegsFrom)),
             PostDown = RideTrack.Smooth((time - BackTo) / (CoupledAt - BackTo)),
             DrawbarShift = rest.DrawbarShift * RideTrack.Smooth((time - BackTo + 1f) / 1f),

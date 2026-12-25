@@ -25,6 +25,9 @@ public sealed class RideSmoke
     private const float Carried = 0.65f; // Share of the vehicle's speed a puff leaves with: more than in game, to stay in the picture.
     private const float FadeIn = 0.03f; // Share of its life: short, or it would show only far behind the pipe.
     private const float StandingShare = 0.18f; // Standing still, the puffs pile up in one place: thinner.
+    private const float IdleLoad = 0.3f; // Shown running on its stand...
+    private const float IdleShare = 0.6f; // ...of what it would smoke on its way...
+    private const float Wind = 1.6f; // ...in that wind, m/s.
     private const float SmallestPipe = 0.035f; // m
     private const float BurstTime = 0.7f; // s, as the engine catches.
 
@@ -59,17 +62,51 @@ public sealed class RideSmoke
         while (_emissions.Count / _pipes < clock * Rate)
         {
             _burst = !running ? -1f : _burst < 0f ? 1f : MathF.Max(_burst - (1f / (Rate * BurstTime)), 0f);
-            var strength = running ? 0.3f + (0.15f * _soot) + ((0.2f + (0.25f * _soot)) * load) + (0.35f * _burst) : 0f;
-            strength *= float.Lerp(StandingShare, 1f, MathF.Min(MathF.Abs(speed), 1f));
+            var strength = running ? Strength(load, _burst) : 0f;
+            strength *= float.Lerp(StandingShare, 1f, Math.Clamp(speed, 0f, 1f)); // Backing up, it stays in its own smoke too.
             for (var pipe = 0; pipe < _pipes; pipe++)
             {
-                var side = new Vector3(pipe == 0 ? 1f : -1f, 1f, 1f);
-                var index = _emissions.Count;
-                var jitter = new Vector3(Noise(index, 0) - 0.5f, Noise(index, 1) - 0.5f, Noise(index, 2) - 0.5f) * 0.5f;
-                var velocity = (Vector3.TransformNormal(_outwards * side, body) * (1.2f + (2f * load))) + jitter - new Vector3(0f, 0f, Carried * speed);
-                _emissions.Add(new Emission(Vector3.Transform(_tip * side, body) - new Vector3(0f, 0f, distance), velocity, MathF.Min(strength, 1f)));
+                _emissions.Add(Leaving(_emissions.Count, pipe, body, distance, speed, load, strength));
             }
         }
+    }
+
+    /// <summary>The puffs of a vehicle that stands with its engine running, in a light wind from ahead. Returns how many. Allocation-free.</summary>
+    /// <param name="clock">s.</param>
+    /// <param name="on">When the engine caught, on that clock...</param>
+    /// <param name="off">...and stopped.</param>
+    /// <param name="offset">See <see cref="Place"/>.</param>
+    public int PlaceStanding(float clock, float on, float off, Vector3 offset, Span<RidePuff> puffs)
+    {
+        var count = 0;
+        for (var i = (int)(clock * Rate); i >= 0 && clock - (i / Rate) < Life; i--)
+        {
+            var left = i / Rate;
+            if (left < on || left >= off)
+            {
+                continue;
+            }
+
+            var strength = Strength(IdleLoad, MathF.Max(1f - ((left - on) / BurstTime), 0f)) * IdleShare;
+            for (var pipe = 0; pipe < _pipes; pipe++)
+            {
+                var index = (i * _pipes) + pipe;
+                Add(index, clock - left, Leaving(index, pipe, Matrix4x4.Identity, Wind * left, Wind, IdleLoad, strength), Wind * clock, offset, puffs, ref count);
+            }
+        }
+
+        return count;
+    }
+
+    private float Strength(float load, float burst) => 0.3f + (0.15f * _soot) + ((0.2f + (0.25f * _soot)) * load) + (0.35f * burst);
+
+    /// <summary>What leaves a pipe.</summary>
+    private Emission Leaving(int index, int pipe, in Matrix4x4 body, float distance, float speed, float load, float strength)
+    {
+        var side = new Vector3(pipe == 0 ? 1f : -1f, 1f, 1f);
+        var jitter = new Vector3(Noise(index, 0) - 0.5f, Noise(index, 1) - 0.5f, Noise(index, 2) - 0.5f) * 0.5f;
+        var velocity = (Vector3.TransformNormal(_outwards * side, body) * (1.2f + (2f * load))) + jitter - new Vector3(0f, 0f, Carried * speed);
+        return new Emission(Vector3.Transform(_tip * side, body) - new Vector3(0f, 0f, distance), velocity, MathF.Min(strength, 1f));
     }
 
     /// <summary>The puffs in the air at a moment of the ride. Returns how many.</summary>
@@ -87,25 +124,29 @@ public sealed class RideSmoke
                 break;
             }
 
-            var share = age / Life;
-            var slowed = (1f - MathF.Exp(-Drag * age)) / Drag;
-            var up = Rise / Drag * (age - slowed);
             for (var pipe = 0; pipe < _pipes; pipe++)
             {
                 var index = (i * _pipes) + pipe;
-                var emission = _emissions[index];
-                if (emission.Strength <= 0f)
-                {
-                    continue;
-                }
-
-                var center = emission.Position + (emission.Velocity * slowed) + (offset * (1f - share)) + new Vector3(0f, up, distance);
-                var radius = _pipeRadius * (1.8f + ((7f + (5f * Noise(index, 3))) * MathF.Sqrt(share)));
-                puffs[count++] = new RidePuff(center, radius, emission.Strength * MathF.Min(share / FadeIn, 1f) * (1f - share));
+                Add(index, age, _emissions[index], distance, offset, puffs, ref count);
             }
         }
 
         return count;
+    }
+
+    private void Add(int index, float age, in Emission emission, float distance, Vector3 offset, Span<RidePuff> puffs, ref int count)
+    {
+        if (emission.Strength <= 0f)
+        {
+            return;
+        }
+
+        var share = age / Life;
+        var slowed = (1f - MathF.Exp(-Drag * age)) / Drag;
+        var up = Rise / Drag * (age - slowed);
+        var center = emission.Position + (emission.Velocity * slowed) + (offset * (1f - share)) + new Vector3(0f, up, distance);
+        var radius = _pipeRadius * (1.8f + ((7f + (5f * Noise(index, 3))) * MathF.Sqrt(share)));
+        puffs[count++] = new RidePuff(center, radius, emission.Strength * MathF.Min(share / FadeIn, 1f) * (1f - share));
     }
 
     /// <summary>0..1, always the same for a puff.</summary>
