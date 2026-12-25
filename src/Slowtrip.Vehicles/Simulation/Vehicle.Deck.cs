@@ -14,7 +14,6 @@ public sealed partial class Vehicle
     private const float RampTurn = 0.7f; // rad/s, lifted or let down...
     private const float RampPush = 0.7f; // ...rad/s² at both ends.
     private const float NeckRampTurn = 1.1f; // The same for the short ones up to the neck.
-    private const float RampSink = 0.02f; // m between the floor's underside and a ramp under it.
     private const float RampTireGap = 0.03f; // m left to a tire that does.
     private const float RampClearance = 0.12f; // m left to a load that sticks out over the rear: its hooks and lamps.
     private const float RampLean = 0.01f; // rad of a new limit that is worth moving for.
@@ -76,13 +75,16 @@ public sealed partial class Vehicle
     public float StandFoot(int side) => _stands[side];
 
     /// <summary>Where a rear stand hangs from, in vehicle space.</summary>
-    public Vector3 StandTop(int side)
-    {
-        var c = Definition.Chassis;
-        return new Vector3((side == 0 ? -1f : 1f) * ((c.Width * 0.5f) - StandInset), c.CollisionBottom, -c.BodyForward + (c.Length * 0.5f) - StandInset);
-    }
+    public Vector3 StandTop(int side) => StandTop(Definition.Chassis, side);
 
-    private float StandRaised => Definition.Chassis.CollisionBottom - 0.15f;
+    /// <summary>The same for any trailer with a floor.</summary>
+    public static Vector3 StandTop(ChassisDefinition c, int side) =>
+        new((side == 0 ? -1f : 1f) * ((c.Width * 0.5f) - StandInset), c.CollisionBottom, -c.BodyForward + (c.Length * 0.5f) - StandInset);
+
+    /// <summary>Height of the foot of a rear stand out of the way.</summary>
+    public static float StandRaisedFoot(ChassisDefinition c) => c.CollisionBottom - 0.15f;
+
+    private float StandRaised => StandRaisedFoot(Definition.Chassis);
 
     /// <summary>A ramp in vehicle space, between the last two steps. <paramref name="side"/>: 0 left, 1 right.</summary>
     public ColliderBox RampBox(int side, float alpha = 1f)
@@ -114,30 +116,13 @@ public sealed partial class Vehicle
         return false;
     }
 
-    private ColliderBox RampAt(int side, float slid, float hooked, float angle)
-    {
-        var ramps = _deck!.Ramps;
-        return DeckDefinition.Board(RampEnd(side, slid, hooked), angle, ramps.Length, ramps.Width, ramps.Thickness);
-    }
+    private ColliderBox RampAt(int side, float slid, float hooked, float angle) => _deck!.Ramp(Definition.Chassis, side, slid, hooked, angle);
 
-    /// <summary>Where the near end of a ramp is: on its hinge, or on its way there from its slot under the floor.</summary>
-    private Vector3 RampEnd(int side, float slid, float hooked)
-    {
-        var end = Hinge(side);
-        if (_deck!.Ramps.Stow == RampStow.Under)
-        {
-            var c = Definition.Chassis;
-            var sunk = c.BeltHeight - c.CollisionBottom - _deck.Ramps.Thickness - RampSink;
-            end += new Vector3(0f, -sunk * (1f - hooked), -_deck.Ramps.Length * (1f - slid));
-        }
+    private Vector3 RampEnd(int side, float slid, float hooked) => _deck!.RampEnd(Definition.Chassis, side, slid, hooked);
 
-        return end;
-    }
+    private float NeckRampDown => _deck!.NeckRampDown(Definition.Chassis);
 
-    /// <summary>Their far end lies on the floor, all its thickness over it.</summary>
-    private float NeckRampDown => -MathF.Asin((Definition.Chassis.Neck!.Top - Definition.Chassis.BeltHeight - _deck!.Ramps.Thickness) / NeckRampReach);
-
-    private float NeckRampReach => MathF.Sqrt((_deck!.NeckRampLength * _deck.NeckRampLength) + MathF.Pow(Definition.Chassis.Neck!.Top - Definition.Chassis.BeltHeight, 2f));
+    private float NeckRampReach => _deck!.NeckRampReach(Definition.Chassis);
 
     private Vector3 NeckHinge => new(0f, Definition.Chassis.Neck!.Top, -Definition.Chassis.Neck.RearForward(Definition.Chassis));
 
@@ -146,7 +131,7 @@ public sealed partial class Vehicle
         DeckDefinition.Board(new Vector3(side * _deck!.Ramps.Offset, 0f, 0f), 0f, NeckRampReach, _deck.Ramps.Width, _deck.Ramps.Thickness);
 
     private ColliderBox NeckRampBox(int side, float alpha) =>
-        DeckDefinition.Board(NeckHinge with { X = (side == 0 ? -1f : 1f) * _deck!.Ramps.Offset }, float.Lerp(_previousNeckAngle, _neckAngle, alpha), NeckRampReach, _deck.Ramps.Width, _deck.Ramps.Thickness);
+        _deck!.NeckRamp(Definition.Chassis, side, float.Lerp(_previousNeckAngle, _neckAngle, alpha));
 
     /// <summary>A vehicle stands where the ramps to the neck lie, where they fold, or in the arc between.</summary>
     internal bool IsOverNeckRamps(Vehicle vehicle)
@@ -291,11 +276,7 @@ public sealed partial class Vehicle
     }
 
     /// <summary>Middle of the hinge of a ramp, in vehicle space.</summary>
-    private Vector3 Hinge(int side)
-    {
-        var c = Definition.Chassis;
-        return new Vector3((side == 0 ? -1f : 1f) * _deck!.Ramps.Offset, c.BeltHeight, -c.BodyForward + (c.Length * 0.5f));
-    }
+    private Vector3 Hinge(int side) => _deck!.RampHinge(Definition.Chassis, side);
 
     private bool IsRamp(Platform? platform) => _deck != null && platform != null && (platform == _platforms[1] || platform == _platforms[2]);
 

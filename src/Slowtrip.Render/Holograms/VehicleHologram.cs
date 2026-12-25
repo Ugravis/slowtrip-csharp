@@ -62,7 +62,11 @@ public sealed class VehicleHologram
         }
 
         AddFloor(mesh, blueprint);
-        AddBeams(mesh, HeadBeams(blueprint), d.Lights.Head, new Vector3(0f, -MathF.Sin(d.Lights.HeadPitch * MathF.PI / 180f), -1f) * HeadReach, new Vector2(1.7f, 0.75f));
+        if (d.Trailer == null)
+        {
+            AddBeams(mesh, HeadBeams(blueprint), d.Lights.Head, new Vector3(0f, -MathF.Sin(d.Lights.HeadPitch * MathF.PI / 180f), -1f) * HeadReach, new Vector2(1.7f, 0.75f));
+        }
+
         AddBeams(mesh, TailBeams(blueprint), d.Lights.Tail, Vector3.UnitZ * TailReach, new Vector2(0.45f, 0.35f));
     }
 
@@ -158,6 +162,10 @@ public sealed class VehicleHologram
                 }
 
                 break;
+            case BlueprintPartKind.Cargo when d.Cargo.Liquid != null:
+                solid.AddCylinder(Oval(part.Center, part.HalfExtents), 1f, part.HalfExtents.Z, VehicleDevRenderer.TankSegments, Plain, Plain, Plain);
+                mesh.AddSolid(index, _solid.AsSpan(0, solid.Count), 0.9f, dashed: true);
+                return;
             case BlueprintPartKind.Cargo:
                 solid.AddBox(part.Center - part.HalfExtents, part.Center + part.HalfExtents, Plain);
                 mesh.AddSolid(index, _solid.AsSpan(0, solid.Count), 0.9f, dashed: true);
@@ -175,8 +183,37 @@ public sealed class VehicleHologram
                 TowingMesh.AddTowPoint(ref solid, d.TowPoints[part.Index], Matrix4x4.Identity);
                 break;
             case BlueprintPartKind.Door:
-                AddDoor(mesh, index, d, d.Interior!.Doors[part.Index]);
+                AddDoor(mesh, index, d, d.Interior!.Doors[part.Index / DoorShape.MaxLeaves], part.Index % DoorShape.MaxLeaves);
                 return;
+            case BlueprintPartKind.Hitch:
+                var hitch = d.Hitches[part.Index];
+                TowingMesh.AddHitch(ref solid, d, hitch, hitch.Height, Matrix4x4.Identity);
+                break;
+            case BlueprintPartKind.Coupler when d.Trailer!.Coupling == CouplingKind.Gooseneck:
+                TrailerMesh.AddPost(ref solid, d, d.Trailer.Coupler, d.Trailer.CouplerHeight, Matrix4x4.Identity);
+                break;
+            case BlueprintPartKind.Coupler:
+                TrailerMesh.AddCoupler(ref solid, d, d.Trailer!, d.Trailer!.Coupler, Matrix4x4.Identity);
+                break;
+            case BlueprintPartKind.Drawbar:
+                AddDrawbar(ref solid, d, d.Trailer!);
+                break;
+            case BlueprintPartKind.LandingLegs when part.Index == 0:
+                TrailerMesh.AddLegs(ref solid, d.Trailer!.Legs, 0f, 0f, Matrix4x4.Identity);
+                break;
+            case BlueprintPartKind.LandingLegs:
+                TrailerMesh.AddSheaths(ref solid, d.Trailer!.Legs, Matrix4x4.Identity);
+                break;
+            case BlueprintPartKind.Deck:
+                AddDeck(mesh, index, d);
+                return;
+            case BlueprintPartKind.Ramp:
+                var deck = d.Trailer!.Deck!;
+                var stowed = deck.Ramps.Stow == RampStow.Upright;
+                AddTurned(ref solid, part.Index < 2
+                    ? deck.Ramp(d.Chassis, part.Index, stowed ? 1f : 0f, stowed ? 1f : 0f, stowed ? RampMotion.Upright : 0f)
+                    : deck.NeckRamp(d.Chassis, part.Index - 2, deck.NeckRampDown(d.Chassis)));
+                break;
             case >= BlueprintPartKind.Bed when part.Index >= d.Interior!.Furniture.Length: // Of the shower: its door, a plain box.
                 goto default;
             case >= BlueprintPartKind.Bed:
@@ -262,52 +299,140 @@ public sealed class VehicleHologram
         var c = d.Chassis;
         var solid = new PropMeshBuilder(_solid);
         var half = c.Width * 0.5f;
-        if (d.Category == VehicleCategory.Van)
+        if (d.IsOneVolume)
         {
             AddVan(mesh, index, d);
             return;
         }
 
         solid.AddBox(new Vector3(-half, d.BodyBottom, -c.LowerForward - (c.LowerLength * 0.5f)), new Vector3(half, c.BeltHeight, -c.LowerForward + (c.LowerLength * 0.5f)), Plain);
+        if (d.Trailer?.Body == TrailerBody.Curtain)
+        {
+            AddPosts(mesh, index, new BodyBoxDefinition { Forward = c.BodyForward, Length = c.Length, Width = c.Width, Bottom = c.CollisionBottom, Top = c.BeltHeight });
+        }
+
         foreach (var box in c.Boxes)
         {
+            if (d.Trailer?.Body == TrailerBody.Tank)
+            {
+                AddTank(mesh, index, box);
+                continue;
+            }
+
             solid.AddBox(
                 new Vector3(-box.Width * 0.5f, box.Bottom, -box.Forward - (box.Length * 0.5f)),
                 new Vector3(box.Width * 0.5f, box.Top, -box.Forward + (box.Length * 0.5f)),
                 Plain);
-            var bays = box.Curtain ? BodyBoxDefinition.CurtainBays(box.Length) : 1;
-            for (var post = 1; post < bays; post++)
+            if (box.Curtain)
             {
-                var z = -box.Forward + (box.Length * ((post / (float)bays) - 0.5f));
-                for (var side = -1f; side <= 1f; side += 2f)
-                {
-                    mesh.AddLine(index, new Vector3(side * box.Width * 0.5f, box.Bottom, z), new Vector3(side * box.Width * 0.5f, box.Top, z));
-                }
+                AddPosts(mesh, index, box);
             }
         }
 
         mesh.AddSolid(index, _solid.AsSpan(0, solid.Count));
     }
 
-    /// <summary>An outer door, closed: its leaves and their glass, flat.</summary>
-    private void AddDoor(HologramMesh mesh, int index, VehicleDefinition d, DoorDefinition door)
+    /// <summary>The posts along the curtains of a box.</summary>
+    private static void AddPosts(HologramMesh mesh, int index, BodyBoxDefinition box)
+    {
+        var bays = BodyBoxDefinition.CurtainBays(box.Length);
+        for (var post = 1; post < bays; post++)
+        {
+            var z = -box.Forward + (box.Length * ((post / (float)bays) - 0.5f));
+            for (var side = -1f; side <= 1f; side += 2f)
+            {
+                mesh.AddLine(index, new Vector3(side * box.Width * 0.5f, box.Bottom, z), new Vector3(side * box.Width * 0.5f, box.Top, z));
+            }
+        }
+    }
+
+    /// <summary>The cylinder of radius 1 along X onto an oval tank, whose length it keeps.</summary>
+    private static Matrix4x4 Oval(Vector3 center, Vector3 half) =>
+        VehicleDevRenderer.LyingAlong(Vector3.Zero) * Matrix4x4.CreateScale(half.X, half.Y, 1f) * Matrix4x4.CreateTranslation(center);
+
+    /// <summary>An oval tank with its hoops and the seams along it.</summary>
+    private static void AddTank(HologramMesh mesh, int index, BodyBoxDefinition box)
+    {
+        const int Hoops = 5;
+        const int Segments = 32;
+        const int Seams = 8; // One every so many segments.
+        var half = new Vector2(box.Width, box.Top - box.Bottom) * 0.5f;
+        var front = new Vector3(0f, (box.Top + box.Bottom) * 0.5f, -box.Forward - (box.Length * 0.5f));
+        for (var s = 0; s < Segments; s++)
+        {
+            var from = front + Rim(s);
+            var to = front + Rim(s + 1);
+            for (var hoop = 0; hoop < Hoops; hoop++)
+            {
+                var along = new Vector3(0f, 0f, box.Length * hoop / (Hoops - 1));
+                mesh.AddLine(index, from + along, to + along, hoop is 0 or Hoops - 1 ? 1f : 0.5f);
+            }
+
+            if (s % Seams == 0)
+            {
+                mesh.AddLine(index, from, from + new Vector3(0f, 0f, box.Length), 0.7f);
+            }
+        }
+
+        Vector3 Rim(int step)
+        {
+            var (sin, cos) = MathF.SinCos(MathF.Tau * step / Segments);
+            return new Vector3(cos * half.X, sin * half.Y, 0f);
+        }
+    }
+
+    private static void AddTurned(ref PropMeshBuilder solid, in ColliderBox box) =>
+        solid.AddBox(Matrix4x4.CreateFromQuaternion(box.Rotation) * Matrix4x4.CreateTranslation(box.Center), box.HalfExtents, Plain);
+
+    private static void AddDrawbar(ref PropMeshBuilder solid, VehicleDefinition d, TrailerDefinition trailer)
+    {
+        for (var side = -1f; side <= 1f; side += 2f)
+        {
+            AddTurned(ref solid, Vehicle.DrawbarBeam(d, trailer.Coupler, side));
+            if (trailer.DrawbarRoot is { } root)
+            {
+                AddTurned(ref solid, Vehicle.DrawbarHanger(d, root, side));
+            }
+        }
+    }
+
+    /// <summary>The boxes wheels ride on in outline, the plates on them, the fenders and the rear stands.</summary>
+    private void AddDeck(HologramMesh mesh, int index, VehicleDefinition d)
+    {
+        var floors = d.Trailer!.Deck!.Floors(d.Chassis);
+        var solid = new PropMeshBuilder(_solid);
+        foreach (var floor in floors)
+        {
+            solid.AddBox(floor.Center - floor.HalfExtents, floor.Center + floor.HalfExtents, Plain);
+        }
+
+        mesh.AddSolid(index, _solid.AsSpan(0, solid.Count));
+        solid = new PropMeshBuilder(_solid);
+        DeckMesh.AddFloors(ref solid, d, floors, Matrix4x4.Identity);
+        for (var side = 0; side < 2; side++)
+        {
+            DeckMesh.AddStand(ref solid, Vehicle.StandTop(d.Chassis, side), Vehicle.StandRaisedFoot(d.Chassis), Matrix4x4.Identity);
+        }
+
+        mesh.AddSolid(index, _solid.AsSpan(0, solid.Count), 0.4f);
+    }
+
+    /// <summary>A leaf of an outer door, closed, and its glass, flat.</summary>
+    private void AddDoor(HologramMesh mesh, int index, VehicleDefinition d, DoorDefinition door, int leaf)
     {
         var solid = new PropMeshBuilder(_solid);
         Span<(Vector3 A, Vector3 B)> edges = stackalloc (Vector3, Vector3)[8];
-        for (var leaf = 0; leaf < door.LeafCount; leaf++)
+        var face = DoorShape.Face(door, DoorShape.Leaf(d, door, leaf, 0f));
+        solid.AddBox(face.Center - face.HalfExtents, face.Center + face.HalfExtents, Plain);
+        var count = VanOutline.Rectangle(face, edges);
+        if (InteriorMesh.Pane(door, face) is { } pane)
         {
-            var face = DoorShape.Face(door, DoorShape.Leaf(d, door, leaf, 0f));
-            solid.AddBox(face.Center - face.HalfExtents, face.Center + face.HalfExtents, Plain);
-            var count = VanOutline.Rectangle(face, edges);
-            if (InteriorMesh.Pane(door, face) is { } pane)
-            {
-                count += VanOutline.Rectangle(new ColliderBox(pane.Center, pane.HalfExtents), edges[count..]);
-            }
+            count += VanOutline.Rectangle(new ColliderBox(pane.Center, pane.HalfExtents), edges[count..]);
+        }
 
-            foreach (var (a, b) in edges[..count])
-            {
-                mesh.AddLine(index, a, b);
-            }
+        foreach (var (a, b) in edges[..count])
+        {
+            mesh.AddLine(index, a, b);
         }
 
         mesh.AddSolid(index, _solid.AsSpan(0, solid.Count), 0f);
@@ -319,7 +444,7 @@ public sealed class VehicleHologram
         var c = d.Chassis;
         var half = c.Width * 0.5f;
         var solid = new PropMeshBuilder(_solid);
-        solid.AddBox(new Vector3(-half, c.CollisionBottom, -c.BodyForward - (c.Length * 0.5f)), new Vector3(half, c.BeltHeight, -c.BodyForward + (c.Length * 0.5f)), Plain);
+        solid.AddBox(new Vector3(-half, c.CollisionBottom, -c.LowerForward - (c.LowerLength * 0.5f)), new Vector3(half, c.BeltHeight, -c.LowerForward + (c.LowerLength * 0.5f)), Plain);
         mesh.AddSolid(index, _solid.AsSpan(0, solid.Count), 0f);
         Span<(Vector3 A, Vector3 B)> outline = stackalloc (Vector3, Vector3)[VanOutline.MostSegments];
         foreach (var (a, b) in outline[..VanOutline.Build(d, outline)])

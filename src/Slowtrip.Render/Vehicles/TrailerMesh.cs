@@ -28,30 +28,32 @@ internal static class TrailerMesh
     {
         if (trailer.Coupling == CouplingKind.Gooseneck)
         {
-            AddPost(ref solid, vehicle, world);
+            AddPost(ref solid, vehicle.Definition, vehicle.Coupler, vehicle.PostFoot, world);
         }
         else
         {
             AddCoupler(ref solid, vehicle.Definition, trailer, vehicle.Coupler, world);
         }
 
-        AddLegs(ref solid, vehicle, trailer.Legs, world);
+        AddSheaths(ref solid, trailer.Legs, world);
+        AddLegs(ref solid, trailer.Legs, vehicle.LegFoot(0), vehicle.LegFoot(1), world);
     }
 
     /// <summary>A gooseneck's post, that slides in a sheath under the neck, and the socket that covers the ball.</summary>
-    private static void AddPost(ref PropMeshBuilder solid, Vehicle vehicle, in Matrix4x4 world)
+    /// <param name="postFoot">Height of the middle of the ball it covers, or would.</param>
+    internal static void AddPost(ref PropMeshBuilder solid, VehicleDefinition d, Vector3 coupler, float postFoot, in Matrix4x4 world)
     {
         const float Sheath = 0.18f; // Shorter than the post at its highest.
         const float Socket = 0.1f;
         const float Covers = 0.03f; // Below the middle of the ball.
-        var top = vehicle.Coupler with { Y = vehicle.Definition.NoseBottom };
-        var foot = top with { Y = vehicle.PostFoot - Covers };
+        var top = coupler with { Y = d.NoseBottom };
+        var foot = top with { Y = postFoot - Covers };
         Rod(ref solid, top, top with { Y = top.Y - Sheath }, 0.085f, BarColor, world);
         Rod(ref solid, top with { Y = top.Y - 0.05f }, foot with { Y = foot.Y + 0.02f }, 0.055f, LegColor, world);
         Rod(ref solid, foot with { Y = foot.Y + Socket }, foot, 0.07f, CouplerColor, world);
     }
 
-    private static void AddCoupler(ref PropMeshBuilder solid, VehicleDefinition d, TrailerDefinition trailer, Vector3 at, in Matrix4x4 world)
+    internal static void AddCoupler(ref PropMeshBuilder solid, VehicleDefinition d, TrailerDefinition trailer, Vector3 at, in Matrix4x4 world)
     {
         switch (trailer.Coupling)
         {
@@ -76,12 +78,31 @@ internal static class TrailerMesh
         }
     }
 
-    private static void AddLegs(ref PropMeshBuilder solid, Vehicle vehicle, LandingLegsDefinition legs, in Matrix4x4 world)
+    /// <summary>What a pair of legs slides in, and the bar between them; nothing for a jockey wheel.</summary>
+    internal static void AddSheaths(ref PropMeshBuilder solid, LandingLegsDefinition legs, in Matrix4x4 world)
+    {
+        if (legs.Offset <= 0f)
+        {
+            return;
+        }
+
+        for (var side = -1f; side <= 1f; side += 2f)
+        {
+            var top = new Vector3(side * legs.Offset, legs.Top, -legs.Forward);
+            Rod(ref solid, top, Vector3.Lerp(top, top with { Y = legs.RaisedHeight }, 0.9f), LegRadius * 1.4f, BarColor, world);
+        }
+
+        var brace = MathF.Min(legs.Top, legs.RaisedHeight + 0.15f);
+        Rod(ref solid, new Vector3(-legs.Offset, brace, -legs.Forward), new Vector3(legs.Offset, brace, -legs.Forward), BarRadius * 0.7f, BarColor, world);
+    }
+
+    /// <summary>What moves of them, down to the feet at <paramref name="left"/> and <paramref name="right"/>, heights in vehicle space.</summary>
+    internal static void AddLegs(ref PropMeshBuilder solid, LandingLegsDefinition legs, float left, float right, in Matrix4x4 world)
     {
         if (legs.Offset <= 0f)
         {
             // A jockey wheel on the drawbar.
-            var foot = new Vector3(0f, vehicle.LegFoot(0), -legs.Forward);
+            var foot = new Vector3(0f, left, -legs.Forward);
             var hub = foot + new Vector3(0f, JockeyRadius, 0f);
             Rod(ref solid, foot with { Y = MathF.Max(legs.Top, hub.Y + 0.1f) }, hub, LegRadius * 0.5f, LegColor, world);
             solid.AddCylinder(Matrix4x4.CreateTranslation(hub) * world, JockeyRadius, 0.035f, WheelSegments, RubberColor, LegColor, LegColor);
@@ -90,15 +111,11 @@ internal static class TrailerMesh
 
         for (var side = 0; side < 2; side++)
         {
-            var foot = new Vector3((side == 0 ? -1f : 1f) * legs.Offset, vehicle.LegFoot(side), -legs.Forward);
+            var foot = new Vector3((side == 0 ? -1f : 1f) * legs.Offset, side == 0 ? left : right, -legs.Forward);
             var top = foot with { Y = legs.Top };
-            Rod(ref solid, top, Vector3.Lerp(top, foot with { Y = legs.RaisedHeight }, 0.9f), LegRadius * 1.4f, BarColor, world); // The sheath it slides in.
-            Rod(ref solid, top with { Y = top.Y - 0.05f }, foot, LegRadius, LegColor, world); // From inside it: their ends would fight.
+            Rod(ref solid, top with { Y = top.Y - 0.05f }, foot, LegRadius, LegColor, world); // From inside its sheath: their ends would fight.
             solid.AddBox(Matrix4x4.CreateTranslation(foot + new Vector3(0f, 0.015f, 0f)) * world, new Vector3(0.13f, 0.015f, 0.13f), LegColor);
         }
-
-        var brace = MathF.Min(legs.Top, legs.RaisedHeight + 0.15f);
-        Rod(ref solid, new Vector3(-legs.Offset, brace, -legs.Forward), new Vector3(legs.Offset, brace, -legs.Forward), BarRadius * 0.7f, BarColor, world);
     }
 
     private static void Rod(ref PropMeshBuilder solid, Vector3 a, Vector3 b, float radius, Vector3 color, in Matrix4x4 world) =>
