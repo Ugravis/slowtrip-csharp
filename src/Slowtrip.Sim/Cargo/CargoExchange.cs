@@ -1,25 +1,33 @@
 namespace Slowtrip.Sim.Cargo;
 
 /// <summary>
-/// Goods changing hands between a vehicle and a site, at once as their number on board is set, within what is there, fits
-/// and is accepted. It can all be undone until it closes. Allocation-free once created: reused from site to site.
+/// Goods changing hands between a site and a vehicle or its trailer, at once as their number on board is set, within what is
+/// there, fits and is accepted. The two are separate containers: goods go to and from the one selected (<see cref="Select"/>).
+/// It can all be undone until it closes. Allocation-free once created: reused from site to site.
 /// </summary>
 public sealed class CargoExchange
 {
-    private readonly CargoStock _boardBefore = new(); // When it opened.
+    private readonly CargoStock[] _boardBefore = [new(), new()]; // Per container, when it opened.
     private readonly CargoStock _siteBefore = new();
-    private uint _seenOnBoard; // Bit per kind: there at some point since it opened.
+    private readonly CargoHold?[] _holds = new CargoHold?[2]; // The vehicle's, then its trailer's.
+    private uint _seenOnBoard; // Bit per kind: there at some point since it opened, in either container.
     private uint _seenAtSite;
-    private CargoHold? _hold;
     private CargoSite? _site;
 
-    public bool IsOpen => _hold != null;
+    public bool IsOpen => _site != null;
 
-    public CargoHold Hold => _hold ?? throw new InvalidOperationException("No exchange under way.");
+    /// <summary>The container selected.</summary>
+    public CargoHold Hold => _holds[Selected] ?? throw new InvalidOperationException("No exchange under way.");
+
+    /// <summary>Index of the container goods go to and from: 0 the vehicle, 1 its trailer.</summary>
+    public int Selected { get; private set; }
+
+    /// <summary>There are two containers to choose from.</summary>
+    public bool HasChoice => _holds[0] != null && _holds[1] != null;
 
     public CargoSite Site => _site ?? throw new InvalidOperationException("No exchange under way.");
 
-    /// <summary>The vehicle holds something the site wants.</summary>
+    /// <summary>The container selected holds something the site wants.</summary>
     public bool HasDelivery
     {
         get
@@ -36,35 +44,69 @@ public sealed class CargoExchange
         }
     }
 
-    public void Open(CargoHold hold, CargoSite site)
+    public void Open(CargoHold hold, CargoSite site) => Open(hold, null, site);
+
+    /// <summary>Opens on the container with something to deliver, the vehicle's own first.</summary>
+    /// <param name="vehicle">Null when it carries nothing.</param>
+    /// <param name="trailer">Null without one, or when it carries nothing.</param>
+    public void Open(CargoHold? vehicle, CargoHold? trailer, CargoSite site)
     {
-        _hold = hold;
+        if (vehicle == null && trailer == null)
+        {
+            throw new ArgumentException("Nothing to load.");
+        }
+
+        _holds[0] = vehicle;
+        _holds[1] = trailer;
         _site = site;
-        _boardBefore.CopyFrom(hold.Contents);
         _siteBefore.CopyFrom(site.Stock);
         _seenOnBoard = _seenAtSite = 0u;
-        for (var i = 0; i < CargoCatalog.Count; i++)
+        for (var h = _holds.Length - 1; h >= 0; h--) // Ends on the first.
         {
-            See((CargoKind)i);
+            if (_holds[h] is not { } hold)
+            {
+                continue;
+            }
+
+            Selected = h;
+            _boardBefore[h].CopyFrom(hold.Contents);
+            for (var i = 0; i < CargoCatalog.Count; i++)
+            {
+                See((CargoKind)i);
+            }
+        }
+
+        if (HasChoice && !HasDelivery)
+        {
+            Selected = 1;
+            Selected = HasDelivery ? 1 : 0;
         }
     }
+
+    /// <summary>Changes container. What was moved to or from the other stays so.</summary>
+    public void Select(int container) => Selected = _holds[container] != null ? container : Selected;
 
     /// <summary>The goods stay where they are.</summary>
     public void Close()
     {
-        _hold = null;
+        Array.Clear(_holds);
         _site = null;
+        Selected = 0;
     }
 
-    /// <summary>Puts every good back where it was when the exchange opened, and closes it.</summary>
+    /// <summary>Puts every good back where it was when the exchange opened, in both containers, and closes it.</summary>
     public void Cancel()
     {
-        Hold.Contents.CopyFrom(_boardBefore);
+        for (var h = 0; h < _holds.Length; h++)
+        {
+            _holds[h]?.Contents.CopyFrom(_boardBefore[h]);
+        }
+
         Site.Stock.CopyFrom(_siteBefore);
         Close();
     }
 
-    /// <summary>On board now, or at some point since the exchange opened.</summary>
+    /// <summary>In either container now, or at some point since the exchange opened.</summary>
     public bool WasOnBoard(CargoKind kind) => (_seenOnBoard & (1u << (int)kind)) != 0u;
 
     /// <summary>Same, at the site: a list of them keeps its rows.</summary>
