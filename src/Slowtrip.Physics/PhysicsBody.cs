@@ -13,10 +13,13 @@ public sealed class PhysicsBody
     private readonly BodyInterface _bodies;
     private readonly Shape _inner; // The collision shape, around its own centre of mass...
     private readonly Vector3 _innerCenter; // ...which is there in body space.
+    private readonly List<PhysicsJoint> _joints = [];
+    private Vector3 _centerOfMass; // Body space.
     private readonly Shape[] _shapes; // Held for the shape filter: the binding would create a wrapper at each contact otherwise.
 
-    internal PhysicsBody(Body body, BodyInterface bodies, float mass, Shape[] shapes, Shape inner, Vector3 innerCenter)
+    internal PhysicsBody(Body body, BodyInterface bodies, float mass, Shape[] shapes, Shape inner, Vector3 innerCenter, Vector3 centerOfMass)
     {
+        _centerOfMass = centerOfMass;
         _shapes = shapes;
         _body = body;
         _bodies = bodies;
@@ -26,6 +29,8 @@ public sealed class PhysicsBody
     }
 
     internal BodyID Id => _body.ID;
+
+    internal Body Handle => _body;
 
     /// <summary>To call once the body is destroyed.</summary>
     internal void ReleaseShapes()
@@ -138,6 +143,8 @@ public sealed class PhysicsBody
     /// </summary>
     public void SetMass(float mass, Vector3 centerOfMass, Matrix4x4 inertia)
     {
+        var shift = centerOfMass - _centerOfMass;
+        _centerOfMass = centerOfMass;
         Shape shape = new OffsetCenterOfMassShape(centerOfMass - _innerCenter, _inner);
         _bodies.SetShape(_body.ID, shape, false, Activation.Activate);
         _shapes[^1].Dispose(); // The body no longer uses it.
@@ -147,6 +154,22 @@ public sealed class PhysicsBody
         var properties = new MassProperties { Mass = mass, Inertia = inertia };
         _body.MotionProperties.SetMassProperties(AllowedDOFs.All, properties);
         Mass = mass;
+        foreach (var joint in _joints)
+        {
+            joint.ShiftCenterOfMass(this, shift);
+        }
+    }
+
+    /// <summary>In body space.</summary>
+    internal Vector3 LocalCenterOfMass => _centerOfMass;
+
+    internal List<PhysicsJoint> Joints => _joints;
+
+    /// <summary>Dynamic bodies: imposes the velocity (at the centre of mass), whatever moved the body before. Wakes it.</summary>
+    public void SetVelocity(Vector3 linear, Vector3 angular)
+    {
+        _bodies.ActivateBody(_body.ID);
+        _bodies.SetLinearAndAngularVelocity(_body.ID, linear, angular);
     }
 
     public void AddForce(Vector3 force, Vector3 point) => _body.AddForceAtPosition(force, point);
