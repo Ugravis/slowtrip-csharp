@@ -44,7 +44,8 @@ public sealed class InteractionPicker
     /// <param name="candidates">Bounds; several may belong to one thing (a vehicle's body and cab).</param>
     /// <param name="owners">Owner of each box, the result's value; empty: each box is its own owner (its index).</param>
     /// <returns><see cref="Target"/>.</returns>
-    public int Update(Vector3 eye, Vector3 forward, ReadOnlySpan<OrientedBox> candidates, ReadOnlySpan<int> owners)
+    /// <param name="background">Index of the first box that only counts when the view ray hits none before it: an opening one sees through.</param>
+    public int Update(Vector3 eye, Vector3 forward, ReadOnlySpan<OrientedBox> candidates, ReadOnlySpan<int> owners, int background = int.MaxValue)
     {
         var previous = Target;
         var bestAimed = -1;
@@ -53,6 +54,11 @@ public sealed class InteractionPicker
         var bestCos = -1f;
         for (var i = 0; i < candidates.Length; i++)
         {
+            if (i == background && bestAimed >= 0)
+            {
+                break;
+            }
+
             var owner = owners.IsEmpty ? i : owners[i];
             var slack = owner == previous && previous >= 0 ? Hysteresis : 1f;
             var reach = Reach * slack;
@@ -66,14 +72,14 @@ public sealed class InteractionPicker
 
             // Aimed at: the view ray meets the box within reach of the closest point (a door seen at a
             // slant is a little farther along the ray than straight across).
-            if (box.Raycast(eye, forward, reach + 1f, out var hit) && hit < bestAimedDistance)
+            if (distance >= 1e-4f && box.Raycast(eye, forward, reach + 1f, out var hit) && hit < bestAimedDistance)
             {
                 bestAimed = owner;
                 bestAimedDistance = hit;
                 continue;
             }
 
-            // Inside the box (eye on a roof, in a cab): ahead by definition.
+            // Inside the box (eye on a roof, in a cab): ahead by definition, but what is aimed at goes first.
             var cos = distance < 1e-4f ? 1f : Vector3.Dot(toClosest / distance, forward);
             if (cos >= MathF.Cos(MathF.Min(ConeHalfAngle * slack, MathF.PI)) && cos > bestCos)
             {

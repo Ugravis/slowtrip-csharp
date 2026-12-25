@@ -7,6 +7,7 @@ using Slowtrip.Render.Props;
 using Slowtrip.Render.Terrain;
 using Slowtrip.Vehicles.Definitions;
 using Slowtrip.Vehicles.Display;
+using Slowtrip.Vehicles.Interiors;
 using Slowtrip.Vehicles.Simulation;
 
 namespace Slowtrip.Render.Vehicles;
@@ -110,6 +111,7 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
     private ulong _cachedLit; // Headlamps of those, when built.
     private ulong _cachedFourWheel; // Their four-wheel drive and diff locks: the differentials' colours.
     private ulong _cachedLocked;
+    private uint _cachedInteriors; // Sum of their interiors' revisions, which only go up.
     private int _cachedSolid;
     private int _cachedShell;
     private int _cachedLines;
@@ -160,10 +162,13 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
         UpdateSteering(vehicles, driven, alpha, dt);
         BuildWheels(vehicles, world, eye, alpha, dt);
         ulong rest = 0, lit = 0, fourWheel = 0, locked = 0;
+        var interiors = 0u;
         var count = Math.Min(vehicles.Length, 64);
         for (var i = 0; i < count; i++)
         {
-            rest |= vehicles[i].AtRest ? 1ul << i : 0ul;
+            var still = vehicles[i].AtRest && vehicles[i].Interior is not { Moving: true };
+            rest |= still ? 1ul << i : 0ul;
+            interiors += still && vehicles[i].Interior is { } interior ? interior.Revision : 0u;
             lit |= vehicles[i].HeadlightsOn ? 1ul << i : 0ul;
             fourWheel |= vehicles[i].FourWheelDrive ? 1ul << i : 0ul;
             locked |= vehicles[i].DiffLocked ? 1ul << i : 0ul;
@@ -171,7 +176,7 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
 
         // Resting vehicles: the cached prefix while the same ones rest with the same lamps and driveline; else rebuilt first.
         PropMeshBuilder solid, shell;
-        if (_cacheValid && rest == _cachedRest && (lit & rest) == _cachedLit && (fourWheel & rest) == _cachedFourWheel && (locked & rest) == _cachedLocked)
+        if (_cacheValid && rest == _cachedRest && (lit & rest) == _cachedLit && (fourWheel & rest) == _cachedFourWheel && (locked & rest) == _cachedLocked && interiors == _cachedInteriors)
         {
             solid = _solid.BeginMesh(_cachedSolid);
             shell = _shell.BeginMesh(_cachedShell);
@@ -195,6 +200,7 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
             _cachedLit = lit & rest;
             _cachedFourWheel = fourWheel & rest;
             _cachedLocked = locked & rest;
+            _cachedInteriors = interiors;
             _cachedSolid = solid.Count;
             _cachedShell = shell.Count;
             _cachedLines = _lines.VertexCount;
@@ -240,6 +246,14 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
             {
                 vehicle.InterpolateBody(alpha, out var position, out var rotation);
                 AddHeadlights(ref lights, vehicle.Definition.Lights, position, rotation);
+            }
+        }
+
+        foreach (var vehicle in vehicles)
+        {
+            if (vehicle.Interior != null) // After every headlamp: these only take what is left of the budget.
+            {
+                InteriorMesh.AddLights(ref lights, vehicle, eye, alpha);
             }
         }
     }
@@ -386,10 +400,7 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
         var world = Matrix4x4.CreateFromQuaternion(rotation) * Matrix4x4.CreateTranslation(position);
         shell.Alpha = FrameAlpha;
         AddBody(ref solid, ref shell, d, world);
-        if (d.Chassis.LadderFrame)
-        {
-            AddFrame(ref shell, d, world);
-        }
+        AddFrame(ref shell, d, world);
 
         for (var a = 0; a < d.Axles.Length; a++)
         {
@@ -437,6 +448,12 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
             }
 
             return;
+        }
+
+        if (vehicle.Interior is { } interior)
+        {
+            InteriorMesh.Add(ref solid, ref shell, d, interior, alpha, world);
+            AddOpenings(d, interior, alpha, world);
         }
 
         AddFuelSystem(ref solid, ref shell, d, world);
@@ -629,9 +646,21 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
         var c = d.Chassis;
         var center = -c.BodyForward; // Vehicle space: forward is -Z.
         var half = c.Width * 0.5f;
-        AddEdges(world, new Vector3(-half, d.BodyBottom, -c.LowerForward - (c.LowerLength * 0.5f)), new Vector3(half, c.BeltHeight, -c.LowerForward + (c.LowerLength * 0.5f)), EdgeColor);
+        if (d.Category == VehicleCategory.Van)
+        {
+            Span<(Vector3 A, Vector3 B)> outline = stackalloc (Vector3, Vector3)[VanOutline.MostSegments];
+            foreach (var (a, b) in outline[..VanOutline.Build(d, outline)])
+            {
+                _lines.AddLine(Vector3.Transform(a, world), Vector3.Transform(b, world), EdgeColor);
+            }
+        }
+        else
+        {
+            AddEdges(world, new Vector3(-half, d.BodyBottom, -c.LowerForward - (c.LowerLength * 0.5f)), new Vector3(half, c.BeltHeight, -c.LowerForward + (c.LowerLength * 0.5f)), EdgeColor);
 
-        if (d.Trailer == null)
+        }
+
+        if (d.Trailer == null && d.Category != VehicleCategory.Van)
         {
             var cabCenter = center - c.CabForward;
             var cabHalf = half - c.CabInset;
@@ -661,6 +690,25 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
         if (d.LoadsGoods)
         {
             AddBarEdges(ref solid, world, d.Cargo.Center, d.Cargo.HalfExtents, CargoLineColor, CargoEdgeColor);
+        }
+    }
+
+    /// <summary>Edges of the doors in the walls, where they are. Glass has none: its own shape shows.</summary>
+    private void AddOpenings(VehicleDefinition d, VehicleInterior interior, float alpha, in Matrix4x4 world)
+    {
+        var room = d.Interior!;
+        Span<(Vector3 A, Vector3 B)> edges = stackalloc (Vector3, Vector3)[4];
+        for (var i = 0; i < room.Doors.Length; i++)
+        {
+            var door = room.Doors[i];
+            for (var leaf = 0; door.IsExterior && leaf < door.LeafCount; leaf++)
+            {
+                VanOutline.Rectangle(DoorShape.Face(door, DoorShape.Leaf(d, door, leaf, interior.Open(i, leaf, alpha))), edges);
+                foreach (var (a, b) in edges)
+                {
+                    _lines.AddLine(Vector3.Transform(a, world), Vector3.Transform(b, world), EdgeColor);
+                }
+            }
         }
     }
 
@@ -785,8 +833,8 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
     internal static int FrameBoxes(VehicleDefinition d, Span<PartBox> boxes)
     {
         var c = d.Chassis;
-        var top = d.FrameTop;
-        var bottom = d.FrameBottom;
+        var top = d.RailsTop;
+        var bottom = d.RailsBottom;
         var front = -c.BodyForward - (c.Length * 0.5f) + FrameInset;
         if (d.Trailer is { } trailer)
         {
@@ -822,9 +870,6 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
 
         static PartBox Between(Vector3 min, Vector3 max) => new((min + max) * 0.5f, (max - min) * 0.5f);
     }
-
-    /// <summary>Top of the coil springs: towers rising a little above the rails.</summary>
-    private static float SpringTop(VehicleDefinition d) => d.FrameTop + 0.12f;
 
     /// <summary>The 12 edges of the box <paramref name="min"/>..<paramref name="max"/>, in vehicle space.</summary>
     private void AddEdges(in Matrix4x4 world, Vector3 min, Vector3 max, uint color)
@@ -913,7 +958,7 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
 
         // The spring passes between the upper arm's legs.
         var seat = Vector3.Lerp(lowerPivot, lowerBall, (SpringX - pivot) / MathF.Abs(ballX - pivotX));
-        Coil(ref solid, seat, new Vector3(seat.X, SpringTop(d), z), 0.065f * scale, 7, world);
+        Coil(ref solid, seat, new Vector3(seat.X, d.SpringTop, z), 0.065f * scale, 7, world);
     }
 
     private static void Arm(ref PropMeshBuilder shell, Vector3 ball, Vector3 pivotFront, Vector3 pivotRear, float scale, in Matrix4x4 world)
@@ -951,7 +996,7 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
         {
             if (s.Spring == SpringKind.Leaf)
             {
-                Leaf(ref solid, s, scale, Vector3.Transform(new Vector3(side * s.SpringTrack * 0.5f, 0f, 0f), beamLocal), frameY, world);
+                Leaf(ref solid, s, scale, Vector3.Transform(new Vector3(side * s.SpringTrack * 0.5f, 0f, 0f), beamLocal), frameY, d.Trailer != null ? frameY : d.RailsBottom, world);
                 continue;
             }
 
@@ -962,7 +1007,7 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
             }
 
             var seat = Vector3.Transform(new Vector3(side * s.SpringTrack * 0.5f, 0.05f, 0f), beamLocal);
-            Coil(ref solid, seat, new Vector3(seat.X, SpringTop(d), seat.Z), 0.075f, 6, world);
+            Coil(ref solid, seat, new Vector3(seat.X, d.SpringTop, seat.Z), 0.075f, 6, world);
 
             // Radius arm towards the middle of the vehicle.
             var armEnd = new Vector3(seat.X, frameY - 0.06f, seat.Z + rearward);
@@ -1075,10 +1120,10 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
     /// end, arches up to the frame; three shorter leaves stack under it. U-bolts and a plate clamp
     /// the pack to the axle. The front eye pivots on a fixed hanger, the rear one on a swinging
     /// shackle, so the leaf can lengthen as it flattens. <paramref name="axle"/>: point on the axle's
-    /// axis above the pack; <paramref name="frameY"/>: underside of the rails. Length and width from
+    /// axis above the pack; <paramref name="frameY"/>: what its eyes hang under, at the ends of hangers from the rails, whose underside is at <paramref name="railY"/>. Length and width from
     /// <paramref name="s"/>.
     /// </summary>
-    private static void Leaf(ref PropMeshBuilder solid, SuspensionDefinition s, float scale, Vector3 axle, float frameY, in Matrix4x4 world)
+    private static void Leaf(ref PropMeshBuilder solid, SuspensionDefinition s, float scale, Vector3 axle, float frameY, float railY, in Matrix4x4 world)
     {
         var halfLength = s.LeafLength * 0.5f;
         const float Thickness = 0.009f;
@@ -1114,8 +1159,8 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
         var shackleTop = new Vector3(axle.X, frameY - 0.02f, rearEye.Z + 0.04f);
         solid.AddRod(Vector3.Transform(frontEye with { X = axle.X - halfWidth - 0.01f }, world), Vector3.Transform(frontEye with { X = axle.X + halfWidth + 0.01f }, world), 0.018f, TubeSides, LeafColor);
         solid.AddRod(Vector3.Transform(rearEye with { X = axle.X - halfWidth - 0.01f }, world), Vector3.Transform(rearEye with { X = axle.X + halfWidth + 0.01f }, world), 0.018f, TubeSides, LeafColor);
-        Bracket(ref solid, frontEye, frameY, world);
-        Bracket(ref solid, shackleTop, frameY, world);
+        Bracket(ref solid, frontEye, railY, world);
+        Bracket(ref solid, shackleTop, railY, world);
         solid.AddRod(Vector3.Transform(rearEye, world), Vector3.Transform(shackleTop, world), 0.014f, TubeSides, MountColor);
 
         // U-bolts over the axle, down through the plate under the pack.

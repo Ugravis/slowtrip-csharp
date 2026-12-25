@@ -94,6 +94,7 @@ var options = new GameOptions(map, seed)
     StartWithTrailer = startTrailer,
     StartLoaded = startLoaded,
     StartWithRamps = args.Contains("--ramps"),
+    StartInside = args.Contains("--inside"),
     StartEngine = args.Contains("--engine"),
     View = view,
     Contours = args.Contains("--contours"),

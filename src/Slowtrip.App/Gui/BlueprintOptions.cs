@@ -6,7 +6,7 @@ namespace Slowtrip.App.Gui;
 internal record struct BlueprintOptions
 {
     /// <summary>Bit per <see cref="BlueprintPartKind"/> shown.</summary>
-    public uint Kinds;
+    public ulong Kinds;
 
     /// <summary>How much the hidden parts still show, 0 to 1.</summary>
     public float Ghost;

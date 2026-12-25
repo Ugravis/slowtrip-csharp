@@ -19,16 +19,16 @@ internal static unsafe class BlueprintSheet
     /// <param name="live">The vehicle as it is in the game, null when there is none.</param>
     /// <param name="other">Compared with it, null for none.</param>
     /// <returns>Bit per kind of part pointed at in the legend.</returns>
-    public static uint Draw(BlueprintLegend legend, Vehicle? live, VehicleBlueprint blueprint, TextId name, VehicleBlueprint? other, TextId otherName, ref BlueprintOptions options, Vector2 at, float width, float height, float gap)
+    public static ulong Draw(BlueprintLegend legend, Vehicle? live, VehicleBlueprint blueprint, TextId name, VehicleBlueprint? other, TextId otherName, ref BlueprintOptions options, Vector2 at, float width, float height, float gap)
     {
-        var pointed = 0u;
+        var pointed = 0UL;
         ImGui.SetNextWindowPos(at);
         ImGui.SetNextWindowSizeConstraints(new Vector2(width, 0f), new Vector2(width, height * MaxLegend));
         ImGui.PushStyleColor(ImGuiCol.WindowBg, BlueprintColors.Panel);
         if (ImGui.Begin("###blueprint-legend"u8, BlueprintList.PanelFlags | ImGuiWindowFlags.AlwaysAutoResize))
         {
             Header(TextId.BlueprintLegend);
-            pointed = legend.Draw(blueprint, blueprint.Kinds | (other?.Kinds ?? 0u), ref options);
+            pointed = legend.Draw(blueprint, blueprint.Kinds | (other?.Kinds ?? 0UL), ref options);
         }
 
         var taken = ImGui.GetWindowHeight() + gap;

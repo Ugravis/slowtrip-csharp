@@ -341,7 +341,7 @@ public sealed unsafe class QuickMenu
             right -= 3f * s;
         }
 
-        var label = UiText.Text(QuickActions.Label(action, on));
+        var label = UiText.Text(action == QuickAction.Use ? content.UseLabel : QuickActions.Label(action, on));
         var wrap = right - x;
         var box = MeasureText(UiFonts.Regular, textSize, label, wrap);
         Text(list, UiFonts.Regular, textSize, Round(new Vector2(x, middle - (box.Y * 0.5f))), TextBright, label, wrap);
@@ -361,7 +361,7 @@ public sealed unsafe class QuickMenu
             return name;
         }
 
-        return action == QuickAction.BackToPlayer
+        return action is QuickAction.BackToPlayer or QuickAction.ToRear
             ? ControlsList.Join(buffer, "Shift"u8, "|&|"u8, scancode)
             : ControlsList.Key(buffer, scancode);
     }

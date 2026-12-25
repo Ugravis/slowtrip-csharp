@@ -10,7 +10,7 @@ namespace Slowtrip.Vehicles.Tests;
 public class CargoLoadTests
 {
     public static TheoryData<string> Vehicles =>
-        ["race_gt3", "suv_compact", "pickup_ifs", "pickup_hd_ifs_leaf", "pickup_hd_coil_leaf", "truck_6x6", "military_10x10"];
+        ["race_gt3", "suv_compact", "pickup_ifs", "pickup_hd_ifs_leaf", "pickup_hd_coil_leaf", "truck_6x6", "military_10x10", "van_cargo", "van_camper_4x4"];
 
     /// <summary>Fully loaded at rest: the wheels carry it all, upright, off the bump stops, undamaged.</summary>
     [Theory]

@@ -20,8 +20,6 @@ public struct RampMotion
     public const float Upright = MathF.PI * 0.5f;
 
     private const float Gravity = 9.81f;
-    private const float Bounce = 0.3f; // Share of the closing speed it gives back.
-    private const float DeadBounce = 0.25f; // rad/s under which it gives back nothing: it comes to rest.
     private const float MostGroundRate = 1.5f; // rad/s the ground throws it up at, at most.
     private const float MostJolt = 60f; // m/s² of its hinge, at most: a hard landing of the trailer.
     private const float Highest = 70f * (MathF.PI / 180f); // It never swings over onto the floor.
@@ -75,14 +73,7 @@ public struct RampMotion
         Angle += Rate * dt;
         if (Angle <= ground)
         {
-            Angle = ground;
-            var closing = groundRate - Rate;
-            if (closing > 0f)
-            {
-                Rate = closing > DeadBounce ? groundRate + (Bounce * closing) : MathF.Max(groundRate, 0f);
-            }
-
-            Rate = MathF.Abs(Rate) < 1e-2f ? 0f : Rate;
+            SwingMotion.Meet(ref Angle, ref Rate, ground, groundRate, side: 1f);
         }
         else if (Angle >= Highest)
         {
@@ -114,21 +105,7 @@ public struct RampMotion
     /// <summary>Turns to an angle, gently at both ends. Returns whether it is there.</summary>
     /// <param name="fastest">rad/s</param>
     /// <param name="push">rad/s²</param>
-    public bool TurnTo(float angle, float fastest, float push, float dt)
-    {
-        var left = angle - Angle;
-        var wanted = MathF.CopySign(MathF.Min(fastest, MathF.Sqrt(2f * push * MathF.Abs(left))), left);
-        Rate += Math.Clamp(wanted - Rate, -2f * push * dt, 2f * push * dt);
-        Angle += Rate * dt;
-        if (MathF.Abs(angle - Angle) > Near && (angle - Angle) * left > 0f)
-        {
-            return false;
-        }
-
-        Angle = angle;
-        Rate = 0f;
-        return true;
-    }
+    public bool TurnTo(float angle, float fastest, float push, float dt) => SwingMotion.Drive(ref Angle, ref Rate, angle, fastest, push, Near, dt);
 
     /// <summary>Moves a progress to 0 or 1 at a steady rate. Returns whether it is there.</summary>
     public static bool MoveTo(ref float progress, float end, float step)

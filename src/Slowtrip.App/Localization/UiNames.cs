@@ -75,6 +75,7 @@ public static class UiNames
         LayerKind.RunningGear => TextId.BlueprintLayerRunningGear,
         LayerKind.Storage => TextId.BlueprintLayerStorage,
         LayerKind.Balance => TextId.BlueprintCenterOfMass,
+        LayerKind.Furnishing => TextId.BlueprintFurnishing,
         _ => TextId.BlueprintLayerEquipment,
     };
 
@@ -108,6 +109,14 @@ public static class UiNames
         BlueprintPartKind.Seat => TextId.BlueprintPartSeat,
         BlueprintPartKind.SteeringWheel => TextId.BlueprintPartSteeringWheel,
         BlueprintPartKind.CenterOfMass => TextId.BlueprintCenterOfMass,
+        BlueprintPartKind.Door => TextId.BlueprintPartDoor,
+        BlueprintPartKind.Bed => TextId.BlueprintPartBed,
+        BlueprintPartKind.Kitchen => TextId.BlueprintPartKitchen,
+        BlueprintPartKind.Shower => TextId.BlueprintPartShower,
+        BlueprintPartKind.Table => TextId.BlueprintPartTable,
+        BlueprintPartKind.Bench => TextId.BlueprintPartBench,
+        BlueprintPartKind.Cabinet => TextId.BlueprintPartCabinet,
+        BlueprintPartKind.Lamp => TextId.BlueprintPartLamp,
         _ => TextId.BlueprintPartTowPoint,
     };
 

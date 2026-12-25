@@ -25,11 +25,11 @@ internal sealed unsafe class BlueprintLabels
     public void Reset() => Array.Clear(_placed);
 
     /// <param name="kinds">Bit per kind to name.</param>
-    public void Draw(ImDrawListPtr list, BlueprintStage stage, uint kinds, float explode)
+    public void Draw(ImDrawListPtr list, BlueprintStage stage, ulong kinds, float explode)
     {
         var (min, max) = (stage.Min, stage.Max);
         var count = 0;
-        var seen = 0u;
+        var seen = 0UL;
         foreach (ref readonly var part in stage.Blueprint.Parts)
         {
             var bit = VehicleBlueprint.MaskOf(part.Kind);

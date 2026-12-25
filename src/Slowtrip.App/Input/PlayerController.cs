@@ -4,6 +4,7 @@ using Slowtrip.Gameplay.Characters;
 using Slowtrip.Gameplay.Interaction;
 using Slowtrip.Input;
 using Slowtrip.Render;
+using Slowtrip.Vehicles.Interiors;
 using Slowtrip.Vehicles.Simulation;
 using static SDL.SDL3;
 
@@ -43,6 +44,8 @@ public sealed unsafe class PlayerController
     private readonly ChaseCameraLogic _chase = new();
     private readonly CockpitCameraLogic _cockpit = new();
     private readonly InteractionPicker _picker = new() { Reach = InteractionReach };
+    private readonly InteractionPicker _usePicker = new();
+    private int _useVehicle = -1; // Whose interior the use picker looks at.
     private MapSession _session;
     private Camera _chaseCamera = Camera.Create(Vector3.Zero, 0f, 0f);
     private Camera _cockpitCamera = Camera.Create(Vector3.Zero, 0f, 0f);
@@ -79,6 +82,12 @@ public sealed unsafe class PlayerController
     /// <summary>Vehicle (fleet index) the player would get into with E, on foot or from the fly camera; -1 when none.</summary>
     public int InteractionTarget => _picker.Target;
 
+    /// <summary>What E does with the doors or the interior of <see cref="UseVehicle"/>, on foot; it goes before getting into <see cref="InteractionTarget"/>.</summary>
+    public InteriorUse Use => OnFoot && UseVehicle?.Interior is { } interior ? interior.UseOf(_usePicker.Target) : default;
+
+    /// <summary>The vehicle that <see cref="Use"/> is about; null for none.</summary>
+    public Vehicle? UseVehicle => _useVehicle >= 0 ? _session.Fleet.Vehicles[_useVehicle] : null;
+
     private Vehicle Vehicle => _session.Fleet.Active;
 
     private bool HasRearView => Vehicle.Trailer != null || Vehicle.Definition.Chassis.Length >= LongVehicle;
@@ -92,7 +101,7 @@ public sealed unsafe class PlayerController
         _setbackKnown = false;
         _chase.Reset();
         _cockpit.Reset();
-        _picker.Clear();
+        ClearTargets();
         if (session.OnFoot)
         {
             _footCamera.Position = session.Pedestrian.InterpolatedEye(1f);
@@ -127,8 +136,8 @@ public sealed unsafe class PlayerController
         }
     }
 
-    /// <summary>V: chase/cockpit/rear. C: get out. E: get into the target. Space: jump. Returns true when used.</summary>
-    public bool HandleKey(SDL_Scancode key)
+    /// <summary>V: chase/cockpit/rear. C: get out; Shift+C: to the back, in a vehicle with an interior. E: use the door or fitting faced, else get into the target. Space: jump. Returns true when used.</summary>
+    public bool HandleKey(SDL_Scancode key, SDL_Keymod mod)
     {
         switch (key)
         {
@@ -143,7 +152,14 @@ public sealed unsafe class PlayerController
                 _setbackKnown = false;
                 return true;
             case SDL_Scancode.SDL_SCANCODE_C when !OnFoot:
-                ExitVehicle();
+                if ((mod & SDL_Keymod.SDL_KMOD_SHIFT) == 0 || !GoToRear())
+                {
+                    ExitVehicle();
+                }
+
+                return true;
+            case SDL_Scancode.SDL_SCANCODE_E when OnFoot && Use.Kind is InteriorUseKind.Door or InteriorUseKind.Furniture:
+                UseVehicle!.Interior!.Toggle(Use);
                 return true;
             case SDL_Scancode.SDL_SCANCODE_E when OnFoot:
                 if (!TryEnterTarget())
@@ -164,21 +180,23 @@ public sealed unsafe class PlayerController
     /// <summary>Picks what <paramref name="view"/> faces, for a camera that is not the walker's (fly).</summary>
     public void PickTarget(in Camera view)
     {
+        ClearUse();
         _session.UpdateVehicleBoxes(); // Only kept up to date by the simulation while on foot.
         _picker.Update(view.Position, view.Forward, _session.VehicleBoxes, _session.VehicleBoxOwners);
     }
 
-    /// <summary>Takes the wheel of <see cref="InteractionTarget"/>. False when there is none.</summary>
+    /// <summary>Takes the wheel of <see cref="InteractionTarget"/>, or of the vehicle the player is inside when they face its seat. False when there is none.</summary>
     public bool TryEnterTarget()
     {
-        if (InteractionTarget < 0)
+        var target = Use.Kind == InteriorUseKind.Wheel ? _useVehicle : InteractionTarget;
+        if (target < 0)
         {
             return false;
         }
 
-        _session.EnterVehicle(InteractionTarget);
+        _session.EnterVehicle(target);
         _useArmed = false;
-        _picker.Clear();
+        ClearTargets();
         OnVehicleChanged();
         return true;
     }
@@ -187,7 +205,7 @@ public sealed unsafe class PlayerController
     public void SwitchVehicle(int step)
     {
         _session.EnterVehicle(_session.Fleet.ActiveIndex + step);
-        _picker.Clear();
+        ClearTargets();
         OnVehicleChanged();
         Capture();
     }
@@ -195,14 +213,32 @@ public sealed unsafe class PlayerController
     /// <summary>Gets out of the vehicle, facing the way it faces. Captures the cursor.</summary>
     public void ExitVehicle()
     {
-        var forward = Vector3.Transform(-Vector3.UnitZ, Vehicle.Body.Rotation);
         _session.ExitVehicle();
-        _footCamera.Yaw = MathF.Atan2(-forward.X, -forward.Z);
+        StandUp(0f);
+    }
+
+    /// <summary>Leaves the wheel for the room behind it, facing it. Captures the cursor. False when the vehicle has none.</summary>
+    public bool GoToRear()
+    {
+        if (!_session.GoToRear())
+        {
+            return false;
+        }
+
+        StandUp(MathF.PI);
+        return true;
+    }
+
+    /// <summary>Now on foot, looking <paramref name="turn"/> radians away from where the vehicle faces.</summary>
+    private void StandUp(float turn)
+    {
+        var forward = Vector3.Transform(-Vector3.UnitZ, Vehicle.Body.Rotation);
+        _footCamera.Yaw = MathF.Atan2(-forward.X, -forward.Z) + turn;
         _footCamera.Pitch = 0f;
         _footCamera.Roll = 0f;
         _footCamera.Position = _session.Pedestrian.InterpolatedEye(1f);
         _crouchArmed = false;
-        _picker.Clear();
+        ClearTargets();
         Capture();
     }
 
@@ -213,7 +249,39 @@ public sealed unsafe class PlayerController
         _session.PlaceOnFoot(view.Position - new Vector3(0f, pedestrian.Settings.Height - pedestrian.Settings.EyeBelowTop, 0f));
         _footCamera = view;
         _footCamera.Roll = 0f;
+        ClearTargets();
+    }
+
+    private void ClearTargets()
+    {
         _picker.Clear();
+        ClearUse();
+    }
+
+    private void ClearUse()
+    {
+        _usePicker.Clear();
+        _useVehicle = -1;
+    }
+
+    /// <summary>From inside, anything about the view's axis; from outside, only a door pointed at: the rest of the body is for getting in.</summary>
+    private void PickUse(in Camera eye)
+    {
+        const float InsideReach = 2.2f; // To the wheel from behind the seats.
+        const float InsideCone = 14f * MathF.PI / 180f;
+        const float OutsideCone = 2f * MathF.PI / 180f;
+        var inside = _session.Inside;
+        var vehicle = inside >= 0 ? inside : _picker.Target;
+        if (vehicle != _useVehicle)
+        {
+            _usePicker.Clear();
+        }
+
+        _useVehicle = vehicle;
+        _usePicker.Reach = inside >= 0 ? InsideReach : InteractionReach;
+        _usePicker.ConeHalfAngle = inside >= 0 ? InsideCone : OutsideCone;
+        var targets = _session.InteriorTargets(vehicle, eye.Position, out var owners, out var background);
+        _usePicker.Update(eye.Position, eye.Forward, targets, owners, background);
     }
 
     /// <summary>
@@ -321,12 +389,18 @@ public sealed unsafe class PlayerController
 
         if (OnFoot)
         {
+            _footCamera.Yaw += _session.TakeCarriedYaw();
             _footCamera.Position = _session.Pedestrian.InterpolatedEye(alpha);
             _picker.Update(_footCamera.Position, _footCamera.Forward, _session.VehicleBoxes, _session.VehicleBoxOwners);
+            PickUse(_footCamera);
+            if (_session.Inside >= 0)
+            {
+                _picker.Clear(); // Its walls are all around.
+            }
         }
         else if (shown)
         {
-            _picker.Clear();
+            ClearTargets();
         }
     }
 

@@ -4,6 +4,7 @@ using Hexa.NET.ImGui;
 using Slowtrip.App.Localization;
 using Slowtrip.App.Vehicles;
 using Slowtrip.Vehicles.Definitions;
+using Slowtrip.Vehicles.Display;
 
 namespace Slowtrip.App.Gui;
 
@@ -147,13 +148,21 @@ internal static unsafe class BlueprintList
         var c = d.Chassis;
         var front = c.BodyForward + (c.Length * 0.5f);
         var thickness = MathF.Max(1f, UiTheme.Scaled(1f));
-        Box(c.LowerForward, c.LowerLength, d.BodyBottom, c.BeltHeight);
+        if (d.Category == VehicleCategory.Van)
+        {
+            Van();
+        }
+        else
+        {
+            Box(c.LowerForward, c.LowerLength, d.BodyBottom, c.BeltHeight);
+            Box(c.BodyForward + c.CabForward, c.CabLength, c.BeltHeight, c.Height);
+        }
+
         if (c.BareFrame > 0f)
         {
             Box(c.BodyForward - ((c.Length - c.BareFrame) * 0.5f), c.BareFrame, d.FrameBottom, d.FrameTop);
         }
 
-        Box(c.BodyForward + c.CabForward, c.CabLength, c.BeltHeight, c.Height);
         foreach (var box in c.Boxes)
         {
             Box(box.Forward, box.Length, box.Bottom, box.Top);
@@ -169,6 +178,19 @@ internal static unsafe class BlueprintList
         }
 
         Vector2 At(float forward, float height) => origin + new Vector2((front - forward) * scale, -height * scale);
+
+        // The lines of its left side.
+        void Van()
+        {
+            Span<(Vector3 A, Vector3 B)> outline = stackalloc (Vector3, Vector3)[VanOutline.MostSegments];
+            foreach (var (a, b) in outline[..VanOutline.Build(d, outline)])
+            {
+                if (a.X < 0f && a.X == b.X && a.X == -c.Width * 0.5f)
+                {
+                    list.AddLine(At(-a.Z, a.Y), At(-b.Z, b.Y), color, thickness);
+                }
+            }
+        }
 
         void Box(float forward, float length, float bottom, float top) =>
             list.AddRect(At(forward + (length * 0.5f), top), At(forward - (length * 0.5f), bottom), color, UiTheme.Scaled(1.5f), thickness);

@@ -60,6 +60,9 @@ public sealed record VehicleDefinition
 
     public DriverDefinition Driver { get; set; } = new();
 
+    /// <summary>Set for a body people walk in, null for one that is all driver's seat.</summary>
+    public InteriorDefinition? Interior { get; init; }
+
     public HandlingDefinition Handling { get; set; } = new();
 
     /// <summary>None by default; at most one per bumper, the front one first.</summary>
@@ -78,6 +81,19 @@ public sealed record VehicleDefinition
 
     /// <summary>Underside of the rails. Deeper under a trailer, down to 0.3 m over its wheel centres.</summary>
     public float FrameBottom => Trailer != null ? MathF.Min(FrameTop - 0.08f, Axles[0].Wheel.Radius + 0.3f) : FrameTop - 0.11f;
+
+    /// <summary>
+    /// Top of the frame as drawn: <see cref="FrameTop"/>, or in a body that comes down around it, just under the driver's floor. That of a
+    /// van carries its floor.
+    /// </summary>
+    public float RailsTop => Chassis.LadderFrame || Trailer != null ? FrameTop
+        : Category == VehicleCategory.Van ? Driver.FloorHeight - 0.022f // The floor's thickness.
+        : MathF.Min(FrameTop, Driver.FloorHeight - 0.01f);
+
+    /// <summary>Dev visual: top of the coil springs, in towers a little above the rails; beside them under the floor of a van.</summary>
+    public float SpringTop => Category == VehicleCategory.Van ? RailsTop - 0.03f : FrameTop + 0.12f;
+
+    public float RailsBottom => Chassis.LadderFrame || Trailer != null ? FrameBottom : RailsTop - 0.1f;
 
     /// <summary>It carries goods.</summary>
     public bool HasCargo => Cargo.MaxWeight > 0;
@@ -113,11 +129,14 @@ public sealed record VehicleDefinition
     public VehicleCategory Category => Trailer != null ? VehicleCategory.Trailer
         : Array.Exists(Hitches, h => h.Kind.IsFifthWheel()) ? VehicleCategory.Tractor
         : Mass >= HeavyMass ? VehicleCategory.Truck
+        : !Chassis.LadderFrame && Chassis.Height >= VanHeight ? VehicleCategory.Van
         : Chassis.LadderFrame ? VehicleCategory.Pickup
         : VehicleCategory.Car;
 
     /// <summary>From there on, kg, it is a truck: the limit of a car licence.</summary>
     public const float HeavyMass = 3500f;
+
+    private const float VanHeight = 2.2f; // m.
 
     /// <summary>Distance between the frontmost and the rearmost axle.</summary>
     public float Wheelbase => Axles[0].Forward - Axles[^1].Forward;
@@ -181,6 +200,7 @@ public enum VehicleCategory
 {
     Car,
     Pickup,
+    Van,
     Truck,
 
     /// <summary>A truck made to pull semi-trailers.</summary>
@@ -273,7 +293,7 @@ public sealed record ChassisDefinition
     /// <summary>Visual and collision: volumes on top of the two above (cargo box, rear wing...).</summary>
     public BodyBoxDefinition[] Boxes { get; set; } = [];
 
-    /// <summary>Dev visual: a ladder frame under the body. Without it (unibody, armoured hull) the body goes down to <see cref="CollisionBottom"/>.</summary>
+    /// <summary>Dev visual: the body sits on its frame. Without it (car, van) the frame is part of the body, which goes down to <see cref="CollisionBottom"/>.</summary>
     public bool LadderFrame { get; set; } = true;
 
     /// <summary>Aerodynamic drag area Cd·A, m².</summary>

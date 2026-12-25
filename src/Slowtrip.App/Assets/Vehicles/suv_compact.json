@@ -97,7 +97,7 @@
     "perKilowattHour": 0.35,
     "filler": { "offset": 0.91, "height": 0.85, "forward": -1.2 },
     "tanks": [
-      { "offset": 0.25, "height": 0.42, "forward": -0.7, "length": 0.38, "width": 0.38, "thickness": 0.38 }
+      { "offset": 0.2, "height": 0.42, "forward": -0.7, "length": 0.38, "width": 0.38, "thickness": 0.38 }
     ]
   },
   // Boot, behind the rear seats, under the belt line: no glass over its rear.

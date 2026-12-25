@@ -12,7 +12,7 @@ namespace Slowtrip.App.Gui;
 /// </summary>
 internal sealed unsafe class BlueprintLegend
 {
-    private static readonly uint Mechanics = VehicleBlueprint.MaskOf(BlueprintLayer.Engine) | VehicleBlueprint.MaskOf(BlueprintLayer.Drivetrain)
+    private static readonly ulong Mechanics = VehicleBlueprint.MaskOf(BlueprintLayer.Engine) | VehicleBlueprint.MaskOf(BlueprintLayer.Drivetrain)
         | VehicleBlueprint.MaskOf(BlueprintLayer.RunningGear);
 
     private uint _unfolded; // Bit per layer.
@@ -22,7 +22,7 @@ internal sealed unsafe class BlueprintLegend
     /// <summary>Draws it in the current window.</summary>
     /// <param name="present">Bit per kind of part on stage.</param>
     /// <returns>Bit per kind pointed at.</returns>
-    public uint Draw(VehicleBlueprint blueprint, uint present, ref BlueprintOptions options)
+    public ulong Draw(VehicleBlueprint blueprint, ulong present, ref BlueprintOptions options)
     {
         var shown = options.Kinds & present;
         if (UiWidgets.Segment(UiText.Label(TextId.BlueprintAll), shown == present, 0, 3))
@@ -41,7 +41,7 @@ internal sealed unsafe class BlueprintLegend
         }
 
         MenuWidgets.Gap(2f);
-        var pointed = 0u;
+        var pointed = 0UL;
         ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(ImGui.GetStyle().ItemSpacing.X, 0f));
         for (var i = 0; i < VehicleBlueprint.LayerCount; i++)
         {
@@ -75,13 +75,13 @@ internal sealed unsafe class BlueprintLegend
         return pointed;
     }
 
-    private uint Kinds(VehicleBlueprint blueprint, uint mask, uint present, ref BlueprintOptions options)
+    private ulong Kinds(VehicleBlueprint blueprint, ulong mask, ulong present, ref BlueprintOptions options)
     {
-        var pointed = 0u;
+        var pointed = 0UL;
         Span<byte> text = stackalloc byte[64];
         for (var k = 0; k < VehicleBlueprint.KindCount; k++)
         {
-            if ((mask & (1u << k)) == 0)
+            if ((mask & (1UL << k)) == 0)
             {
                 continue;
             }
@@ -94,7 +94,7 @@ internal sealed unsafe class BlueprintLegend
             }
 
             ImGui.PushID(k);
-            pointed |= Row(name, BlueprintColors.Of(kind), 1u << k, present, 1, -1, ref options);
+            pointed |= Row(name, BlueprintColors.Of(kind), 1UL << k, present, 1, -1, ref options);
             ImGui.PopID();
         }
 
@@ -103,7 +103,7 @@ internal sealed unsafe class BlueprintLegend
 
     /// <param name="layer">Layer the arrow unfolds, -1 for no arrow.</param>
     /// <returns><paramref name="mask"/> if pointed at.</returns>
-    private uint Row(ReadOnlySpan<byte> name, Vector3 color, uint mask, uint present, int depth, int layer, ref BlueprintOptions options)
+    private ulong Row(ReadOnlySpan<byte> name, Vector3 color, ulong mask, ulong present, int depth, int layer, ref BlueprintOptions options)
     {
         var height = ImGui.GetFrameHeight();
         var width = ImGui.GetContentRegionAvail().X;
@@ -155,7 +155,7 @@ internal sealed unsafe class BlueprintLegend
             }
         }
 
-        return hovered ? mask : 0u;
+        return hovered ? mask : 0UL;
     }
 
     private static void Icon(ImDrawListPtr list, ReadOnlySpan<byte> icon, float x, float y, float size, uint color)
