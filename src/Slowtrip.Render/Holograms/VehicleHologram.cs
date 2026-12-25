@@ -1,8 +1,10 @@
 using System.Numerics;
+using Slowtrip.Physics;
 using Slowtrip.Render.Props;
 using Slowtrip.Render.Vehicles;
 using Slowtrip.Vehicles.Definitions;
 using Slowtrip.Vehicles.Display;
+using Slowtrip.Vehicles.Interiors;
 using Slowtrip.Vehicles.Simulation;
 
 namespace Slowtrip.Render.Holograms;
@@ -77,6 +79,7 @@ public sealed class VehicleHologram
     {
         ref readonly var part = ref blueprint.Parts[index];
         var solid = new PropMeshBuilder(_solid);
+        Span<FurniturePiece> pieces = stackalloc FurniturePiece[FurnitureShape.MaxPieces];
         switch (part.Kind)
         {
             case BlueprintPartKind.Body:
@@ -171,6 +174,19 @@ public sealed class VehicleHologram
             case BlueprintPartKind.TowPoint:
                 TowingMesh.AddTowPoint(ref solid, d.TowPoints[part.Index], Matrix4x4.Identity);
                 break;
+            case BlueprintPartKind.Door:
+                AddDoor(mesh, index, d, d.Interior!.Doors[part.Index]);
+                return;
+            case >= BlueprintPartKind.Bed when part.Index >= d.Interior!.Furniture.Length: // Of the shower: its door, a plain box.
+                goto default;
+            case >= BlueprintPartKind.Bed:
+                foreach (ref readonly var piece in pieces[..FurnitureShape.Build(d.Interior!.Furniture[part.Index], on: false, pieces)])
+                {
+                    solid.AddBox(piece.Center - piece.HalfExtents, piece.Center + piece.HalfExtents, Plain);
+                }
+
+                mesh.AddSolid(index, _solid.AsSpan(0, solid.Count), 0.6f);
+                return;
             case BlueprintPartKind.Seat:
                 CockpitMesh.AddSeat(ref solid, d.Driver, Matrix4x4.Identity);
                 mesh.AddSolid(index, _solid.AsSpan(0, solid.Count), 0.7f);
@@ -246,6 +262,12 @@ public sealed class VehicleHologram
         var c = d.Chassis;
         var solid = new PropMeshBuilder(_solid);
         var half = c.Width * 0.5f;
+        if (d.Category == VehicleCategory.Van)
+        {
+            AddVan(mesh, index, d);
+            return;
+        }
+
         solid.AddBox(new Vector3(-half, d.BodyBottom, -c.LowerForward - (c.LowerLength * 0.5f)), new Vector3(half, c.BeltHeight, -c.LowerForward + (c.LowerLength * 0.5f)), Plain);
         foreach (var box in c.Boxes)
         {
@@ -265,6 +287,60 @@ public sealed class VehicleHologram
         }
 
         mesh.AddSolid(index, _solid.AsSpan(0, solid.Count));
+    }
+
+    /// <summary>An outer door, closed: its leaves and their glass, flat.</summary>
+    private void AddDoor(HologramMesh mesh, int index, VehicleDefinition d, DoorDefinition door)
+    {
+        var solid = new PropMeshBuilder(_solid);
+        Span<(Vector3 A, Vector3 B)> edges = stackalloc (Vector3, Vector3)[8];
+        for (var leaf = 0; leaf < door.LeafCount; leaf++)
+        {
+            var face = DoorShape.Face(door, DoorShape.Leaf(d, door, leaf, 0f));
+            solid.AddBox(face.Center - face.HalfExtents, face.Center + face.HalfExtents, Plain);
+            var count = VanOutline.Rectangle(face, edges);
+            if (InteriorMesh.Pane(door, face) is { } pane)
+            {
+                count += VanOutline.Rectangle(new ColliderBox(pane.Center, pane.HalfExtents), edges[count..]);
+            }
+
+            foreach (var (a, b) in edges[..count])
+            {
+                mesh.AddLine(index, a, b);
+            }
+        }
+
+        mesh.AddSolid(index, _solid.AsSpan(0, solid.Count), 0f);
+    }
+
+    /// <summary>One volume, in lines (<see cref="VanOutline"/>); faint faces, and the floor and windows of its room.</summary>
+    private void AddVan(HologramMesh mesh, int index, VehicleDefinition d)
+    {
+        var c = d.Chassis;
+        var half = c.Width * 0.5f;
+        var solid = new PropMeshBuilder(_solid);
+        solid.AddBox(new Vector3(-half, c.CollisionBottom, -c.BodyForward - (c.Length * 0.5f)), new Vector3(half, c.BeltHeight, -c.BodyForward + (c.Length * 0.5f)), Plain);
+        mesh.AddSolid(index, _solid.AsSpan(0, solid.Count), 0f);
+        Span<(Vector3 A, Vector3 B)> outline = stackalloc (Vector3, Vector3)[VanOutline.MostSegments];
+        foreach (var (a, b) in outline[..VanOutline.Build(d, outline)])
+        {
+            mesh.AddLine(index, a, b);
+        }
+
+        if (d.Interior is not { } room)
+        {
+            return;
+        }
+
+        solid = new PropMeshBuilder(_solid);
+        solid.AddBox(new Vector3(-room.HalfWidth, room.Floor - InteriorMesh.FloorThickness, -room.Front), new Vector3(room.HalfWidth, room.Floor, -room.Rear), Plain);
+        foreach (var window in room.Windows)
+        {
+            var pane = InteriorMesh.Pane(d, window);
+            solid.AddBox(pane.Min, pane.Max, Plain);
+        }
+
+        mesh.AddSolid(index, _solid.AsSpan(0, solid.Count), 0.6f);
     }
 
     /// <summary>Beam, arms and springs of an axle; the differential's ball goes to its own part.</summary>
