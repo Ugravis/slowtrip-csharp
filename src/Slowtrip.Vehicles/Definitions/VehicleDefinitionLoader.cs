@@ -1,6 +1,7 @@
 using System.Numerics;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Slowtrip.Sim.Cargo;
 
 namespace Slowtrip.Vehicles.Definitions;
 
@@ -22,9 +23,32 @@ public static class VehicleDefinitionLoader
             throw new InvalidDataException($"{d.Id}: mass must be positive.");
         }
 
+        if (d.Trailer != null)
+        {
+            ValidateTrailer(d, d.Trailer);
+        }
+        else
+        {
+            ValidateDriven(d);
+        }
+
+        ValidateBody(d);
+        ValidateTowing(d);
+        ValidateHitches(d);
+        ValidateAxles(d);
+    }
+
+    /// <summary>What a vehicle that drives has, and a trailer does not.</summary>
+    private static void ValidateDriven(VehicleDefinition d)
+    {
         if (d.Axles.Length < 2)
         {
             throw new InvalidDataException($"{d.Id}: at least two axles are required.");
+        }
+
+        if (d.Powertrain == PowertrainDefinition.None || d.Engine == EngineDefinition.None || d.Fuel == FuelDefinition.None || d.Lights.Head == LampDefinition.None)
+        {
+            throw new InvalidDataException($"{d.Id}: powertrain, engine, fuel and lights.head are required, unless it is a trailer.");
         }
 
         if (d.Powertrain.Gears.Length == 0)
@@ -50,21 +74,6 @@ public static class VehicleDefinitionLoader
             throw new InvalidDataException($"{d.Id}: lights need headRange > 0 and 0 <= headInnerAngle < headOuterAngle < 90.");
         }
 
-        var c = d.Chassis;
-        if (c.BeltHeight <= c.CollisionBottom || c.BeltHeight >= c.Height || c.CabLength <= 0f || c.CabLength > c.Length
-            || c.CabInset < 0f || c.CabInset >= c.Width * 0.5f)
-        {
-            throw new InvalidDataException($"{d.Id}: the body is a lower box and a cab: collisionBottom < beltHeight < height, 0 < cabLength <= length, 0 <= cabInset < width / 2.");
-        }
-
-        foreach (var box in c.Boxes)
-        {
-            if (box.Length <= 0f || box.Width <= 0f || box.Bottom < 0f || box.Top <= box.Bottom)
-            {
-                throw new InvalidDataException($"{d.Id}: body boxes need a positive length and width, and 0 <= bottom < top.");
-            }
-        }
-
         ValidateDriver(d);
         var h = d.Handling;
         if (h.RollAssist is not (>= 0f and <= 1f) || h.SteerTipShare is not (> 0f and <= 1f) || h.SteerRate <= 0f || h.SteerReturnRate <= 0f
@@ -80,8 +89,45 @@ public static class VehicleDefinitionLoader
 
         ValidateEngine(d);
         ValidateFuel(d);
-        ValidateCargo(d);
-        ValidateTowing(d);
+        if (d.HasCargo)
+        {
+            ValidateCargo(d);
+        }
+    }
+
+    private static void ValidateBody(VehicleDefinition d)
+    {
+        var c = d.Chassis;
+        if (d.Trailer != null)
+        {
+            if (c.BeltHeight <= c.CollisionBottom || c.BeltHeight > c.Height)
+            {
+                throw new InvalidDataException($"{d.Id}: a trailer needs collisionBottom < beltHeight <= height.");
+            }
+        }
+        else if (c.BeltHeight <= c.CollisionBottom || c.BeltHeight >= c.Height || c.CabLength <= 0f || c.CabLength > c.Length
+            || c.CabInset < 0f || c.CabInset >= c.Width * 0.5f)
+        {
+            throw new InvalidDataException($"{d.Id}: the body is a lower box and a cab: collisionBottom < beltHeight < height, 0 < cabLength <= length, 0 <= cabInset < width / 2.");
+        }
+
+        if (c.BareFrame < 0f || c.BareFrame >= c.Length || (c.BareFrame > 0f && !c.LadderFrame))
+        {
+            throw new InvalidDataException($"{d.Id}: bareFrame needs a ladder frame, and 0 <= bareFrame < length.");
+        }
+
+        foreach (var box in c.Boxes)
+        {
+            if (box.Length <= 0f || box.Width <= 0f || box.Bottom < 0f || box.Top <= box.Bottom)
+            {
+                throw new InvalidDataException($"{d.Id}: body boxes need a positive length and width, and 0 <= bottom < top.");
+            }
+        }
+    }
+
+    private static void ValidateAxles(VehicleDefinition d)
+    {
+        var driveline = d.Driveline;
         foreach (var axle in d.Axles)
         {
             var s = axle.Suspension;
@@ -98,6 +144,11 @@ public static class VehicleDefinitionLoader
             if (s.Spring == SpringKind.Leaf && (s.LeafLength <= 0f || s.LeafWidth <= 0f))
             {
                 throw new InvalidDataException($"{d.Id}: leaf springs at {axle.Forward} m need a positive leafLength and leafWidth.");
+            }
+
+            if (s.Spring == SpringKind.RubberTorsion && s.IsBeam)
+            {
+                throw new InvalidDataException($"{d.Id}: the rubber torsion axle at {axle.Forward} m has independent wheels.");
             }
 
             if (axle.RearSteer && (axle.MaxSteer <= 0f || driveline.RearSteer is not { } rear || axle.Forward >= rear.PivotForward))
@@ -120,9 +171,90 @@ public static class VehicleDefinitionLoader
             }
 
             var s = d.Axles[a].Suspension;
-            if (partner >= d.Axles.Length || d.Axles.Length < 3 || s.Spring != SpringKind.Leaf || d.Axles[partner].Suspension.SpringTrack != s.SpringTrack)
+            if (partner >= d.Axles.Length || (d.Axles.Length < 3 && d.Trailer == null) || s.Spring != SpringKind.Leaf || d.Axles[partner].Suspension.SpringTrack != s.SpringTrack)
             {
-                throw new InvalidDataException($"{d.Id}: bogie axles come in consecutive pairs on the same leaf springs (same springTrack), with another axle ahead or behind.");
+                throw new InvalidDataException($"{d.Id}: bogie axles come in consecutive pairs on the same leaf springs (same springTrack), with another axle ahead or behind unless it is a trailer.");
+            }
+        }
+    }
+
+    /// <summary>It stands on its axles and its legs, the weight between them, and its coupler is ahead of both.</summary>
+    private static void ValidateTrailer(VehicleDefinition d, TrailerDefinition trailer)
+    {
+        var axles = 0f;
+        foreach (var axle in d.Axles)
+        {
+            axles += axle.Forward / d.Axles.Length;
+            if (axle.Driven || axle.MaxSteer != 0f)
+            {
+                throw new InvalidDataException($"{d.Id}: a trailer's axles are neither driven nor steered.");
+            }
+        }
+
+        var legs = trailer.Legs;
+        var weight = d.Chassis.CenterOfMassForward;
+        if (d.Axles.Length == 0 || weight <= axles || legs.Forward <= weight || trailer.CouplerForward <= weight || trailer.CouplerHeight <= 0f)
+        {
+            throw new InvalidDataException($"{d.Id}: a trailer needs an axle, then ahead of it its centre of mass, then its legs and its coupler.");
+        }
+
+        if (legs.Offset < 0f || legs.Offset > d.Chassis.Width * 0.5f || legs.RaisedHeight <= 0f || legs.Top <= legs.RaisedHeight)
+        {
+            throw new InvalidDataException($"{d.Id}: the legs need 0 <= offset <= width / 2 and 0 < raisedHeight < top.");
+        }
+
+        if ((trailer.Body == TrailerBody.Tank) != (d.Cargo.Liquid != null))
+        {
+            throw new InvalidDataException($"{d.Id}: a tank body, and only it, has a cargo.liquid.");
+        }
+
+        if (d.Hitches.Length > 0 || d.Winches.Length > 0)
+        {
+            throw new InvalidDataException($"{d.Id}: a trailer has neither a hitch nor a winch.");
+        }
+
+        if (d.HasCargo)
+        {
+            ValidateCargo(d);
+        }
+    }
+
+    /// <summary>At most one of each use, clear of the tow points and winches: a trailer and a cable never take the same place.</summary>
+    private static void ValidateHitches(VehicleDefinition d)
+    {
+        const float Clearance = 0.2f;
+        foreach (var hitch in d.Hitches)
+        {
+            if (hitch.Height <= 0f || (hitch.Kind.IsLifted() ? hitch.RaisedHeight <= hitch.Height : hitch.RaisedHeight != 0f))
+            {
+                throw new InvalidDataException($"{d.Id}: a hitch needs a positive height, and a raisedHeight above it for a fifth wheel that takes two heights only.");
+            }
+
+            var at = hitch.PositionFor(CouplingKind.Ball);
+            foreach (var point in d.TowPoints)
+            {
+                RequireClear(point.Side, point.Position);
+            }
+
+            foreach (var winch in d.Winches)
+            {
+                RequireClear(winch.Side, winch.Position);
+            }
+
+            void RequireClear(VehicleSide side, Vector3 other)
+            {
+                if (side == VehicleSide.Rear && Vector3.Distance(at with { Z = other.Z }, other) < Clearance && !hitch.Kind.IsFifthWheel())
+                {
+                    throw new InvalidDataException($"{d.Id}: the {hitch.Kind} hitch needs {Clearance} m to the rear tow point and winch.");
+                }
+            }
+        }
+
+        foreach (var coupling in Enum.GetValues<CouplingKind>())
+        {
+            if (Array.FindAll(d.Hitches, h => h.Kind.Accepts(coupling)).Length > 1)
+            {
+                throw new InvalidDataException($"{d.Id}: two hitches take the same {coupling} trailers.");
             }
         }
     }
@@ -133,9 +265,16 @@ public static class VehicleDefinitionLoader
         const float Tolerance = 1e-3f;
         var c = d.Chassis;
         var cargo = d.Cargo;
-        if (cargo.MaxWeight <= 0 || cargo.Length <= 0f || cargo.Width <= 0f || cargo.Top <= cargo.Bottom)
+        if (cargo.Length <= 0f || cargo.Width <= 0f || cargo.Top <= cargo.Bottom)
         {
-            throw new InvalidDataException($"{d.Id}: cargo needs a positive maxWeight, length and width, and bottom < top.");
+            throw new InvalidDataException($"{d.Id}: cargo needs a positive length and width, and bottom < top.");
+        }
+
+        if (cargo.Liquid is { } liquid
+            ? !CargoCatalog.IsBulk(liquid) || cargo.Litres < 0 || cargo.Litres > cargo.MaxVolume || cargo.Litres / CargoCatalog.Of(liquid).Volume * CargoCatalog.Of(liquid).Weight > cargo.MaxWeight
+            : cargo.Litres != 0)
+        {
+            throw new InvalidDataException($"{d.Id}: a tank holds a liquid in bulk, its litres within its volume and maxWeight; other cargo has no litres.");
         }
 
         if (cargo.Bottom < c.CollisionBottom || cargo.Top > c.OverallHeight + Tolerance
@@ -237,7 +376,7 @@ public static class VehicleDefinitionLoader
         var onBody = filler.IsOnTop(c)
             ? MathF.Abs(filler.Offset) + Half <= c.Width * 0.5f
             : filler.IsOnSide(c) && filler.Height - Half >= d.BodyBottom && filler.Height + Half <= c.BeltHeight;
-        if (!onBody || MathF.Abs(filler.Forward - c.BodyForward) + Half > c.Length * 0.5f)
+        if (!onBody || MathF.Abs(filler.Forward - c.LowerForward) + Half > c.LowerLength * 0.5f)
         {
             throw new InvalidDataException($"{d.Id}: the fuel filler goes on top of the lower body (beltHeight) or on its side (half its width).");
         }
@@ -281,10 +420,14 @@ public static class VehicleDefinitionLoader
         var halfLength = c.Length * 0.5f;
         var alongFace = side is VehicleSide.Front or VehicleSide.Rear;
         var lengthwise = -at.Z - c.BodyForward; // From the middle of the body.
-        var (depth, face, across, room) = alongFace ? (MathF.Abs(lengthwise), halfLength, at.X, c.Width * 0.5f) : (MathF.Abs(at.X), c.Width * 0.5f, lengthwise, halfLength);
+        var bareEnd = side == VehicleSide.Rear && c.BareFrame > 0f; // On the plate that closes the frame.
+        var halfWide = bareEnd ? Simulation.UnderbodyPart.FrameHalfWidth : c.Width * 0.5f;
+        var bottom = bareEnd ? d.FrameTop - ChassisDefinition.FrameEndHeight : d.BodyBottom;
+        var top = bareEnd ? d.FrameTop : c.BeltHeight;
+        var (depth, face, across, room) = alongFace ? (MathF.Abs(lengthwise), halfLength, at.X, halfWide) : (MathF.Abs(at.X), c.Width * 0.5f, -at.Z - c.LowerForward, c.LowerLength * 0.5f);
         var outwards = Vector3.Dot(side.Outward(), at) > 0f;
         if (!outwards || MathF.Abs(depth - face) > Tolerance || MathF.Abs(across) + halfWidth + Margin > room
-            || at.Y - halfHeight - Margin < d.BodyBottom || at.Y + halfHeight + Margin > c.BeltHeight)
+            || at.Y - halfHeight - Margin < bottom || at.Y + halfHeight + Margin > top)
         {
             throw new InvalidDataException($"{d.Id}: the {side} {part} must stand whole on the body's face, {Margin} m from its edges.");
         }

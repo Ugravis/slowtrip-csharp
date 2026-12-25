@@ -4,6 +4,7 @@ using Slowtrip.Sim.Anchors;
 using Slowtrip.Sim.Cargo;
 using Slowtrip.Sim.Courses;
 using Slowtrip.Sim.Terrain;
+using Slowtrip.Vehicles.Definitions;
 using Slowtrip.Vehicles.Display;
 using LayerKind = Slowtrip.Vehicles.Display.BlueprintLayer;
 
@@ -38,7 +39,30 @@ public static class UiNames
         CargoKind.Generator => TextId.CargoGenerator,
         CargoKind.SupplyPallet => TextId.CargoSupplyPallet,
         CargoKind.SpareParts => TextId.CargoSpareParts,
-        _ => TextId.CargoRockSamples,
+        CargoKind.RockSamples => TextId.CargoRockSamples,
+        _ => TextId.CargoFuel,
+    };
+
+    public static TextId Hitch(HitchKind hitch) => hitch switch
+    {
+        HitchKind.Ball => TextId.HitchBall,
+        HitchKind.Hook => TextId.HitchHook,
+        HitchKind.Combined => TextId.HitchCombined,
+        HitchKind.LowFifthWheel => TextId.HitchLowFifthWheel,
+        HitchKind.HighFifthWheel => TextId.HitchHighFifthWheel,
+        HitchKind.StandardFifthWheel => TextId.HitchStandardFifthWheel,
+        HitchKind.LowStandardFifthWheel => TextId.HitchLowStandardFifthWheel,
+        _ => TextId.HitchStandardHighFifthWheel,
+    };
+
+    /// <summary>Named after the hitch made for it.</summary>
+    public static TextId Coupling(CouplingKind coupling) => coupling switch
+    {
+        CouplingKind.Ball => TextId.HitchBall,
+        CouplingKind.Hook => TextId.HitchHook,
+        CouplingKind.LowKingpin => TextId.HitchLowFifthWheel,
+        CouplingKind.StandardKingpin => TextId.HitchStandardFifthWheel,
+        _ => TextId.HitchHighFifthWheel,
     };
 
     public static TextId BlueprintLayer(LayerKind layer) => layer switch

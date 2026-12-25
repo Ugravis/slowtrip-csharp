@@ -194,12 +194,12 @@ public sealed unsafe class QuickMenu
         y += TitleSize * s;
         if (mechanics > 0)
         {
-            y = Grid(list, content, 0, (int)QuickActions.FirstGeneral, TextId.QuickMechanics, mechanics, MechanicsColumns, MechanicsHeight, 12f, new Vector2(left, y), width, s);
+            y = Grid(list, content, 0, (int)QuickActions.FirstGeneral, TextId.QuickMechanics, MechanicsColumns, MechanicsHeight, 12f, new Vector2(left, y), width, s);
         }
 
         if (general > 0)
         {
-            y = Grid(list, content, (int)QuickActions.FirstGeneral, (int)QuickActions.FirstPreset, TextId.QuickGeneral, general, generalColumns, GeneralHeight, 11f, new Vector2(left, y), width, s);
+            y = Grid(list, content, (int)QuickActions.FirstGeneral, (int)QuickActions.FirstPreset, TextId.QuickGeneral, generalColumns, GeneralHeight, 11f, new Vector2(left, y), width, s);
         }
 
         _hasSlider = content.Tires;
@@ -263,7 +263,7 @@ public sealed unsafe class QuickMenu
     /// <summary>Unscaled panel size.</summary>
     private static Vector2 Measure(int mechanics, int general, bool tires, int generalColumns, float tileWidth)
     {
-        var columns = Math.Max(Math.Min(general, generalColumns), 1);
+        var columns = generalColumns;
         if (mechanics > 0 || tires)
         {
             columns = GeneralColumns; // Room for the wide rows.
@@ -286,14 +286,13 @@ public sealed unsafe class QuickMenu
         return rows == 0 ? 0f : SectionGap + TitleSize + LabelGap + (rows * tileHeight) + ((rows - 1) * TileGap);
     }
 
-    /// <summary>A titled group of tiles, options <paramref name="first"/> to <paramref name="end"/>; returns its bottom.</summary>
-    private float Grid(ImDrawListPtr list, in QuickMenuContent content, int first, int end, TextId title, int count, int maxColumns, float tileHeight, float textSize, Vector2 at, float width, float s)
+    /// <summary>A titled group of tiles, options <paramref name="first"/> to <paramref name="end"/>; returns its bottom. Tiles keep their size, however few.</summary>
+    private float Grid(ImDrawListPtr list, in QuickMenuContent content, int first, int end, TextId title, int columns, float tileHeight, float textSize, Vector2 at, float width, float s)
     {
         var y = at.Y + (SectionGap * s);
         Text(list, UiFonts.Regular, TitleSize * s, new Vector2(at.X, y), TextDim, UiText.Text(title));
         y += (TitleSize + LabelGap) * s;
 
-        var columns = Math.Min(count, maxColumns);
         var gap = TileGap * s;
         var tile = new Vector2((width - ((columns - 1) * gap)) / columns, tileHeight * s);
         var index = 0;

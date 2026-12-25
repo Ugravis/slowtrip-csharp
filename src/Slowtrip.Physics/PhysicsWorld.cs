@@ -42,8 +42,12 @@ public sealed class WheelShape
     internal float HalfWidth { get; }
 }
 
-/// <summary>Axis-aligned box of a body's collision shape, in body space.</summary>
-public readonly record struct ColliderBox(Vector3 Center, Vector3 HalfExtents);
+/// <summary>Box of a body's collision shape, in body space.</summary>
+public readonly record struct ColliderBox(Vector3 Center, Vector3 HalfExtents)
+{
+    /// <summary>Along the body's axes unless set.</summary>
+    public Quaternion Rotation { get; init; } = Quaternion.Identity;
+}
 
 /// <summary>Shape and mass of a dynamic body, in body space (origin at the body position).</summary>
 /// <param name="Boxes">Collision shape: one box, or several joined into a compound.</param>
@@ -78,6 +82,7 @@ public sealed class PhysicsWorld : IDisposable
     private readonly WheelBoxFilter _wheelBoxes = new();
     private readonly Dictionary<BodyID, StaticGround> _staticBodies = [];
     private readonly List<PhysicsBody> _dynamicBodies = [];
+    private readonly List<PhysicsJoint> _joints = [];
     private readonly List<WheelShape> _wheelShapes = [];
     private readonly ShapeCastSettings _castSettings = new() { ReturnDeepestPoint = true };
 
@@ -208,7 +213,7 @@ public sealed class PhysicsWorld : IDisposable
         using var creation = new BodyCreationSettings(shape, position, rotation, MotionType.Kinematic, PhysicsLayers.WheelProxies);
         var body = _system.BodyInterface.CreateBody(creation);
         _system.BodyInterface.AddBody(body, Activation.DontActivate);
-        var handle = new PhysicsBody(body, _system.BodyInterface, 0f, [.. shapes, shape], shape, Vector3.Zero);
+        var handle = new PhysicsBody(body, _system.BodyInterface, 0f, [.. shapes, shape], shape, Vector3.Zero, Vector3.Zero);
         _dynamicBodies.Add(handle);
         return handle;
     }
@@ -228,14 +233,14 @@ public sealed class PhysicsWorld : IDisposable
         for (var i = 0; i < boxes.Length; i++)
         {
             var b = layout[i];
-            boxes[i] = new BoxShape(b.HalfExtents, 0.05f) { UserData = i < desc.Boxes.Length ? 0UL : WheelBoxFilter.Tag };
+            boxes[i] = new BoxShape(b.HalfExtents, MathF.Min(0.05f, MathF.Min(b.HalfExtents.X, MathF.Min(b.HalfExtents.Y, b.HalfExtents.Z)) * 0.9f)) { UserData = i < desc.Boxes.Length ? 0UL : WheelBoxFilter.Tag };
             var v = b.HalfExtents.X * b.HalfExtents.Y * b.HalfExtents.Z;
             weighted += b.Center * v;
             volume += v;
         }
 
         Shape placed = boxes.Length == 1
-            ? new RotatedTranslatedShape(layout[0].Center, Quaternion.Identity, boxes[0])
+            ? new RotatedTranslatedShape(layout[0].Center, layout[0].Rotation, boxes[0])
             : Compound(layout, boxes);
         var shape = new OffsetCenterOfMassShape(desc.CenterOfMass - (weighted / volume), placed);
 
@@ -254,7 +259,7 @@ public sealed class PhysicsWorld : IDisposable
         };
         var body = _system.BodyInterface.CreateBody(creation);
         _system.BodyInterface.AddBody(body, Activation.Activate);
-        var handle = new PhysicsBody(body, _system.BodyInterface, desc.Mass, [.. boxes, placed, shape], placed, weighted / volume);
+        var handle = new PhysicsBody(body, _system.BodyInterface, desc.Mass, [.. boxes, placed, shape], placed, weighted / volume, desc.CenterOfMass);
         _dynamicBodies.Add(handle);
         return handle;
     }
@@ -264,14 +269,64 @@ public sealed class PhysicsWorld : IDisposable
         using var compound = new StaticCompoundShapeSettings();
         for (var i = 0; i < boxes.Length; i++)
         {
-            compound.AddShape(layout[i].Center, Quaternion.Identity, boxes[i]);
+            compound.AddShape(layout[i].Center, layout[i].Rotation, boxes[i]);
         }
 
         return new StaticCompoundShape(compound);
     }
 
+    /// <summary>
+    /// Joins two dynamic bodies at a point (see <see cref="JointDesc"/>): each then feels the other's weight and pull there.
+    /// They still collide. Bring the points together first. Allocates.
+    /// </summary>
+    public PhysicsJoint CreateJoint(PhysicsBody a, PhysicsBody b, in JointDesc desc)
+    {
+        var settings = new SixDOFConstraintSettings
+        {
+            Space = ConstraintSpace.LocalToBodyCOM,
+            Position1 = desc.PointA - a.LocalCenterOfMass,
+            Position2 = desc.PointB - b.LocalCenterOfMass,
+            AxisX1 = Vector3.UnitY, // The twist axis: the one free to turn the most.
+            AxisX2 = Vector3.UnitY,
+            AxisY1 = -Vector3.UnitZ,
+            AxisY2 = -Vector3.UnitZ,
+            SwingType = SwingType.Pyramid, // Pitch and roll apart.
+        };
+        settings.MakeFixedAxis(SixDOFConstraintAxis.TranslationX);
+        settings.MakeFixedAxis(SixDOFConstraintAxis.TranslationY);
+        settings.MakeFixedAxis(SixDOFConstraintAxis.TranslationZ);
+        settings.SetLimitedAxis(SixDOFConstraintAxis.RotationX, -desc.MaxYaw, desc.MaxYaw);
+        settings.SetLimitedAxis(SixDOFConstraintAxis.RotationY, -desc.MaxRoll, desc.MaxRoll);
+        settings.SetLimitedAxis(SixDOFConstraintAxis.RotationZ, -desc.MaxPitch, desc.MaxPitch);
+        var constraint = (SixDOFConstraint)settings.CreateConstraint(a.Handle, b.Handle);
+        _system.AddConstraint(constraint);
+        var joint = new PhysicsJoint(constraint, a, b);
+        _joints.Add(joint);
+        a.Joints.Add(joint);
+        b.Joints.Add(joint);
+        return joint;
+    }
+
+    /// <summary>Lets both bodies go, and wakes them.</summary>
+    public void DestroyJoint(PhysicsJoint joint)
+    {
+        _system.RemoveConstraint(joint.Constraint);
+        joint.Constraint.Dispose();
+        joint.A.Joints.Remove(joint);
+        joint.B.Joints.Remove(joint);
+        _joints.Remove(joint);
+        joint.A.Wake();
+        joint.B.Wake();
+    }
+
+    /// <summary>Its joints go first.</summary>
     public void DestroyBody(PhysicsBody body)
     {
+        while (body.Joints.Count > 0)
+        {
+            DestroyJoint(body.Joints[^1]);
+        }
+
         _system.BodyInterface.RemoveAndDestroyBody(body.Id);
         body.ReleaseShapes();
         _dynamicBodies.Remove(body);
@@ -447,6 +502,11 @@ public sealed class PhysicsWorld : IDisposable
         }
 
         _wheelShapes.Clear();
+        while (_joints.Count > 0)
+        {
+            DestroyJoint(_joints[^1]);
+        }
+
         foreach (var body in _dynamicBodies)
         {
             _system.BodyInterface.RemoveAndDestroyBody(body.Id);

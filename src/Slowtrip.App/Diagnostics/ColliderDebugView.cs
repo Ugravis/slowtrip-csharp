@@ -76,7 +76,7 @@ public sealed class ColliderDebugView
 
         _bodiesCleared = false;
         _lines.Clear();
-        foreach (var vehicle in session.Fleet.Vehicles)
+        foreach (var vehicle in session.Fleet.All)
         {
             AddVehicle(vehicle, alpha);
         }
@@ -234,7 +234,7 @@ public sealed class ColliderDebugView
     {
         foreach (var box in boxes)
         {
-            AddBox(position + Vector3.Transform(box.Center, rotation), box.HalfExtents, rotation, color);
+            AddBox(position + Vector3.Transform(box.Center, rotation), box.HalfExtents, rotation * box.Rotation, color);
         }
     }
 

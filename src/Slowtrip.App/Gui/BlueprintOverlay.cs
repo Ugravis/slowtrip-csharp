@@ -219,7 +219,13 @@ internal static unsafe class BlueprintOverlay
                     SuspensionKind.SolidAxle => TextId.BlueprintSolidAxle,
                     _ => TextId.BlueprintBogie,
                 });
-                var spring = UiText.Text(s.Spring == SpringKind.Leaf ? TextId.BlueprintLeaf : TextId.BlueprintCoil);
+                var spring = UiText.Text(s.Spring switch
+                {
+                    SpringKind.Leaf => TextId.BlueprintLeaf,
+                    SpringKind.Air => TextId.BlueprintAir,
+                    SpringKind.RubberTorsion => TextId.BlueprintRubber,
+                    _ => TextId.BlueprintCoil,
+                });
                 kind.CopyTo(buf);
                 " · "u8.CopyTo(buf[kind.Length..]);
                 written = kind.Length + " · "u8.Length;

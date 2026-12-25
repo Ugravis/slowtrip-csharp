@@ -17,13 +17,13 @@ public static class FuelStationMesh
     private const int Rods = 2;
     private const int Boxes = 5;
 
-    private const float TankAlpha = 0.22f;
+    internal const float TankAlpha = 0.22f;
     private const float HousingAlpha = 0.25f;
     private const float FuelHeight = 1.1f; // The reservoir never runs out: always as deep.
     private const float PumpHeight = 0.42f;
     private const float MeterHeight = 1.4f;
 
-    private static readonly Vector3 ShellColor = new(0.92f, 0.94f, 0.97f);
+    internal static readonly Vector3 ShellColor = new(0.92f, 0.94f, 0.97f);
     private static readonly Vector3 SaddleColor = new(0.09f, 0.10f, 0.12f);
     private static readonly Vector3 PipeColor = new(0.22f, 0.24f, 0.27f);
     private static readonly Vector3 MechanismColor = new(0.20f, 0.36f, 0.72f);

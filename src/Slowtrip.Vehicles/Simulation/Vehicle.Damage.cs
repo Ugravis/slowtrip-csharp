@@ -46,10 +46,10 @@ public sealed partial class Vehicle
     public float Damage => _damage;
 
     /// <summary>Damage as a share of the durability, 0..1.</summary>
-    public float DamageLevel => _damage / Definition.Durability;
+    public float DamageLevel => IsTrailer ? 0f : _damage / Definition.Durability;
 
     /// <summary>The engine is dead: it does not start until <see cref="Repair"/>.</summary>
-    public bool EngineBroken => _damage >= Definition.Durability;
+    public bool EngineBroken => !IsTrailer && _damage >= Definition.Durability;
 
     /// <summary>The damaged engine stopped by itself, and was not started since.</summary>
     public bool Stalled { get; private set; }
@@ -157,18 +157,19 @@ public sealed partial class Vehicle
 
     /// <summary>
     /// After the physics step: the hits of the body, rims and underbody, and the springs on their bump stops.
-    /// Against the static world only: other vehicles and loose props cost nothing.
+    /// Against the static world only: other vehicles, loose props and its trailer cost nothing.
     /// </summary>
     private void MeasureDamage()
     {
-        if (!Body.IsActive || _stepTime <= 0f)
+        if (!Body.IsActive || _stepTime <= 0f || IsTrailer) // A trailer has nothing to break.
         {
             _quiet = ImpactTime + 1f; // Asleep or just placed: the impact is over.
             return;
         }
 
         var dt = _stepTime;
-        var hit = Vector3.Distance(Body.LinearVelocity, _freeVelocity);
+        var pulled = Trailer != null ? _joint!.Impulse / Mass : Vector3.Zero; // By its trailer: no hit.
+        var hit = Vector3.Distance(Body.LinearVelocity, _freeVelocity - pulled);
         if (hit > ImpactMeter.Fade * dt && _hitWorld!.TouchesMovable(Body, LightProp * Mass)) // Rare: only a hit asks.
         {
             hit = 0f;

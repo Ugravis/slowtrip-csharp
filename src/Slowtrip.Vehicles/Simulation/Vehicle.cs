@@ -67,6 +67,8 @@ public sealed partial class Vehicle
     {
         Definition = definition;
         _layout = BuildLayout(definition, world.Gravity.Length());
+        _fifthWheel = Array.Find(definition.Hitches, h => h.Kind.IsFifthWheel());
+        _plateHeight = _fifthWheel != null ? _fifthWheel.Height - HitchDefinition.WaitingDrop : 0f;
         _suspensions = Array.ConvertAll(definition.Axles, axle => axle.Suspension with { });
         _wheels = new WheelState[definition.WheelCount];
         _pose = new WheelPose[definition.WheelCount];
@@ -92,7 +94,7 @@ public sealed partial class Vehicle
         UpdateGrip();
         Mass = definition.Mass;
         CenterOfMass = definition.Chassis.CenterOfMass;
-        Cargo = new CargoHold(definition.Cargo.MaxVolume, definition.Cargo.MaxWeight);
+        Cargo = new CargoHold(definition.Cargo.MaxVolume, definition.Cargo.MaxWeight, definition.Cargo.Liquid);
         UpdateBalance();
         for (var a = 0; a < definition.Axles.Length; a++)
         {
@@ -123,6 +125,7 @@ public sealed partial class Vehicle
         _bottoming = new ImpactMeter[definition.WheelCount];
         _mostPerImpact = MostPerImpact * MathF.Pow(MostGrowth, (definition.Durability - 1000f) / 1000f);
         _winches = Array.ConvertAll(definition.Winches, w => new Winch(this, w));
+        ResetCargo();
         Teleport(position, rotation);
     }
 
@@ -182,8 +185,8 @@ public sealed partial class Vehicle
     /// </summary>
     public bool AtRest => Frozen && _restSnapshots == 2 && !Body.IsActive;
 
-    /// <summary>Headlamps (and tail lamps) on. Set through <see cref="VehicleFleet.SetHeadlights"/>, which caps how many vehicles are lit.</summary>
-    public bool HeadlightsOn { get; internal set; }
+    /// <summary>Headlamps (and tail lamps) on. A trailer's are those of the vehicle towing it. Set through <see cref="VehicleFleet.SetHeadlights"/>, which caps how many vehicles are lit.</summary>
+    public bool HeadlightsOn { get => TowedBy?.HeadlightsOn ?? field; internal set; }
 
     /// <summary>When the headlamps were last switched on: a fleet-wide counter, larger is newer.</summary>
     internal long HeadlightsSince { get; set; }
@@ -364,8 +367,7 @@ public sealed partial class Vehicle
         _fuel = Definition.Fuel.Capacity;
         FuelRate = 0f;
         Repair();
-        Cargo.Contents.Clear();
-        WeighCargo();
+        ResetCargo();
         HeadlightsOn = false;
         _driveline = InitialDriveline;
         _rearSteerBlend = 0f;
@@ -431,6 +433,12 @@ public sealed partial class Vehicle
 
     public void ToggleHandbrake()
     {
+        if (TowedBy is { } tow)
+        {
+            tow.ToggleHandbrake(); // An attached trailer has no brake of its own: it follows.
+            return;
+        }
+
         HandbrakeEngaged = !HandbrakeEngaged;
         Body.Wake();
     }
@@ -467,6 +475,11 @@ public sealed partial class Vehicle
         _position = _previousPosition = position;
         _rotation = _previousRotation = rotation;
         _restSnapshots = 0;
+        if (Definition.Trailer != null)
+        {
+            _legFeet[0] = _legFeet[1] = TowedBy == null ? 0f : Definition.Trailer.Legs.RaisedHeight; // Down to level ground.
+        }
+
         Snapshot();
         _pose.CopyTo(_previousPose, 0);
         _previousSteeringPose = _steeringPose;
@@ -614,10 +627,11 @@ public sealed partial class Vehicle
             var s = axle.Suspension;
             var axleShare = MathF.Max(share + (slope * SupportForward(d, a)), 0f);
             var wheelLoad = d.Mass * gravity * axleShare * 0.5f;
-            var staticCompression = MathF.Min(wheelLoad / s.Stiffness, 0.85f * s.Travel);
+            var staticCompression = MathF.Min(Suspension.StaticFlex(s, wheelLoad), 0.85f * s.Travel);
             var wheel = axle.Wheel;
             var rimDeflection = d.Tire.RimContact * (wheel.Radius - wheel.RimFlangeRadius);
-            var tireDeflection = MathF.Min(d.Tire.RatedDeflection, rimDeflection); // The ride height is the definition's at road pressure.
+            var tireRate = MathF.Max(wheelLoad, axle.RatedLoad * gravity * 0.5f) / MathF.Max(d.Tire.RatedDeflection, 1e-3f);
+            var tireDeflection = MathF.Min(wheelLoad / tireRate, rimDeflection); // The ride height is the definition's at road pressure.
             var extraDroop = s.IsBeam ? 0.6f * s.Travel : 0f;
             for (var side = 0; side < 2; side++)
             {
@@ -631,7 +645,7 @@ public sealed partial class Vehicle
                     MinCompression = -extraDroop,
                     StaticCompression = staticCompression,
                     StaticLoad = wheelLoad,
-                    TireRate = wheelLoad / MathF.Max(d.Tire.RatedDeflection, 1e-3f),
+                    TireRate = tireRate,
                     RimDeflection = rimDeflection,
                 };
             }
@@ -649,6 +663,13 @@ public sealed partial class Vehicle
     private static void StaticShares(VehicleDefinition d, float centerForward, out float share, out float slope)
     {
         var count = d.Axles.Length;
+        if (d.Trailer is { } trailer)
+        {
+            share = AxlesShare(d, trailer, centerForward) / count; // The coupler holds the rest.
+            slope = 0f;
+            return;
+        }
+
         var mean = 0f;
         for (var a = 0; a < count; a++)
         {
@@ -673,6 +694,39 @@ public sealed partial class Vehicle
         return partner < 0 ? d.Axles[axle].Forward : (d.Axles[axle].Forward + d.Axles[partner].Forward) * 0.5f;
     }
 
+    /// <summary>What hangs under a trailer's body or sticks out ahead of it: its rails as one box, and the two beams of its drawbar.</summary>
+    private static ColliderBox[] TrailerFrame(VehicleDefinition d, TrailerDefinition trailer)
+    {
+        const float ClearOfHitch = 0.25f; // Short of the coupler: the hitch has to get there.
+        var c = d.Chassis;
+        var front = trailer.FrameFront(c);
+        var rear = c.BodyForward - (c.Length * 0.5f) + ChassisDefinition.FrameInset;
+        var half = (d.FrameTop - d.FrameBottom) * 0.5f;
+        var rails = new ColliderBox(new Vector3(0f, d.FrameTop - half, -(front + rear) * 0.5f), new Vector3(UnderbodyPart.FrameHalfWidth, half, (front - rear) * 0.5f));
+        return trailer.Coupling.IsKingpin() ? [rails]
+            : [rails, DrawbarBeam(d, trailer.Coupler, -1f, ClearOfHitch), DrawbarBeam(d, trailer.Coupler, 1f, ClearOfHitch)];
+    }
+
+    /// <summary>One of the two beams from the front of a trailer's rails to its coupler, lying along its box's Z axis.</summary>
+    /// <param name="coupler">In vehicle space: the drawbar goes up and down with it.</param>
+    /// <param name="side">-1 left, 1 right.</param>
+    /// <param name="shorter">m cut from the coupler's end.</param>
+    public static ColliderBox DrawbarBeam(VehicleDefinition d, Vector3 coupler, float side, float shorter = 0f)
+    {
+        const float RailMiddle = 0.445f;
+        const float HalfWidth = 0.036f;
+        const float TipBack = 0.1f; // Behind the coupler.
+        var half = MathF.Min((d.FrameTop - d.FrameBottom) * 0.5f, 0.06f);
+        var from = new Vector3(side * RailMiddle, d.FrameTop - half, -d.Trailer!.FrameFront(d.Chassis));
+        var to = coupler + new Vector3(side * half * 0.5f, 0f, TipBack);
+        var along = Vector3.Normalize(to - from);
+        to -= along * MathF.Max(shorter - TipBack, 0f);
+        return new ColliderBox((from + to) * 0.5f, new Vector3(HalfWidth, half, Vector3.Distance(from, to) * 0.5f))
+        {
+            Rotation = Quaternion.CreateFromYawPitchRoll(MathF.Atan2(along.X, along.Z), -MathF.Asin(along.Y), 0f),
+        };
+    }
+
     private static DynamicBodyDesc BodyDesc(VehicleDefinition d, ColliderBox[] wheels)
     {
         var c = d.Chassis;
@@ -680,8 +734,9 @@ public sealed partial class Vehicle
         var body = -c.BodyForward; // Vehicle space: forward is -Z.
         ColliderBox[] boxes =
         [
-            new(new Vector3(0f, (bottom + c.BeltHeight) * 0.5f, body), new Vector3(c.Width * 0.5f, (c.BeltHeight - bottom) * 0.5f, c.Length * 0.5f)),
-            new(new Vector3(0f, (c.BeltHeight + c.Height) * 0.5f, body - c.CabForward), new Vector3((c.Width * 0.5f) - c.CabInset, (c.Height - c.BeltHeight) * 0.5f, c.CabLength * 0.5f)),
+            new(new Vector3(0f, (bottom + c.BeltHeight) * 0.5f, -c.LowerForward), new Vector3(c.Width * 0.5f, (c.BeltHeight - bottom) * 0.5f, c.LowerLength * 0.5f)),
+            .. d.Trailer != null ? (ColliderBox[])[] :
+                [new(new Vector3(0f, (c.BeltHeight + c.Height) * 0.5f, body - c.CabForward), new Vector3((c.Width * 0.5f) - c.CabInset, (c.Height - c.BeltHeight) * 0.5f, c.CabLength * 0.5f))],
             .. Array.ConvertAll(c.Boxes, b => new ColliderBox(new Vector3(0f, (b.Bottom + b.Top) * 0.5f, -b.Forward), new Vector3(b.Width * 0.5f, (b.Top - b.Bottom) * 0.5f, b.Length * 0.5f))),
         ];
         for (var a = 0; a < d.Axles.Length; a++)
@@ -692,12 +747,28 @@ public sealed partial class Vehicle
             {
                 boxes = [.. boxes, new(new Vector3(0f, axle.Wheel.Radius + UnderbodyPart.FrameDifferentialLift, -axle.Forward), new Vector3(UnderbodyPart.FrameDifferentialRadius))];
             }
+
+            if (axle.Suspension.Spring == SpringKind.RubberTorsion)
+            {
+                boxes = [.. boxes, new(new Vector3(0f, axle.Wheel.Radius + UnderbodyPart.TorsionLift, -axle.Forward - UnderbodyPart.TorsionArm), new Vector3(UnderbodyPart.TorsionTubeHalfLength(axle), UnderbodyPart.TorsionTube, UnderbodyPart.TorsionTube))];
+            }
+        }
+
+        if (c.BareFrame > 0f)
+        {
+            var rear = body + ((c.Length - c.BareFrame) * 0.5f);
+            boxes = [.. boxes, new(new Vector3(0f, (bottom + d.FrameTop) * 0.5f, rear), new Vector3(UnderbodyPart.FrameHalfWidth, (d.FrameTop - bottom) * 0.5f, c.BareFrame * 0.5f))];
+        }
+
+        if (d.Trailer is { } trailer && c.LadderFrame)
+        {
+            boxes = [.. boxes, .. TrailerFrame(d, trailer)];
         }
 
         foreach (var tank in d.Fuel.Tanks)
         {
-            // Hanging below the body: hits rocks and ledges like it.
-            if (tank.Position.Y - tank.HalfExtents.Y < bottom - 0.01f)
+            // Hanging below the body, or beside a bare frame: hits rocks and ledges like it.
+            if (tank.Position.Y - tank.HalfExtents.Y < bottom - 0.01f || (c.BareFrame > 0f && tank.Forward - tank.HalfExtents.Z < c.LowerForward - (c.LowerLength * 0.5f)))
             {
                 boxes = [.. boxes, new(tank.Position, tank.HalfExtents)];
             }

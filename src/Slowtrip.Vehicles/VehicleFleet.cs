@@ -3,12 +3,13 @@ using Slowtrip.Physics;
 using Slowtrip.Vehicles.Definitions;
 using Slowtrip.Vehicles.Parking;
 using Slowtrip.Vehicles.Simulation;
+using Slowtrip.Vehicles.Towing;
 using Slowtrip.Vehicles.Winching;
 
 namespace Slowtrip.Vehicles;
 
 /// <summary>
-/// Every vehicle of a map, in parking order (lightest first), and the one the player drives.
+/// Every vehicle of a map, in parking order (lightest first), the one the player drives, and the trailers.
 /// Owns the physics stepping: vehicle forces, one Jolt step, pose snapshots.
 /// </summary>
 public sealed class VehicleFleet
@@ -24,37 +25,84 @@ public sealed class VehicleFleet
     /// <summary>Default of <see cref="MaxLitVehicles"/>.</summary>
     public const int DefaultMaxLitVehicles = 4;
 
-    private readonly Vehicle[] _vehicles;
+    private readonly Vehicle[] _all; // The vehicles, then the trailers.
+    private readonly int _drivable;
+    private readonly TrailerCoupler _coupler = new();
     private readonly PhysicsWorld _world;
     private long _lightSwitches; // Stamps Vehicle.HeadlightsSince: larger is newer.
     private int _maxLitVehicles = DefaultMaxLitVehicles;
 
     /// <param name="definitions">In parking order: see <see cref="ParkingOrder"/>.</param>
     /// <param name="groundHeight">Terrain height at a world XZ position.</param>
-    public VehicleFleet(PhysicsWorld world, ReadOnlySpan<VehicleDefinition> definitions, ParkingLayout parking, Func<float, float, float> groundHeight)
+    /// <param name="trailers">In parking order too, in their own row.</param>
+    public VehicleFleet(PhysicsWorld world, ReadOnlySpan<VehicleDefinition> definitions, ParkingLayout parking, Func<float, float, float> groundHeight, ReadOnlySpan<VehicleDefinition> trailers = default, ParkingLayout? trailerParking = null)
     {
         _world = world;
         Parking = parking;
+        TrailerParking = trailerParking;
         GroundHeight = groundHeight;
-        _vehicles = new Vehicle[definitions.Length];
-        for (var i = 0; i < _vehicles.Length; i++)
+        _drivable = definitions.Length;
+        _all = new Vehicle[definitions.Length + trailers.Length];
+        for (var i = 0; i < _all.Length; i++)
         {
-            _vehicles[i] = new Vehicle(definitions[i], world, ParkedPosition(i), ParkedRotation);
+            var definition = i < _drivable ? definitions[i] : trailers[i - _drivable];
+            _all[i] = new Vehicle(definition, world, ParkedPosition(i, definition), ParkedRotation);
         }
     }
 
     public ParkingLayout Parking { get; }
 
+    /// <summary>The trailers' row; null without any.</summary>
+    public ParkingLayout? TrailerParking { get; }
+
     public Func<float, float, float> GroundHeight { get; set; }
 
-    public ReadOnlySpan<Vehicle> Vehicles => _vehicles;
+    /// <summary>Those that can be driven.</summary>
+    public ReadOnlySpan<Vehicle> Vehicles => _all.AsSpan(0, _drivable);
+
+    public ReadOnlySpan<Vehicle> Trailers => _all.AsSpan(_drivable);
+
+    /// <summary><see cref="Vehicles"/>, then <see cref="Trailers"/>.</summary>
+    public ReadOnlySpan<Vehicle> All => _all;
 
     public int ActiveIndex { get; private set; }
 
-    public Vehicle Active => _vehicles[ActiveIndex];
+    public Vehicle Active => _all[ActiveIndex];
 
     /// <summary>True while the player drives <see cref="Active"/>; otherwise every vehicle is frozen.</summary>
     public bool Driving { get; private set; }
+
+    /// <summary>The trailer <see cref="Active"/> can attach now; null when there is none, or nobody drives it.</summary>
+    public Vehicle? TrailerInReach => Driving ? _coupler.FindTrailer(Active, Trailers) : null;
+
+    /// <summary>The trailer <see cref="Active"/> could attach if it stopped where it is; null when there is none, or nobody drives it.</summary>
+    public Vehicle? TrailerNearby => Driving ? _coupler.FindNearby(Active, Trailers) : null;
+
+    /// <summary>The trailer <see cref="Active"/> has backed up to but has no hitch for; null when there is none, or nobody drives it.</summary>
+    public Vehicle? TrailerIncompatible => Driving ? _coupler.FindIncompatible(Active, Trailers) : null;
+
+    /// <summary><see cref="Active"/> can let its trailer go now.</summary>
+    public bool CanDetachTrailer => Driving && _coupler.CanDetach(Active);
+
+    /// <summary>A trailer is on its way to the hitch of <see cref="Active"/>.</summary>
+    public bool AttachingTrailer => _coupler.IsAttaching(Active);
+
+    /// <summary>The trailer of <see cref="Active"/> puts its legs down before it is let go.</summary>
+    public bool DetachingTrailer => _coupler.IsDetaching(Active);
+
+    /// <summary>Of either, 0..1.</summary>
+    public float TrailerProgress => _coupler.Progress(Active);
+
+    /// <summary>Detaches the trailer of <see cref="Active"/>, or attaches the one in reach. False when neither can be done now.</summary>
+    public bool ToggleTrailer()
+    {
+        if (!CanDetachTrailer)
+        {
+            return Driving && _coupler.Attach(Active, Trailers);
+        }
+
+        return _coupler.Detach(Active);
+    }
 
     /// <summary>
     /// Light budget: at most this many vehicles with their headlamps on. Switching on one more
@@ -80,7 +128,7 @@ public sealed class VehicleFleet
     /// </summary>
     public void Select(int index)
     {
-        index = ((index % _vehicles.Length) + _vehicles.Length) % _vehicles.Length;
+        index = ((index % _drivable) + _drivable) % _drivable;
         if (index == ActiveIndex)
         {
             return;
@@ -135,7 +183,7 @@ public sealed class VehicleFleet
         get
         {
             var count = 0;
-            foreach (var vehicle in _vehicles)
+            foreach (var vehicle in Vehicles)
             {
                 count += vehicle.HeadlightsOn ? 1 : 0;
             }
@@ -148,9 +196,9 @@ public sealed class VehicleFleet
 
     public int IndexOf(string id)
     {
-        for (var i = 0; i < _vehicles.Length; i++)
+        for (var i = 0; i < _drivable; i++)
         {
-            if (_vehicles[i].Definition.Id == id)
+            if (_all[i].Definition.Id == id)
             {
                 return i;
             }
@@ -162,52 +210,94 @@ public sealed class VehicleFleet
     /// <summary>One fixed step: cables, vehicle forces, physics, pose snapshots.</summary>
     public void Tick(float dt)
     {
-        WinchSystem.Step(_world, _vehicles, Driving ? Active : null, dt);
-        foreach (var vehicle in _vehicles)
+        WinchSystem.Step(_world, _all, Driving ? Active : null, dt);
+        _coupler.Step(_world, dt);
+        foreach (var vehicle in _all) // Trailers last: they follow what tows them.
         {
             vehicle.Step(_world, dt);
         }
 
         _world.Step(dt);
-        foreach (var vehicle in _vehicles)
+        foreach (var vehicle in _all)
         {
             vehicle.EndStep();
         }
     }
 
     /// <summary>Unhooks the vehicle's own cables, and those of others hooked to it. Moving a vehicle by hand does it first.</summary>
-    public void ReleaseCables(Vehicle vehicle) => WinchSystem.Release(_vehicles, vehicle);
+    public void ReleaseCables(Vehicle vehicle) => WinchSystem.Release(_all, vehicle);
 
-    /// <summary>Recovery: puts a vehicle back on its wheels, <see cref="RecoverHeight"/> above the ground where it is, same heading. The driver can shift it while it falls (<see cref="Vehicle.Drop"/>).</summary>
-    public void Recover(Vehicle vehicle)
+    /// <summary>Moves a vehicle, and its trailer straight behind it, still attached.</summary>
+    private void Move(Vehicle vehicle, Vector3 position, Quaternion rotation, float lift, bool drop)
     {
         ReleaseCables(vehicle);
+        if (_coupler.IsAttaching(vehicle) || _coupler.IsDetaching(vehicle))
+        {
+            _coupler.Cancel(_world);
+        }
+
+        if (vehicle.Trailer is { } trailer)
+        {
+            ReleaseCables(trailer);
+            TrailerCoupler.PlaceBehind(vehicle, ref position, rotation, GroundHeight, lift, out var behind, out var tilted);
+            Put(trailer, behind, tilted, drop);
+            vehicle.ResetJoint();
+        }
+
+        Put(vehicle, position, rotation, drop);
+
+        static void Put(Vehicle moved, Vector3 at, Quaternion facing, bool drop)
+        {
+            if (drop)
+            {
+                moved.Drop(at, facing);
+            }
+            else
+            {
+                moved.Teleport(at, facing);
+            }
+        }
+    }
+
+    /// <summary>Every trailer detached, those on their way to a hitch too.</summary>
+    private void DetachAll()
+    {
+        _coupler.Cancel(_world);
+        foreach (var vehicle in Vehicles)
+        {
+            vehicle.Detach(_world);
+        }
+    }
+
+    /// <summary>Recovery: puts a vehicle, with its trailer, back on its wheels, <see cref="RecoverHeight"/> above the ground where it is, same heading. The driver can shift it while it falls (<see cref="Vehicle.Drop"/>).</summary>
+    public void Recover(Vehicle vehicle)
+    {
         var position = vehicle.Body.Position;
         var forward = Vector3.Transform(-Vector3.UnitZ, vehicle.Body.Rotation);
         var yaw = MathF.Atan2(-forward.X, -forward.Z); // About +Y, 0 facing -Z.
         position.Y = GroundHeight(position.X, position.Z) + RecoverHeight;
-        vehicle.Drop(position, Quaternion.CreateFromAxisAngle(Vector3.UnitY, yaw));
+        Move(vehicle, position, Quaternion.CreateFromAxisAngle(Vector3.UnitY, yaw), RecoverHeight, drop: true);
     }
 
     /// <summary>
     /// Puts <paramref name="vehicle"/> at rest on the ground at <paramref name="xz"/>, facing
-    /// <paramref name="heading"/> (unit XZ direction). Engine and lights stay as they are.
+    /// <paramref name="heading"/> (unit XZ direction), its trailer behind it. Engine and lights stay as they are.
     /// </summary>
     public void Place(Vehicle vehicle, Vector2 xz, Vector2 heading)
     {
-        ReleaseCables(vehicle);
         var yaw = MathF.Atan2(-heading.X, -heading.Y); // About +Y, 0 facing -Z.
         var position = new Vector3(xz.X, GroundHeight(xz.X, xz.Y) + SpawnLift, xz.Y);
-        vehicle.Teleport(position, Quaternion.CreateFromAxisAngle(Vector3.UnitY, yaw));
+        Move(vehicle, position, Quaternion.CreateFromAxisAngle(Vector3.UnitY, yaw), SpawnLift, drop: false);
     }
 
-    /// <summary>Puts every vehicle back in its slot, at rest.</summary>
+    /// <summary>Puts every vehicle and trailer back in its slot, at rest.</summary>
     public void ResetToParking()
     {
-        for (var i = 0; i < _vehicles.Length; i++)
+        DetachAll();
+        for (var i = 0; i < _all.Length; i++)
         {
-            ReleaseCables(_vehicles[i]);
-            _vehicles[i].Teleport(ParkedPosition(i), ParkedRotation);
+            ReleaseCables(_all[i]);
+            _all[i].Teleport(ParkedPosition(i, _all[i].Definition), ParkedRotation);
         }
     }
 
@@ -217,13 +307,14 @@ public sealed class VehicleFleet
     /// </summary>
     public void Reset(int activeIndex)
     {
-        for (var i = 0; i < _vehicles.Length; i++)
+        DetachAll();
+        for (var i = 0; i < _all.Length; i++)
         {
-            ReleaseCables(_vehicles[i]);
-            _vehicles[i].ResetState(ParkedPosition(i), ParkedRotation);
+            ReleaseCables(_all[i]);
+            _all[i].ResetState(ParkedPosition(i, _all[i].Definition), ParkedRotation);
         }
 
-        ActiveIndex = ((activeIndex % _vehicles.Length) + _vehicles.Length) % _vehicles.Length;
+        ActiveIndex = ((activeIndex % _drivable) + _drivable) % _drivable;
         if (Driving)
         {
             Active.Unfreeze();
@@ -236,7 +327,7 @@ public sealed class VehicleFleet
         while (lit > _maxLitVehicles)
         {
             Vehicle? oldest = null;
-            foreach (var vehicle in _vehicles)
+            foreach (var vehicle in Vehicles)
             {
                 if (vehicle.HeadlightsOn && (oldest == null || vehicle.HeadlightsSince < oldest.HeadlightsSince))
                 {
@@ -249,9 +340,10 @@ public sealed class VehicleFleet
         }
     }
 
-    private Vector3 ParkedPosition(int slot)
+    /// <summary>A trailer is centred in its slot, drawbar included.</summary>
+    private Vector3 ParkedPosition(int slot, VehicleDefinition definition)
     {
-        var c = Parking.SlotCenters[slot];
+        var c = slot < _drivable ? Parking.SlotCenters[slot] : TrailerParking!.SlotCenters[slot - _drivable] - new Vector2(0f, definition.Trailer!.MiddleForward(definition.Chassis));
         return new Vector3(c.X, GroundHeight(c.X, c.Y) + SpawnLift, c.Y);
     }
 }

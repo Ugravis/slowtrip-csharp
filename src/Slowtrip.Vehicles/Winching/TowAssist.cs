@@ -24,7 +24,11 @@ public readonly record struct TowAssist(bool Active, float Steer, float Brake)
     private const float LightSpeed = 2f; // ...and rolling this fast, m/s.
     private const float BrakeRise = 0.12f; // s to follow a cable going slack...
     private const float BrakeFall = 0.2f; // ...and one going taut.
-    private const float SteerFromSpeed = 0.3f; // m/s. Slower with a loose cable, the wheels stay as they are.
+    internal const float SteerFromSpeed = 0.3f; // m/s. Slower with a loose cable, the wheels stay as they are.
+    private const float LookAhead = 6f; // m the trailer covers while it turns to the cable, about.
+    private const float MostOff = 70f * (MathF.PI / 180f);
+    private const float MostFold = 35f * (MathF.PI / 180f); // Between vehicle and trailer: well short of a jackknife.
+    private const float FoldGain = 1.5f; // Steering angle per angle left to fold.
     private const float MinReach = 0.2f; // Share of the cable's direction along the ground needed to steer by it.
 
     /// <param name="side">Side of the vehicle the cable is hooked to.</param>
@@ -60,6 +64,21 @@ public readonly record struct TowAssist(bool Active, float Steer, float Brake)
 
         var follow = MathF.Min(dt / (wanted > previous.Brake ? BrakeRise : BrakeFall), 1f);
         return new TowAssist(true, steer, previous.Brake + ((wanted - previous.Brake) * follow));
+    }
+
+    /// <summary>
+    /// Steering of a vehicle pulled backwards by the tail of its trailer, as a driver reversing it would: the trailer turns its
+    /// tail to the cable by swinging its coupler to the other side, so the vehicle's own tail goes there first, then follows.
+    /// </summary>
+    /// <param name="cable">Unit direction from the trailer's tail to the vehicle pulling, in the trailer's space.</param>
+    /// <param name="heading">Unit heading of the vehicle, in the trailer's space.</param>
+    /// <param name="length">From the trailer's axles to its coupler, m.</param>
+    public static float SteerReversing(Vector3 cable, Vector3 heading, float length)
+    {
+        var off = Math.Clamp(MathF.Atan2(cable.X, cable.Z), -MostOff, MostOff);
+        var wanted = -Math.Clamp(MathF.Atan(length / LookAhead * MathF.Sin(off)), -MostFold, MostFold); // Between the two, for the trailer to turn that much.
+        var folded = MathF.Atan2(-heading.X, -heading.Z);
+        return (wanted - folded) * FoldGain;
     }
 
     /// <summary>0..1, level at both ends.</summary>

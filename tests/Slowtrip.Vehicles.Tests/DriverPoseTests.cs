@@ -13,7 +13,7 @@ public class DriverPoseTests
     private const float Frame = 1f / 60f;
 
     public static TheoryData<string> Vehicles =>
-        ["suv_compact", "pickup_ifs", "pickup_hd_ifs_leaf", "pickup_hd_coil_leaf", "truck_6x6", "military_10x10", "race_gt3"];
+        ["suv_compact", "pickup_ifs", "pickup_hd_ifs_leaf", "pickup_hd_coil_leaf", "truck_6x6", "military_10x10", "tractor_4x2", "tractor_6x4", "tractor_low", "race_gt3"];
 
     [Theory]
     [MemberData(nameof(Vehicles))]
@@ -26,7 +26,7 @@ public class DriverPoseTests
         Assert.InRange(toWindscreen, 0.6f, 1.2f);
         Assert.True(eye.Y > d.Chassis.BeltHeight + 0.15f, $"eyes at {eye.Y}");
         var headroom = d.Chassis.Height - (d.Driver.TorsoTop.Y + SeatedBody.HeadRise + SeatedBody.HeadRadius);
-        Assert.InRange(headroom, 0.08f, 0.5f);
+        Assert.InRange(headroom, 0.08f, d.Chassis.Height > 3.5f ? 1.1f : 0.5f); // One stands up in a sleeper cab.
         Assert.True(-d.Driver.Offset - SeatedBody.ShoulderHalfWidth > -d.CabHalfWidth, "shoulder through the door");
     }
 

@@ -24,7 +24,7 @@ public enum CargoPanelResult
 }
 
 /// <summary>
-/// Middle of the screen at a cargo site: a tab with the goods of the vehicle, to unload, and one with those of the site, to
+/// Middle of the screen at a cargo site: with a trailer, which of the two to load or unload first; then a tab with the goods of the vehicle, to unload, and one with those of the site, to
 /// load. The same in both: a quantity, and a button that moves so many at once. Under them, how full the vehicle is, then OK or cancel.
 /// Allocation-free.
 /// </summary>
@@ -67,7 +67,14 @@ public static class CargoPanel
         {
             MenuWidgets.Title(UiText.Text(site), 1.15f);
             ImGui.PushFont(UiFonts.Regular, UiFonts.Size * FontScale);
-            DrawTab(LucideIcons.Truck, TextId.CargoTabVehicle, CargoTab.Vehicle, ref tab, exchange.Hold.Contents.Units);
+            if (exchange.HasChoice)
+            {
+                DrawContainers(exchange);
+                MenuWidgets.Gap(Gap);
+            }
+
+            var trailer = exchange.Selected == 1;
+            DrawTab(trailer ? LucideIcons.Container : LucideIcons.Truck, exchange.HasChoice ? TextId.CargoTabOnBoard : TextId.CargoTabVehicle, CargoTab.Vehicle, ref tab, exchange.Hold.Contents.Units);
             ImGui.SameLine(0f, 0f);
             DrawTab(LucideIcons.Warehouse, TextId.CargoTabSite, CargoTab.Site, ref tab);
             MenuWidgets.Gap(Gap);
@@ -103,6 +110,23 @@ public static class CargoPanel
 
         MenuWidgets.End();
         return result;
+    }
+
+    /// <summary>The vehicle or its trailer: two containers, the goods go to and from the one lit.</summary>
+    private static void DrawContainers(CargoExchange exchange)
+    {
+        Span<byte> buf = stackalloc byte[64];
+        ImGui.PushStyleColor(ImGuiCol.Text, UiTheme.TextDim);
+        ImGui.TextUnformatted(UiText.Text(TextId.CargoContainer));
+        ImGui.PopStyleColor();
+        Utf8.TryWrite(buf, $"{LucideIcons.Truck} {UiText.Text(TextId.CargoTabVehicle)}###vehicle\0", out var n);
+        var vehicle = UiWidgets.Segment(buf[..n], exchange.Selected == 0, 0, 2);
+        Utf8.TryWrite(buf, $"{LucideIcons.Container} {UiText.Text(TextId.CargoTabTrailer)}###trailer\0", out n);
+        var trailer = UiWidgets.Segment(buf[..n], exchange.Selected == 1, 1, 2);
+        if (vehicle || trailer)
+        {
+            exchange.Select(trailer ? 1 : 0);
+        }
     }
 
     /// <summary>Half the width, an icon, a name and, unless 0, a badge with a number; underlined when shown.</summary>

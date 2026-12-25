@@ -29,9 +29,10 @@
     "head": { "offset": 0.68, "height": 0.76, "forward": 2.185, "width": 0.3 },
     "tail": { "offset": 0.72, "height": 0.88, "forward": -2.225 }
   },
+  "hitches": [{ "kind": "Ball", "height": 0.42, "forward": -2.33 }],
   "towPoints": [
     { "side": "Front", "height": 0.4, "forward": 2.18, "kind": "Light" },
-    { "side": "Rear", "height": 0.42, "forward": -2.22, "kind": "Light" },
+    { "side": "Rear", "height": 0.66, "forward": -2.22, "kind": "Light" }, // Over the tow ball.
     { "side": "Left", "offset": -0.91, "height": 0.3, "forward": 0, "kind": "Light" },
     { "side": "Right", "offset": 0.91, "height": 0.3, "forward": 0, "kind": "Light" }
   ],

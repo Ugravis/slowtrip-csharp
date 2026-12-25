@@ -19,6 +19,7 @@ internal static class HudPanel
     private const float ScrollbarWidth = 6f;
     private const float ScrollbarTime = 1f; // Seconds it stays after its last use, fading over the second half.
     private const float BackgroundAlpha = 0.72f;
+    private const float HiddenAlpha = 0.001f; // Nothing shows, but ImGui still lays it out: it skips what has none.
 
     private const ImGuiWindowFlags ColumnFlags = ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoMove
         | ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoBackground | ImGuiWindowFlags.AlwaysAutoResize
@@ -27,12 +28,44 @@ internal static class HudPanel
     private const ImGuiTreeNodeFlags HeaderFlags = ImGuiTreeNodeFlags.DefaultOpen | ImGuiTreeNodeFlags.NoTreePushOnOpen
         | ImGuiTreeNodeFlags.SpanAvailWidth;
 
+    private const int SettleFrames = 4; // ImGui sizes a panel, then the column, then scrolls it, each a frame late.
+
+    private static readonly bool[] Folded = new bool[Enum.GetValues<TextId>().Length]; // By title: the two columns share it.
+
     private static bool _atBottom = true; // The column stays scrolled to its end, until the player scrolls up.
     private static float _scroll; // Last frame.
+    private static int _shown; // Which of the two columns is seen: the other one gets ready behind it.
+    private static object? _next; // What the other one is about.
+    private static int _ready; // Frames the other one has been laid out for.
     private static float _scrollbar; // Seconds the scrollbar still shows for: out of sight unless in use.
 
+    /// <summary>
+    /// The column is about to show something else, of another height. Lays it out unseen first: draw it between
+    /// <see cref="BeginColumn"/> (hidden) and <see cref="EndColumn"/> each frame until this returns true. It then takes the
+    /// place of the one seen, at its full height and scrolled: no panel jumps about.
+    /// </summary>
+    /// <param name="next">What the hidden column is about: it starts over when that changes.</param>
+    public static bool TakeOver(object next)
+    {
+        if (_next != next)
+        {
+            _next = next;
+            _ready = 0;
+        }
+
+        if (_ready < SettleFrames)
+        {
+            return false;
+        }
+
+        _shown = 1 - _shown;
+        _ready = 0;
+        return true;
+    }
+
     /// <summary>Opens the column below <paramref name="top"/> (screen pixels). Always pair with <see cref="EndColumn"/>.</summary>
-    public static void BeginColumn(float top)
+    /// <param name="hidden">The one that gets ready to <see cref="TakeOver"/>.</param>
+    public static void BeginColumn(float top, bool hidden = false)
     {
         var y = MathF.Round(top + Margin);
         var height = MathF.Max(ImGui.GetIO().DisplaySize.Y - y - Margin, 1f);
@@ -45,8 +78,17 @@ internal static class HudPanel
         PushFaded(ImGuiCol.ScrollbarGrab, shown);
         PushFaded(ImGuiCol.ScrollbarGrabHovered, shown);
         PushFaded(ImGuiCol.ScrollbarGrabActive, shown);
-        ImGui.Begin("hud-left-column"u8, ColumnFlags); // Draws its scrollbar here.
+        ImGui.PushStyleVar(ImGuiStyleVar.Alpha, hidden ? HiddenAlpha : ImGui.GetStyle().Alpha);
+        var first = (_shown == 0) != hidden;
+        ImGui.Begin(first ? "hud-left-column"u8 : "hud-left-column-2"u8, hidden ? ColumnFlags | ImGuiWindowFlags.NoInputs : ColumnFlags); // Draws its scrollbar here.
         ImGui.PopStyleColor(4);
+        if (hidden)
+        {
+            _ready++;
+            ImGui.SetScrollY(_atBottom ? ImGui.GetScrollMaxY() : MathF.Min(_scroll, ImGui.GetScrollMaxY()));
+            return;
+        }
+
         TrackScrollbar();
         KeepAtBottom();
     }
@@ -88,7 +130,7 @@ internal static class HudPanel
     public static void EndColumn()
     {
         ImGui.End();
-        ImGui.PopStyleVar(2);
+        ImGui.PopStyleVar(3);
     }
 
     /// <summary>
@@ -117,7 +159,9 @@ internal static class HudPanel
         }
 
         ImGui.PushFont(UiFonts.Bold, 0f);
+        ImGui.SetNextItemOpen(!Folded[(int)title], ImGuiCond.Always);
         var open = ImGui.TreeNodeEx(UiText.Label(title), HeaderFlags);
+        Folded[(int)title] = !open;
         ImGui.PopFont();
         return open;
     }

@@ -21,6 +21,18 @@ public enum EngineLayout
 /// </summary>
 public sealed record EngineDefinition
 {
+    private static readonly PartBoxDefinition NoPart = new() { Height = 0f, Forward = 0f, Length = 0f, Width = 0f, Thickness = 0f };
+
+    /// <summary>That of a trailer.</summary>
+    public static readonly EngineDefinition None = new()
+    {
+        Block = NoPart,
+        Bay = NoPart,
+        Radiator = NoPart,
+        Battery = NoPart,
+        Exhaust = new() { Radius = 0f, Path = [], MufflerLength = 0f, MufflerRadius = 0f },
+    };
+
     public EngineLayout Layout { get; init; }
 
     /// <summary>The engine with its sump and manifolds. <see cref="PartBoxDefinition.Length"/> goes along the vehicle, whatever the layout.</summary>

@@ -35,6 +35,7 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
     private const int SphereRings = 8;
     private const int SphereSegments = 14;
     private const int LeafSegments = 8;
+    private const int BagSides = 12;
 
     /// <summary>Upper bound of solid vertices for one vehicle: beams, coil springs, mounts, winches, tow points and cockpit. Wheels have their own renderer.</summary>
     private const int SolidVerticesPerVehicle = 32000;
@@ -48,18 +49,18 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
     private const float TankAlpha = 0.08f;
     private const int MaxTanksPerVehicle = 4;
     internal const int TankSegments = 16;
-    private const float RailHeight = 0.11f;
     private const float RailInner = 0.40f;
     private const float RailOuter = UnderbodyPart.FrameHalfWidth;
     private const float CrossmemberLength = 0.09f;
-    internal const int MaxFrameBoxes = 4 + (MaxWheelsPerVehicle / 2);
-    private const float FrameInset = 0.10f; // Rails end this far inside the body, front and rear.
+    internal const int MaxFrameBoxes = 5 + (MaxWheelsPerVehicle / 2);
+    private const float FrameInset = ChassisDefinition.FrameInset;
     private const float SpringX = 0.55f; // Independent corners: coil spring axis, just outside the rails.
 
     private static readonly Vector3 FrameColor = new(0.25f, 0.27f, 0.30f);
     private static readonly Vector3 RimColor = new(0.38f, 0.39f, 0.41f);
     internal static readonly Vector3 AxleColor = new(0.40f, 0.42f, 0.46f);
     private static readonly Vector3 SpringColor = new(0.95f, 0.76f, 0.16f);
+    private static readonly Vector3 RubberColor = new(0.13f, 0.13f, 0.15f);
     private static readonly Vector3 LeafColor = new(0.92f, 0.56f, 0.16f);
     private static readonly Vector3 MountColor = new(0.30f, 0.31f, 0.34f);
     private static readonly Vector3 HeadLensColor = new(0.78f, 0.80f, 0.82f);
@@ -149,7 +150,7 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
     }
 
     /// <summary>
-    /// Builds every vehicle at <paramref name="alpha"/> between the last two steps, and fills
+    /// Builds every vehicle, trailers last, at <paramref name="alpha"/> between the last two steps, and fills
     /// <paramref name="lights"/> with the headlamps that are on (two spots per vehicle, while the budget lasts).
     /// A driver sits in the <paramref name="driven"/> one, which is never at rest.
     /// Tires near <paramref name="eye"/> are shaped by rays in <paramref name="world"/>; <paramref name="dt"/>, the frame's duration, eases them.
@@ -210,22 +211,32 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
         _solid.EndMesh(solid);
         _shell.EndMesh(shell);
         var contents = _contents.BeginMesh();
+        var motorized = 0;
         for (var i = 0; i < vehicles.Length; i++)
         {
             var vehicle = vehicles[i];
-            AddEngine(ref contents, vehicle, i, alpha);
-            AddFuel(ref contents, vehicle, alpha);
+            if (!vehicle.IsTrailer)
+            {
+                motorized++;
+                AddEngine(ref contents, vehicle, i, alpha);
+                AddFuel(ref contents, vehicle, alpha);
+            }
+            else
+            {
+                AddTankerFuel(ref contents, vehicle, alpha);
+            }
+
             AddCargo(ref contents, vehicle, alpha);
         }
 
         _contents.EndMesh(contents);
-        _smoke.Update(vehicles, alpha, dt);
+        _smoke.Update(vehicles[..motorized], alpha, dt);
         _smokeRenderer.Build(_smoke, eye);
 
         lights.Clear();
         foreach (var vehicle in vehicles)
         {
-            if (vehicle.HeadlightsOn)
+            if (vehicle.HeadlightsOn && !vehicle.IsTrailer)
             {
                 vehicle.InterpolateBody(alpha, out var position, out var rotation);
                 AddHeadlights(ref lights, vehicle.Definition.Lights, position, rotation);
@@ -374,7 +385,7 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
         vehicle.Interpolate(alpha, out var position, out var rotation, wheels);
         var world = Matrix4x4.CreateFromQuaternion(rotation) * Matrix4x4.CreateTranslation(position);
         shell.Alpha = FrameAlpha;
-        AddBody(ref solid, d, world);
+        AddBody(ref solid, ref shell, d, world);
         if (d.Chassis.LadderFrame)
         {
             AddFrame(ref shell, d, world);
@@ -389,21 +400,7 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
             }
         }
 
-        AddFuelSystem(ref solid, ref shell, d, world);
-        if (index < _layouts.Length)
-        {
-            AddDrivetrain(ref solid, ref shell, vehicle, index, wheels, dt, world);
-        }
-
         AddLamps(ref solid, vehicle, world);
-        var wheelAngle = index == _driven.Index ? _steering.WheelAngle : WheelAngle(vehicle, alpha);
-        CockpitMesh.AddSeat(ref solid, d.Driver, world);
-        CockpitMesh.AddSteeringWheel(ref solid, d.Driver, wheelAngle, world);
-        if (index == _driven.Index)
-        {
-            SeatedMannequinMesh.Add(ref solid, DriverPose.Place(d.Driver, wheelAngle, _steering.Left, _steering.Right), world, MannequinMesh.DefaultColor, fromInside: _driven.FromInside);
-        }
-
         foreach (var winch in d.Winches)
         {
             TowingMesh.AddWinch(ref solid, winch, world);
@@ -412,6 +409,36 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
         foreach (var point in d.TowPoints)
         {
             TowingMesh.AddTowPoint(ref solid, point, world);
+        }
+
+        foreach (var hitch in d.Hitches)
+        {
+            TowingMesh.AddHitch(ref solid, d, hitch, vehicle.HitchHeight(hitch), world);
+        }
+
+        if (d.Trailer is { } trailer)
+        {
+            if (!trailer.Coupling.IsKingpin())
+            {
+                AddDrawbar(ref shell, d, vehicle.Coupler, world);
+            }
+
+            TrailerMesh.Add(ref solid, vehicle, trailer, world);
+            return;
+        }
+
+        AddFuelSystem(ref solid, ref shell, d, world);
+        if (index < _layouts.Length)
+        {
+            AddDrivetrain(ref solid, ref shell, vehicle, index, wheels, dt, world);
+        }
+
+        var wheelAngle = index == _driven.Index ? _steering.WheelAngle : WheelAngle(vehicle, alpha);
+        CockpitMesh.AddSeat(ref solid, d.Driver, world);
+        CockpitMesh.AddSteeringWheel(ref solid, d.Driver, wheelAngle, world);
+        if (index == _driven.Index)
+        {
+            SeatedMannequinMesh.Add(ref solid, DriverPose.Place(d.Driver, wheelAngle, _steering.Left, _steering.Right), world, MannequinMesh.DefaultColor, fromInside: _driven.FromInside);
         }
     }
 
@@ -528,7 +555,7 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
     /// <summary>Goods on the floor of the cargo box, as high as their volume.</summary>
     private void AddCargo(ref PropMeshBuilder contents, Vehicle vehicle, float alpha)
     {
-        if (vehicle.Cargo.Contents.Units == 0 || contents.Count + PropMeshBuilder.BoxVertexCount > _contents.Capacity)
+        if (vehicle.Cargo.Contents.Units == 0 || vehicle.Cargo.Only != null || contents.Count + PropMeshBuilder.BoxVertexCount > _contents.Capacity)
         {
             return;
         }
@@ -553,7 +580,11 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
         solid.Emissive = on;
         for (var side = -1f; side <= 1f; side += 2f)
         {
-            AddLamp(ref solid, lights.Head, side, world, on ? HeadGlowColor : HeadLensColor);
+            if (!vehicle.IsTrailer)
+            {
+                AddLamp(ref solid, lights.Head, side, world, on ? HeadGlowColor : HeadLensColor);
+            }
+
             AddLamp(ref solid, lights.Tail, side, world, on ? TailGlowColor : TailLensColor);
         }
 
@@ -581,22 +612,105 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
     /// Lower body over the whole length, sitting on the frame rails if any, the cab on top of it, the other boxes, then the cargo box in yellow. Edges
     /// only: no faces, so everything underneath stays visible.
     /// </summary>
-    private void AddBody(ref PropMeshBuilder solid, VehicleDefinition d, in Matrix4x4 world)
+    private void AddBody(ref PropMeshBuilder solid, ref PropMeshBuilder shell, VehicleDefinition d, in Matrix4x4 world)
     {
         var c = d.Chassis;
         var center = -c.BodyForward; // Vehicle space: forward is -Z.
         var half = c.Width * 0.5f;
-        AddEdges(world, new Vector3(-half, d.BodyBottom, center - (c.Length * 0.5f)), new Vector3(half, c.BeltHeight, center + (c.Length * 0.5f)), EdgeColor);
+        AddEdges(world, new Vector3(-half, d.BodyBottom, -c.LowerForward - (c.LowerLength * 0.5f)), new Vector3(half, c.BeltHeight, -c.LowerForward + (c.LowerLength * 0.5f)), EdgeColor);
 
-        var cabCenter = center - c.CabForward;
-        var cabHalf = half - c.CabInset;
-        AddEdges(world, new Vector3(-cabHalf, c.BeltHeight, cabCenter - (c.CabLength * 0.5f)), new Vector3(cabHalf, c.Height, cabCenter + (c.CabLength * 0.5f)), EdgeColor);
+        if (d.Trailer == null)
+        {
+            var cabCenter = center - c.CabForward;
+            var cabHalf = half - c.CabInset;
+            AddEdges(world, new Vector3(-cabHalf, c.BeltHeight, cabCenter - (c.CabLength * 0.5f)), new Vector3(cabHalf, c.Height, cabCenter + (c.CabLength * 0.5f)), EdgeColor);
+        }
+
+        if (d.Trailer?.Body == TrailerBody.Curtain)
+        {
+            AddPosts(world, c);
+        }
+
         foreach (var box in c.Boxes)
         {
+            if (d.Trailer?.Body == TrailerBody.Tank)
+            {
+                AddTank(ref shell, box, world);
+                continue;
+            }
+
             AddEdges(world, new Vector3(-box.Width * 0.5f, box.Bottom, -box.Forward - (box.Length * 0.5f)), new Vector3(box.Width * 0.5f, box.Top, -box.Forward + (box.Length * 0.5f)), EdgeColor);
         }
 
-        AddBarEdges(ref solid, world, d.Cargo.Center, d.Cargo.HalfExtents, CargoLineColor, CargoEdgeColor);
+        if (d.LoadsGoods)
+        {
+            AddBarEdges(ref solid, world, d.Cargo.Center, d.Cargo.HalfExtents, CargoLineColor, CargoEdgeColor);
+        }
+    }
+
+    /// <summary>Between the front and rear walls of a curtain-sider: the posts that hold its roof.</summary>
+    private void AddPosts(in Matrix4x4 world, ChassisDefinition c)
+    {
+        const int Bays = 4;
+        for (var post = 1; post < Bays; post++)
+        {
+            var z = -c.BodyForward + (c.Length * ((post / (float)Bays) - 0.5f));
+            for (var side = -1f; side <= 1f; side += 2f)
+            {
+                var foot = new Vector3(side * c.Width * 0.5f, c.CollisionBottom, z);
+                _lines.AddLine(Vector3.Transform(foot, world), Vector3.Transform(foot with { Y = c.BeltHeight }, world), EdgeColor);
+            }
+        }
+    }
+
+    /// <summary>The cylinder of radius 1 along X onto the oval tank filling <paramref name="box"/>.</summary>
+    private static Matrix4x4 TankSpace(BodyBoxDefinition box) =>
+        LyingAlong(Vector3.Zero) * Matrix4x4.CreateScale(box.Width * 0.5f, (box.Top - box.Bottom) * 0.5f, 1f) * Matrix4x4.CreateTranslation(0f, (box.Top + box.Bottom) * 0.5f, -box.Forward);
+
+    /// <summary>What a tanker carries, up to the level of its volume.</summary>
+    private void AddTankerFuel(ref PropMeshBuilder contents, Vehicle vehicle, float alpha)
+    {
+        if (vehicle.Cargo.Only == null || vehicle.Cargo.Contents.Units == 0 || contents.Count + FuelMesh.CylinderVertexCount(TankSegments) > _contents.Capacity)
+        {
+            return;
+        }
+
+        vehicle.InterpolateBody(alpha, out var position, out var rotation);
+        var world = Matrix4x4.CreateFromQuaternion(rotation) * Matrix4x4.CreateTranslation(position);
+        var tank = vehicle.Definition.Cargo;
+        var half = tank.HalfExtents;
+        var space = LyingAlong(Vector3.Zero) * Matrix4x4.CreateScale(half.X, half.Y, 1f) * Matrix4x4.CreateTranslation(tank.Center) * world;
+        FuelMesh.AddCylinder(ref contents, space, 1f, half.Z, 2f * OvalTank.Level(vehicle.Cargo.VolumeShare), TankSegments);
+    }
+
+    /// <summary>An oval tank filling <paramref name="box"/>, see-through like the fuel station's, with its hoops and the seams along it in the colour of cargo.</summary>
+    private void AddTank(ref PropMeshBuilder shell, BodyBoxDefinition box, in Matrix4x4 world)
+    {
+        const int Hoops = 5;
+        const int Seams = 4; // One every so many segments.
+        var half = new Vector2(box.Width, box.Top - box.Bottom) * 0.5f;
+        var center = new Vector3(0f, (box.Top + box.Bottom) * 0.5f, -box.Forward);
+        var before = shell.Alpha;
+        shell.Alpha = FuelStationMesh.TankAlpha;
+        shell.AddCylinder(TankSpace(box) * world, 1f, box.Length * 0.5f, TankSegments, FuelStationMesh.ShellColor, FuelStationMesh.ShellColor, FuelStationMesh.ShellColor);
+        shell.Alpha = before;
+        for (var s = 0; s < TankSegments; s++)
+        {
+            var (sin0, cos0) = MathF.SinCos(MathF.Tau * s / TankSegments);
+            var (sin1, cos1) = MathF.SinCos(MathF.Tau * (s + 1) / TankSegments);
+            var from = center + new Vector3(cos0 * half.X, sin0 * half.Y, -box.Length * 0.5f);
+            var to = center + new Vector3(cos1 * half.X, sin1 * half.Y, -box.Length * 0.5f);
+            for (var hoop = 0; hoop < Hoops; hoop++)
+            {
+                var along = new Vector3(0f, 0f, box.Length * hoop / (Hoops - 1));
+                _lines.AddLine(Vector3.Transform(from + along, world), Vector3.Transform(to + along, world), CargoLineColor);
+            }
+
+            if (s % Seams == 0)
+            {
+                _lines.AddLine(Vector3.Transform(from, world), Vector3.Transform(from + new Vector3(0f, 0f, box.Length), world), CargoLineColor);
+            }
+        }
     }
 
     /// <summary>Bars along the 12 edges of a box, unlit; and lines in them, which stay visible from afar.</summary>
@@ -631,22 +745,50 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
         }
     }
 
+    /// <summary>A trailer's drawbar: two beams of its frame, from the front of the rails to its coupler. They look like the rest of it.</summary>
+    private void AddDrawbar(ref PropMeshBuilder shell, VehicleDefinition d, Vector3 coupler, in Matrix4x4 world)
+    {
+        for (var side = -1f; side <= 1f; side += 2f)
+        {
+            var box = Vehicle.DrawbarBeam(d, coupler, side);
+            var beam = Matrix4x4.CreateFromQuaternion(box.Rotation) * Matrix4x4.CreateTranslation(box.Center) * world;
+            shell.AddBox(beam, box.HalfExtents, FrameColor);
+            AddEdges(beam, -box.HalfExtents, box.HalfExtents, FrameEdgeColor);
+        }
+    }
+
     /// <summary>Two rails, then the crossmembers at both ends and over each axle. Returns how many boxes were written, at most <see cref="MaxFrameBoxes"/>.</summary>
     internal static int FrameBoxes(VehicleDefinition d, Span<PartBox> boxes)
     {
         var c = d.Chassis;
         var top = d.FrameTop;
-        var bottom = top - RailHeight;
+        var bottom = d.FrameBottom;
         var front = -c.BodyForward - (c.Length * 0.5f) + FrameInset;
-        var rear = -c.BodyForward + (c.Length * 0.5f) - FrameInset;
+        if (d.Trailer is { } trailer)
+        {
+            front = -trailer.FrameFront(c);
+        }
+
+        var bare = c.BareFrame > 0f;
+        var rear = -c.BodyForward + (c.Length * 0.5f) - (bare ? 0f : FrameInset);
         var count = 0;
         boxes[count++] = Between(new Vector3(-RailOuter, bottom, front), new Vector3(-RailInner, top, rear));
         boxes[count++] = Between(new Vector3(RailInner, bottom, front), new Vector3(RailOuter, top, rear));
         boxes[count++] = Crossmember(front + (CrossmemberLength * 0.5f));
-        boxes[count++] = Crossmember(rear - (CrossmemberLength * 0.5f));
+        boxes[count++] = bare
+            ? Between(new Vector3(-RailOuter, top - ChassisDefinition.FrameEndHeight, rear - 0.02f), new Vector3(RailOuter, top, rear))
+            : Crossmember(rear - (CrossmemberLength * 0.5f));
         foreach (var axle in d.Axles)
         {
             boxes[count++] = Crossmember(-axle.Forward);
+        }
+
+        if (bare)
+        {
+            // The bar that holds the tail lamps, out to the sides behind the wheels.
+            var tail = d.Lights.Tail;
+            var reach = tail.Offset + (tail.Width * 0.5f);
+            boxes[count++] = Between(new Vector3(-reach, tail.Height - 0.05f, rear - 0.06f), new Vector3(reach, tail.Height + 0.05f, rear - 0.021f));
         }
 
         return count;
@@ -691,6 +833,10 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
         {
             AddSolidAxle(ref solid, ref shell, d, axleIndex, left, right, differentialColor, world);
         }
+        else if (axle.Suspension.Spring == SpringKind.RubberTorsion)
+        {
+            AddTorsionAxle(ref solid, d, axle, left, right, world);
+        }
         else
         {
             AddIndependentCorner(ref solid, ref shell, d, axle, left, layout[axleIndex * 2].Side, world);
@@ -700,6 +846,27 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
                 var center = new Vector3(0f, axle.Wheel.Radius + UnderbodyPart.FrameDifferentialLift, left.Center.Z);
                 solid.AddSphere(Vector3.Transform(center, world), UnderbodyPart.FrameDifferentialRadius, SphereRings, SphereSegments, differentialColor);
             }
+        }
+    }
+
+    /// <summary>Rubber torsion axle: a square tube fixed under the body, and at each end the arm its wheel trails on.</summary>
+    private static void AddTorsionAxle(ref PropMeshBuilder solid, VehicleDefinition d, AxleDefinition axle, in WheelPose left, in WheelPose right, in Matrix4x4 world)
+    {
+        const float Half = UnderbodyPart.TorsionTube;
+        var end = UnderbodyPart.TorsionTubeHalfLength(axle);
+        var tube = new Vector3(0f, axle.Wheel.Radius + UnderbodyPart.TorsionLift, -axle.Forward - UnderbodyPart.TorsionArm);
+        solid.AddBox(Matrix4x4.CreateTranslation(tube) * world, new Vector3(end - 0.03f, Half, Half), AxleColor);
+        for (var side = -1f; side <= 1f; side += 2f)
+        {
+            var hub = (side < 0f ? left : right).Center;
+            var pivot = tube with { X = side * end };
+            var arm = hub with { X = pivot.X } - pivot;
+            var turn = Matrix4x4.CreateRotationX(MathF.Atan2(-arm.Y, arm.Z));
+            solid.AddBox(turn * Matrix4x4.CreateTranslation(pivot + (arm * 0.5f)) * world, new Vector3(0.02f, 0.03f, (arm.Length() * 0.5f) + 0.03f), LeafColor);
+            solid.AddRod(Vector3.Transform(hub with { X = pivot.X }, world), Vector3.Transform(hub, world), 0.02f, TubeSides, AxleColor); // Stub axle.
+            solid.AddRod(Vector3.Transform(pivot with { X = side * (end - 0.12f) }, world), Vector3.Transform(pivot with { X = side * (end - 0.03f) }, world), Half * 1.2f, TubeSides, RubberColor); // The cords, where the arm goes in.
+            var hanger = new Vector3(side * (RailInner + RailOuter) * 0.5f, (tube.Y + Half + d.FrameBottom) * 0.5f, tube.Z);
+            solid.AddBox(Matrix4x4.CreateTranslation(hanger) * world, new Vector3(0.02f, MathF.Max(d.FrameBottom - tube.Y - Half, 0.01f) * 0.5f, Half * 1.4f), MountColor);
         }
     }
 
@@ -751,13 +918,19 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
             return; // Its springs belong to the pair (AddBogie).
         }
 
-        var frameY = d.FrameTop - RailHeight; // Underside of the rails: leaf hangers, radius arm pivots.
-        var rearward = axle.Forward > 0f ? 1f : -1f; // Towards the vehicle's middle, the origin.
+        var frameY = d.FrameBottom; // Underside of the rails: leaf hangers, radius arm pivots.
+        var rearward = axle.Forward > 0f && d.Trailer == null ? 1f : -1f; // Towards the vehicle's middle, the origin; a trailer's axles all trail.
         for (var side = -1f; side <= 1f; side += 2f)
         {
             if (s.Spring == SpringKind.Leaf)
             {
                 Leaf(ref solid, s, scale, Vector3.Transform(new Vector3(side * s.SpringTrack * 0.5f, 0f, 0f), beamLocal), frameY, world);
+                continue;
+            }
+
+            if (s.Spring == SpringKind.Air)
+            {
+                AirSpring(ref solid, Vector3.Transform(new Vector3(side * s.SpringTrack * 0.5f, 0f, 0f), beamLocal), frameY, rearward, world);
                 continue;
             }
 
@@ -792,7 +965,7 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
         var hubY = packY - HubRadius;
         var halfSpan = (d.Axles[first].Forward - d.Axles[second].Forward) * 0.5f;
         var halfWidth = s.LeafWidth * 0.5f;
-        var frameY = d.FrameTop - RailHeight;
+        var frameY = d.FrameBottom;
         var railX = (RailInner + RailOuter) * 0.5f;
         var rodY = hubY - 0.14f; // Lower torque rods, at the foot of the brackets.
 
@@ -854,7 +1027,7 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
                 Rod(ref shell, new Vector3(side * railX, rodY, pivotZ - (inward * 0.06f)), Seat(wheels, axle, side * railX) - new Vector3(0f, axleRadius, 0f), 0.026f, TubeSides, FrameColor, world);
 
                 var top = Seat(wheels, axle, 0f) + new Vector3(side * 0.05f, UnderbodyPart.DifferentialRadius * UnderbodyPart.Scale(d.Axles[axle].Wheel), 0f);
-                Rod(ref shell, new Vector3(side * RailInner, frameY + (RailHeight * 0.5f), pivotZ - (inward * 0.12f)), top, 0.026f, TubeSides, FrameColor, world);
+                Rod(ref shell, new Vector3(side * RailInner, (frameY + d.FrameTop) * 0.5f, pivotZ - (inward * 0.12f)), top, 0.026f, TubeSides, FrameColor, world);
             }
         }
 
@@ -927,6 +1100,31 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
         }
 
         solid.AddBox(Matrix4x4.CreateTranslation(axle.X, plateY, axle.Z) * world, new Vector3(halfWidth + 0.012f, 0.008f, 0.075f), MountColor);
+    }
+
+    /// <summary>
+    /// Air spring: an arm from a hanger on the frame, <paramref name="towardsPivot"/> along Z, passes under the axle and holds
+    /// a rubber bag up against the rail. The bag is as tall as the axle leaves it. <paramref name="axle"/>: point on the axle's axis.
+    /// </summary>
+    private static void AirSpring(ref PropMeshBuilder solid, Vector3 axle, float frameY, float towardsPivot, in Matrix4x4 world)
+    {
+        const float ArmLength = 0.55f;
+        var pivot = new Vector3(axle.X, MathF.Min(axle.Y, frameY - 0.1f), axle.Z + (towardsPivot * ArmLength));
+        var under = axle - new Vector3(0f, UnderbodyPart.AirArmDrop, 0f);
+        var foot = under + new Vector3(0f, 0.02f, -towardsPivot * UnderbodyPart.AirBagBehind);
+        var seat = under + new Vector3(0f, 0.02f, 0f);
+        solid.AddRod(Vector3.Transform(pivot, world), Vector3.Transform(seat, world), 0.03f, TubeSides, LeafColor);
+        solid.AddRod(Vector3.Transform(seat, world), Vector3.Transform(foot, world), 0.03f, TubeSides, LeafColor);
+        solid.AddRod(Vector3.Transform(axle, world), Vector3.Transform(under, world), 0.045f, TubeSides, MountColor);
+        Bracket(ref solid, pivot, frameY, world);
+
+        // Two folds, that flatten together.
+        var top = foot with { Y = MathF.Max(frameY, foot.Y + 0.05f) };
+        var waist = (foot + top) * 0.5f;
+        var gap = new Vector3(0f, (top.Y - foot.Y) * 0.04f, 0f);
+        solid.AddRod(Vector3.Transform(foot, world), Vector3.Transform(waist - gap, world), UnderbodyPart.AirBagRadius, BagSides, RubberColor);
+        solid.AddRod(Vector3.Transform(waist - gap, world), Vector3.Transform(waist + gap, world), UnderbodyPart.AirBagRadius * 0.8f, BagSides, MountColor);
+        solid.AddRod(Vector3.Transform(waist + gap, world), Vector3.Transform(top, world), UnderbodyPart.AirBagRadius, BagSides, RubberColor);
     }
 
     /// <summary>Hanger under the rail, from <paramref name="frameY"/> down to <paramref name="pivot"/>.</summary>

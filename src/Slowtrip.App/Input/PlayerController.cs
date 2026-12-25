@@ -18,7 +18,7 @@ public enum VehicleView
     /// <summary>First person, from the driver's eyes: <see cref="CockpitCameraLogic"/>.</summary>
     Cockpit,
 
-    /// <summary>Third person around the last axle, to place the tail. Long vehicles only, until the driver changes vehicle or gets out.</summary>
+    /// <summary>Third person around the last axle, or behind the trailer, to place the tail. Long vehicles and those with a trailer only, until the driver changes vehicle or gets out.</summary>
     Rear,
 }
 
@@ -37,6 +37,8 @@ public sealed unsafe class PlayerController
     private readonly MouseLook _mouse;
     private const float PickupLength = 7f; // m. Longer vehicles are seen from farther.
     private const float LongVehicle = 9f; // m. From there on, the rear has its own view.
+    private const float TrailerShare = 0.25f; // Of a trailer's length, to step back once it is attached: it need not be seen whole.
+    private const float SetbackTime = 0.4f; // s, about, to step back once a trailer is attached.
 
     private readonly ChaseCameraLogic _chase = new();
     private readonly CockpitCameraLogic _cockpit = new();
@@ -45,6 +47,7 @@ public sealed unsafe class PlayerController
     private Camera _chaseCamera = Camera.Create(Vector3.Zero, 0f, 0f);
     private Camera _cockpitCamera = Camera.Create(Vector3.Zero, 0f, 0f);
     private Camera _footCamera = Camera.Create(Vector3.Zero, 0f, 0f);
+    private bool _setbackKnown; // False to step back at once: another vehicle, another view.
     private bool _jumpPressed;
     private bool _useArmed = true; // False from getting in with E until E is released: it would work a pump nearby.
     private bool _crouchArmed = true; // False from getting out with C until C is released.
@@ -78,7 +81,7 @@ public sealed unsafe class PlayerController
 
     private Vehicle Vehicle => _session.Fleet.Active;
 
-    private bool HasRearView => Vehicle.Definition.Chassis.Length >= LongVehicle;
+    private bool HasRearView => Vehicle.Trailer != null || Vehicle.Definition.Chassis.Length >= LongVehicle;
 
     /// <summary>Follows another map: its vehicles, its player.</summary>
     public void Bind(MapSession session)
@@ -86,6 +89,7 @@ public sealed unsafe class PlayerController
         _session = session;
         _chase.GroundHeight = session.Terrain.SampleHeight;
         LeaveRearView();
+        _setbackKnown = false;
         _chase.Reset();
         _cockpit.Reset();
         _picker.Clear();
@@ -105,6 +109,7 @@ public sealed unsafe class PlayerController
     public void OnVehicleChanged()
     {
         LeaveRearView();
+        _setbackKnown = false;
         _chase.Reset();
         _cockpit.Reset();
     }
@@ -135,6 +140,7 @@ public sealed unsafe class PlayerController
                     _ => VehicleView.Chase,
                 };
                 _cockpit.Reset();
+                _setbackKnown = false;
                 return true;
             case SDL_Scancode.SDL_SCANCODE_C when !OnFoot:
                 ExitVehicle();
@@ -274,15 +280,37 @@ public sealed unsafe class PlayerController
             _chase.Orbit(look);
         }
 
-        var target = position;
-        _chase.Setback = MathF.Max(Vehicle.Definition.Chassis.Length - PickupLength, 0f);
-        if (View == VehicleView.Rear)
+        if (!HasRearView)
         {
-            target += Vector3.Transform(new Vector3(0f, 0f, -Vehicle.Definition.Axles[^1].Forward), rotation);
-            _chase.Setback = 0f;
+            LeaveRearView(); // Its trailer is gone.
         }
 
-        _chase.Update(ref _chaseCamera, target, Vector3.Transform(-Vector3.UnitZ, rotation), Vehicle.ForwardSpeed, dt);
+        var target = position;
+        var facing = rotation;
+        var least = MathF.Max(Vehicle.Definition.Chassis.Length - PickupLength, 0f);
+        var setback = least + (Vehicle.Trailer is { } towed ? TrailerShare * towed.Definition.Trailer!.OverallLength(towed.Definition.Chassis) : 0f);
+        if (View == VehicleView.Rear)
+        {
+            var last = Vehicle.Trailer ?? Vehicle;
+            last.InterpolateBody(alpha, out target, out facing);
+            target += Vector3.Transform(new Vector3(0f, 0f, -last.Definition.Axles[^1].Forward), facing);
+            setback = least = MathF.Max(last.Definition.Axles[^1].Forward - last.Definition.Chassis.BodyForward + (last.Definition.Chassis.Length * 0.5f), 0f); // Its overhang.
+            Avoid(last, alpha, over: false);
+            if (last != Vehicle)
+            {
+                Avoid(Vehicle, alpha, over: false);
+            }
+        }
+        else if (Vehicle.Trailer is { } behind)
+        {
+            Avoid(behind, alpha, over: true);
+        }
+
+        _chase.LeastSetback = least;
+
+        _chase.Setback = _setbackKnown ? float.Lerp(setback, _chase.Setback, MathF.Exp(-dt / SetbackTime)) : setback;
+        _setbackKnown = true;
+        _chase.Update(ref _chaseCamera, target, Vector3.Transform(-Vector3.UnitZ, facing), Vehicle.ForwardSpeed, dt);
         if (!OnFoot && View == VehicleView.Cockpit)
         {
             _cockpit.Look(look);
@@ -300,6 +328,14 @@ public sealed unsafe class PlayerController
         {
             _picker.Clear();
         }
+    }
+
+    private void Avoid(Vehicle vehicle, float alpha, bool over)
+    {
+        vehicle.InterpolateBody(alpha, out var position, out var rotation);
+        var c = vehicle.Definition.Chassis;
+        var half = new Vector3(c.Width, c.OverallHeight, c.Length) * 0.5f; // Down to the ground.
+        _chase.Avoid(position + Vector3.Transform(new Vector3(0f, half.Y, -c.BodyForward), rotation), rotation, half, over);
     }
 
     /// <summary>

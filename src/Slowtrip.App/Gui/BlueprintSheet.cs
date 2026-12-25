@@ -70,10 +70,14 @@ internal static unsafe class BlueprintSheet
         Gauge(TextId.HudDamage, text[..n], v.DamageLevel, v.DamageLevel >= Vehicle.WornLevel ? UiTheme.Danger : BlueprintColors.Dimension);
         Utf8.TryWrite(text, $"{v.Fuel:F0} / {v.Definition.Fuel.Capacity:F0} L", out n);
         Gauge(TextId.HudFuel, text[..n], v.FuelLevel, new Vector4(BlueprintColors.Of(BlueprintPartKind.FuelTank), 1f));
-        Utf8.TryWrite(text, $"{v.Cargo.Contents.Weight:F0} / {v.Cargo.MaxWeight:F0} kg", out n);
-        Gauge(TextId.HudCargo, text[..n], v.Cargo.WeightShare, new Vector4(BlueprintColors.Of(BlueprintPartKind.Cargo), 1f));
-        Utf8.TryWrite(text, $"{v.Cargo.Contents.Volume:F0} / {v.Cargo.MaxVolume:F0} L", out n);
-        Gauge(TextId.BlueprintVolume, text[..n], v.Cargo.VolumeShare, new Vector4(BlueprintColors.Of(BlueprintPartKind.Cargo), 1f));
+        if (v.Definition.HasCargo)
+        {
+            Utf8.TryWrite(text, $"{v.Cargo.Contents.Weight:F0} / {v.Cargo.MaxWeight:F0} kg", out n);
+            Gauge(TextId.HudCargo, text[..n], v.Cargo.WeightShare, new Vector4(BlueprintColors.Of(BlueprintPartKind.Cargo), 1f));
+            Utf8.TryWrite(text, $"{v.Cargo.Contents.Volume:F0} / {v.Cargo.MaxVolume:F0} L", out n);
+            Gauge(TextId.BlueprintVolume, text[..n], v.Cargo.VolumeShare, new Vector4(BlueprintColors.Of(BlueprintPartKind.Cargo), 1f));
+        }
+
         Utf8.TryWrite(text, $"{v.Mass:F0} kg", out n);
         Value(UiText.Text(TextId.BlueprintLoadedMass), text[..n]);
         Utf8.TryWrite(text, $"{v.TirePressure:F1} bar", out n);

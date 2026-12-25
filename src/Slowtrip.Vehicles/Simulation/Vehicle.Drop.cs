@@ -31,7 +31,7 @@ public sealed partial class Vehicle
         }
 
         var velocity = Body.LinearVelocity;
-        if (contacts > 0)
+        if (contacts > 0 || TowedBy is { Dropping: false })
         {
             _dropLeft = 0f;
             Body.AddForce((velocity with { Y = 0f }) * (-Mass / dt));
@@ -39,7 +39,8 @@ public sealed partial class Vehicle
         }
 
         _dropLeft = MathF.Max(_dropLeft - dt, 0f);
-        var wanted = ((forward * _controls.Drive) + (right * _controls.Steer)) with { Y = 0f };
+        ref readonly var controls = ref (TowedBy ?? this)._controls; // A trailer goes along.
+        var wanted = ((forward * controls.Drive) + (right * controls.Steer)) with { Y = 0f };
         wanted *= DropSpeed / MathF.Max(wanted.Length(), 1f); // No faster on the diagonal.
         var change = wanted - (velocity with { Y = 0f });
         var most = DropAcceleration * dt;

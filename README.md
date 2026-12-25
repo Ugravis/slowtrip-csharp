@@ -42,7 +42,7 @@ A mannequin sits at the wheel of the driven vehicle, hands on a steering wheel t
 in the vehicle's JSON places the seat, the floor, the pedals and the steering wheel (`lockAngle`: its turn from centre to lock); the eyes of the
 first-person view follow from the seated body (`DriverDefinition`, `DriverPose`, `SteeringGrip`, `SteeringMotion`).
 
-Winches: every vehicle but the compact SUV and the GT3 has one at the front; the 6x6 truck has a second one at
+Winches: every vehicle but the compact SUV, the GT3 and the three tractors has one at the front; the 6x6 truck has a second one at
 the rear. T frees the cursor and opens the winch panel; the anchors within reach light up (bollards, rocks,
 stumps, trees, other vehicles' tow points). Click one to hook the cable, which starts loose and bends over the
 ground and obstacles in its way; a click anywhere else captures the mouse again (Esc frees it). Y (held) reels
@@ -82,20 +82,50 @@ their bottom edge shows the time they have left. The repair station, an open-air
 between the fuel station and the lanes of the Lab, repairs everything at a press of E at the wheel; tow a broken vehicle there with another one. The dev panel sets
 the damage of the active vehicle; R (recover) neither hurts nor repairs, a restart repairs every vehicle.
 
-Cargo: every vehicle has a cargo box, drawn with yellow edges and filled up to the share of its volume in use. Its size gives the
+Cargo: every vehicle but the road tractors has a cargo box, drawn with yellow edges and filled up to the share of its volume in use. Its size gives the
 volume it holds, `cargo` in its JSON the weight (150 L and 90 kg for the GT3, 4.1 m³ and 1.5 t for the heavy pickups, 8.7 m³ and 7 t for the 6x6, 21 m³ and 10 t for
-the 10x10). Whichever limit is reached first stops the loading. The "Cargo" panel, last of the left column (scrolled to its end by default), shows both on one bar: the volume
+the 10x10). Whichever limit is reached first stops the loading. The "Cargo" panel, in the left column (scrolled to its end by default), shows both on one bar: the volume
 fills it, the weight is the needle, each a share of its limit. The goods weigh on the vehicle for real: mass, centre of mass and
 inertia of the body change with them (`Vehicle.Cargo.cs`), so it pulls away and brakes slower, and tips sooner.
 A load leveler (`LevelSuspension`) stiffens the springs of each axle for the load it carries: it takes back 70 % of the squat, and the
-body stays about level. Empty, the springs are those of the JSON. On the Lab map
+body stays about level. Empty, the springs are those of the JSON. Air springs keep their height whatever the load. On the Lab map
 only, a supply depot stands 100 m to the right of the spawn, past the fuel station, and a base camp at the end of a short road
 with one bend. Stopped in the orange bay, E opens a panel with two tabs: the goods of the vehicle, to unload, and those of the site,
 to load. In both, each row has a quantity and a button that moves so many at once. OK, E or Esc closes the panel, Cancel puts everything back first. The site tab also tells what
 was delivered there since the game started. Each site has its own goods and
 takes only some (`CargoSiteDefinition`: so many units of a good, or `Unlimited` as all are for now): the camp refuses spare parts, and has rock samples to bring back. Volume and weight of each kind
 are in `CargoCatalog`. The dev panel fills the active vehicle to a given level; a restart empties the vehicles and restocks the sites.
-`--cargo` starts at the depot, half loaded, with the panel open.
+With a trailer that carries goods attached, the panel first asks which of the two to load or unload: they are separate containers, and
+Cancel restores both. `--cargo` starts at the depot, half loaded, with the panel open.
+
+Springs (`SpringKind`, per axle in the JSON): coils; leaves, whose friction damps too; air bags, which hold the ride height whatever the
+load (rate and pressure follow it) and stiffen as they are squeezed; rubber torsion, a tube with the wheels on trailing arms, stiffer as
+it twists and its own damper for the most part. Air goes with solid axles or independent wheels, rubber with independent wheels only.
+
+Trailers: five of them (`src/Slowtrip.App/Assets/Trailers`) wait in their own parking row, 15 m behind the vehicles. Each goes on the hitches made for it
+(`Couplings.Accepts`), which says nothing of the power to pull it:
+
+| Trailer | Hitch | Fitted to |
+|---|---|---|
+| Compact, 0.9 t of goods | ball, or combined | compact SUV; combined on the independent pickup and the starting heavy pickup |
+| Utility, 4.5 t | hook, or combined | the other heavy pickup, 6x6 truck, 10x10; same combined ones |
+| Curtain-sider semi, 24 t, 2.70 m high inside | standard fifth wheel | 4x2 road tractor; 4x2 low tractor |
+| Mega semi, 24 t, 3.00 m high inside | low fifth wheel | 4x2 low tractor |
+| Tanker semi, 24 t of fuel (`cargo.liquid`), 18 t on board at the start; no loading yet | high fifth wheel | 6x4 tractor; 4x2 road tractor |
+
+Three tractors, each for its use: the 4x2 road tractor (standard and high fifth wheel, differential lock, low range), the 6x4 all-round
+one (high fifth wheel, front axle that can be driven, locks, low range, for leaving the road) and the 4x2 low one (low and standard fifth wheel, low-profile tires, no
+option). A fifth wheel that takes two heights rises for the higher one (`raisedHeight`). Behind the cab their frame is bare (`bareFrame`).
+A fifth wheel waits 7 cm lower and rises to attach; a drawbar goes up or down by 0.2 m at most to meet the hitch (`DrawbarPlay`), so that the trailer rides level.
+A trailer the vehicle has backed up to but has no hitch for says which one it needs, over its coupler and in the "Trailer" panel.
+
+Reverse until the hitch is within 0.6 m of the coupler and stop: E on the prompt, G, the "Trailer" panel (last of the left column) or the quick menu
+attach it. The same but E detach it, at a stop: its legs go down, then it is let go. Attached, its tires follow the pressure set for the vehicle. So does its handbrake: releasing it
+from the winch panel releases the vehicle that tows it, and the two come along the cable together. The two bodies are joined by a Jolt constraint at the hitch
+(`PhysicsJoint`), with the freedom of each kind of coupling (`Couplings.Freedom`): a semi-trailer rests part of its weight on the tractor, ahead of its
+rear axle, and hardly leans on its own. The trailer brakes and lights its tail lamps with the vehicle; R and the stations move both, still
+attached. When E could do several things, the first by priority is offered (`VehicleAction`), and Q picks the next one.
+`--trailer <id>` starts with one attached, `--vehicle <id>` in a given vehicle.
 
 Ignition: the starter turns for 0.6 s (GT3) to 2 s (10x10), from the vehicle's mass (`Vehicle.Ignition.cs`), while the engine and the
 edge of a toast crackle in green, faster towards the end. A broken engine crackles in red and gets stuck part of the way, for as long as I is held; so does an empty tank, in amber. The exhaust then
@@ -172,7 +202,7 @@ dotnet publish src/Slowtrip.App -c Release -r <rid>   # win-x64, osx-arm64
 |---|---|
 | `src/Slowtrip.Sim` | Simulation. No reference to rendering, SDL or UI. Testable headless. |
 | `src/Slowtrip.Physics` | Jolt rigid-body physics (JoltPhysicsSharp): world, bodies, ray casts, terrain collider. No SDL, rendering or UI. |
-| `src/Slowtrip.Vehicles` | Vehicle simulation: JSON definitions (`src/Slowtrip.App/Assets/Vehicles`), suspensions, tires, powertrain, fuel, cargo, damage, parking. Testable headless. |
+| `src/Slowtrip.Vehicles` | Vehicle simulation: JSON definitions (`src/Slowtrip.App/Assets/Vehicles`, `Trailers`), suspensions, tires, powertrain, fuel, cargo, damage, towing, parking. Testable headless. |
 | `src/Slowtrip.Gameplay` | Player-scale gameplay: walking character (terrain, obstacle boxes), interaction targeting. Pure math, testable headless. |
 | `src/Slowtrip.Render` | SDL_GPU rendering (terrain, props, dev vehicles, Dear ImGui). Reads sim state, never writes it. |
 | `src/Slowtrip.App` | Entry point, window, main loop, input, debug overlay. |

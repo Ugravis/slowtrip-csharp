@@ -41,6 +41,8 @@ public sealed unsafe partial class GameWorld : IDisposable
     private readonly ColliderDebugView _colliderDebug;
     private readonly FreeCameraController _cameraController;
     private readonly PerfOverlay _overlay = new();
+    private Vehicle? _columnVehicle; // The left column is about this one: a few frames behind the driven one.
+    private int _columnFrame; // ImGui's, when it was last drawn.
     private readonly ControlsHud _controlsHud = new();
     private readonly DevPanel _devPanel;
     private readonly MapCameraController _mapCameraController;
@@ -91,6 +93,11 @@ public sealed unsafe partial class GameWorld : IDisposable
         if (options.StartAtWinches)
         {
             StartAtWinches();
+        }
+
+        if (options.StartVehicle != null || options.StartWithTrailer != null)
+        {
+            StartWith(options.StartVehicle, options.StartWithTrailer);
         }
 
         if (options.StartAtCargo)
@@ -162,6 +169,7 @@ public sealed unsafe partial class GameWorld : IDisposable
             _player.ClearInput();
         }
 
+        _active.UpdateActions();
         UpdateWinches(keyboardFree);
         _frameTime = dt;
         var steps = _clock.Advance(dt);
@@ -185,6 +193,7 @@ public sealed unsafe partial class GameWorld : IDisposable
 
     private readonly DamageNotice _damageNotice = new();
     private readonly IgnitionToast _ignitionToast = new();
+    private readonly TrailerToast _trailerToast = new();
     private float _frameTime; // s, last shown frame's.
 
     /// <summary>Scene buffers of the frame: vehicles, lights, debug lines. Also while paused.</summary>
@@ -194,7 +203,7 @@ public sealed unsafe partial class GameWorld : IDisposable
         var camera = Camera;
         var fleet = _active.Fleet;
         var driver = new DrivenVehicle(fleet.Driving ? fleet.ActiveIndex : -1, _cameraMode == CameraMode.Player && _player.InCockpit);
-        _active.VehicleRenderer.Build(fleet.Vehicles, driver, _active.Physics, camera.Position, alpha, _frameTime, ref _frameRenderer.Lights);
+        _active.VehicleRenderer.Build(fleet.All, driver, _active.Physics, camera.Position, alpha, _frameTime, ref _frameRenderer.Lights);
         _frameTime = 0f; // Paused, no time passes for them.
         _active.UpdateProps();
         PrepareCables(alpha);
@@ -222,7 +231,7 @@ public sealed unsafe partial class GameWorld : IDisposable
         var camera = Camera;
         if (_devPanel.ShowCenterOfMass)
         {
-            CenterOfMassMarkers.Draw(camera, _active.Fleet.Vehicles, (float)_clock.Alpha);
+            CenterOfMassMarkers.Draw(camera, _active.Fleet.All, (float)_clock.Alpha);
         }
 
         if (hud)
@@ -626,7 +635,7 @@ public sealed unsafe partial class GameWorld : IDisposable
     /// Shift+F or Cmd+F (Ctrl+F): back to the player where they were. Tab, shift+Tab: next/previous
     /// vehicle (on foot too: straight to its wheel). R: recover (upright, dropped from 1.5 m; the driving keys shift it as it falls). At the wheel: I engine (W or S start it too),
     /// P parking brake (at speed, brakes every wheel), L headlights, T winches (Shift+T: which ones), 1 four-wheel drive, 2 diff locks, 3 low range (top-row digit
-    /// keys, by position), V chase/cockpit view (and rear, long vehicles), C get out. On foot: E get in, Space jump. E held uses what is near (<see cref="MapSession.UsableInteractable"/>); pressed at a cargo site, it opens its panel. Flying: E gets in the vehicle faced.
+    /// keys, by position), V chase/cockpit view (and rear, long vehicles), C get out. On foot: E get in, Space jump. E held uses what is near (<see cref="MapSession.SelectedAction"/>); pressed at a cargo site, it opens its panel; near a trailer, it attaches it. Q: the next thing E could do. G: attach or detach a trailer. Flying: E gets in the vehicle faced.
     /// </summary>
     private void HandleGameKey(SDL_Scancode key, SDL_Keymod mod)
     {
@@ -666,7 +675,13 @@ public sealed unsafe partial class GameWorld : IDisposable
                 _player.OnVehicleChanged();
                 break;
             case SDL_Scancode.SDL_SCANCODE_E when driving:
-                ToggleCargo();
+                RunSelectedAction();
+                break;
+            case SDL_Scancode.SDL_SCANCODE_Q when driving && !_exchange.IsOpen:
+                _active.Actions.Next();
+                break;
+            case SDL_Scancode.SDL_SCANCODE_G when driving:
+                ToggleTrailer();
                 break;
             case SDL_Scancode.SDL_SCANCODE_I when driving:
                 ActiveVehicle.ToggleIgnition();
@@ -700,29 +715,80 @@ public sealed unsafe partial class GameWorld : IDisposable
 
     private static int VehicleStep(SDL_Keymod mod) => (mod & SDL_Keymod.SDL_KMOD_SHIFT) != 0 ? -1 : 1;
 
+    /// <summary>Where the next toast goes: under the last one, or in its place when there was none.</summary>
+    private static float Under(float bottom, float top) => bottom > top ? bottom + UiTheme.Scaled(DamageNotice.Gap) : top;
+
     /// <summary>At the wheel, the vehicle HUD.</summary>
     private void DrawPlayerUi(in Camera camera)
     {
         if (!_player.OnFoot)
         {
             HandleHudClicks(VehicleHud.Draw(ActiveVehicle, UiText.Text(_catalog.NameOf(ActiveVehicle.Definition))));
-            HudPanel.BeginColumn(_overlay.LeftColumnBottom);
-            VehicleTelemetryHud.Draw(ActiveVehicle);
-            var driveline = DrivelineHud.Draw(ActiveVehicle);
-            var pressurePicked = TirePressureHud.Draw(ActiveVehicle, out var pressure);
-            ConditionHud.Draw(ActiveVehicle);
-            CargoHud.Draw(ActiveVehicle.Cargo);
-            HudPanel.EndColumn();
-            HandleDrivelineClicks(driveline);
-            if (pressurePicked)
-            {
-                ActiveVehicle.TirePressureTarget = pressure;
-            }
+            DrawLeftColumns();
             var top = DrawStationHud();
             top += HudPanel.Margin;
             var bottom = _ignitionToast.Draw(ActiveVehicle, top);
-            _damageNotice.Draw(ActiveVehicle, _active.Repairs, bottom > top ? bottom + UiTheme.Scaled(DamageNotice.Gap) : top);
+            top = Under(bottom, top);
+            bottom = _trailerToast.Draw(_active.Fleet, top);
+            _damageNotice.Draw(ActiveVehicle, _active.Repairs, Under(bottom, top));
             DrawWinchUi(camera);
+        }
+    }
+
+    /// <summary>
+    /// The left column, about the driven vehicle. When it changes, the next one's column gets ready behind the one seen, which
+    /// stays about the vehicle left for these few frames: the panels differ in height, and would jump about.
+    /// </summary>
+    private void DrawLeftColumns()
+    {
+        var seen = _columnVehicle != null && _columnFrame == ImGui.GetFrameCount() - 1; // Not after a while on foot.
+        _columnFrame = ImGui.GetFrameCount();
+        if (_columnVehicle != ActiveVehicle)
+        {
+            if (HudPanel.TakeOver(ActiveVehicle))
+            {
+                _columnVehicle = ActiveVehicle;
+            }
+            else
+            {
+                DrawLeftColumn(ActiveVehicle, hidden: true);
+            }
+        }
+
+        if (_columnVehicle == ActiveVehicle || (seen && _active.Fleet.All.Contains(_columnVehicle)))
+        {
+            DrawLeftColumn(_columnVehicle!, hidden: false);
+        }
+    }
+
+    private void DrawLeftColumn(Vehicle vehicle, bool hidden)
+    {
+        HudPanel.BeginColumn(_overlay.LeftColumnBottom, hidden);
+        VehicleTelemetryHud.Draw(vehicle);
+        var driveline = DrivelineHud.Draw(vehicle);
+        var pressurePicked = TirePressureHud.Draw(vehicle, out var pressure);
+        ConditionHud.Draw(vehicle);
+        if (vehicle.Definition.HasCargo)
+        {
+            CargoHud.Draw(vehicle.Cargo);
+        }
+
+        var trailerClicked = TrailerHud.Draw(_active.Fleet, vehicle, _catalog);
+        HudPanel.EndColumn();
+        if (vehicle != ActiveVehicle || hidden)
+        {
+            return;
+        }
+
+        if (trailerClicked)
+        {
+            ToggleTrailer();
+        }
+
+        HandleDrivelineClicks(driveline);
+        if (pressurePicked)
+        {
+            ActiveVehicle.TirePressureTarget = pressure;
         }
     }
 

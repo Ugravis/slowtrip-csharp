@@ -13,6 +13,8 @@ public sealed partial class Vehicle
     /// </summary>
     private const float Leveling = 0.7f;
 
+    private const float LeastPressure = 0.3f; // An air spring's, against that of the empty vehicle: relieved, it keeps enough to hold its shape.
+
     private readonly Vector3 _emptyInertiaBox;
     private readonly SuspensionDefinition[] _suspensions; // Per axle: this vehicle's own, set for what it carries.
     private int _weighedCargo; // CargoStock.Version the mass was last worked out for.
@@ -25,6 +27,18 @@ public sealed partial class Vehicle
 
     /// <summary>Of the vehicle and its goods, in vehicle space.</summary>
     public Vector3 CenterOfMass { get; private set; }
+
+    /// <summary>Back to what it starts with: nothing, or a tank's liquid.</summary>
+    private void ResetCargo()
+    {
+        Cargo.Contents.Clear();
+        if (Cargo.Only is { } liquid)
+        {
+            Cargo.Contents[liquid] = Definition.Cargo.Litres / CargoCatalog.Of(liquid).Volume;
+        }
+
+        WeighCargo();
+    }
 
     /// <summary>
     /// The goods changed: a new mass, centre of mass and inertia for the body. They lie evenly on the floor of the cargo
@@ -49,24 +63,33 @@ public sealed partial class Vehicle
         Body.SetMass(Mass, CenterOfMass, inertia); // Awake: it settles on its springs.
         UpdateBalance();
         LevelSuspension();
+        TowedBy?.LevelSuspension(); // It weighs on the hitch.
     }
 
     /// <summary>
     /// Load leveler: stiffens each axle's springs for the load it really carries, so that the body goes down by
     /// 1 - <see cref="Leveling"/> of what the definition's springs would give, and stays about level. The dampers follow,
-    /// to damp as well as when empty. An empty vehicle keeps the definition's springs exactly.
+    /// to damp as well as when empty. Air springs give up nothing: they hold their height. An empty vehicle keeps the definition's springs exactly.
     /// </summary>
     private void LevelSuspension()
     {
-        StaticShares(Definition, -CenterOfMass.Z, out var share, out var slope);
+        var hitched = Trailer?.CouplerLoad ?? 0f; // Goods like others, at the hitch.
+        var weight = (Mass * Gravity) + hitched;
+        var center = ((Mass * Gravity * -CenterOfMass.Z) + (hitched * (HitchInUse?.Forward ?? 0f))) / weight;
+        StaticShares(Definition, center, out var share, out var slope);
         for (var a = 0; a < _suspensions.Length; a++)
         {
             var set = Definition.Axles[a].Suspension;
             var empty = _layout[a * 2].StaticLoad;
-            var laden = MathF.Max(Mass * Gravity * (share + (slope * SupportForward(Definition, a))) * 0.5f, 0f);
+            var laden = MathF.Max(weight * (share + (slope * SupportForward(Definition, a))) * 0.5f, 0f);
             var stiffer = 1f;
             var damping = 1f;
-            if (Cargo.Contents.Weight > 0 && laden > empty)
+            if (set.Spring == SpringKind.Air)
+            {
+                // Its valves hold the ride height, loaded or relieved: rate, pressure and load go together.
+                stiffer = damping = MathF.Max(laden / MathF.Max(empty, 1f), LeastPressure);
+            }
+            else if ((Mass > Definition.Mass || hitched > 0f) && laden > empty)
             {
                 stiffer = laden / (empty + ((1f - Leveling) * (laden - empty)));
                 damping = MathF.Sqrt(stiffer * laden / MathF.Max(empty, 1f)); // Critical damping goes with √(rate × mass).

@@ -139,6 +139,11 @@ public sealed class VehicleBlueprint
         var axles = definition.Axles;
         var width = definition.Chassis.Width;
         var clearance = definition.Chassis.CollisionBottom;
+        foreach (var box in definition.Chassis.Boxes)
+        {
+            clearance = MathF.Min(clearance, box.Bottom);
+        }
+
         var driven = 0;
         for (var a = 0; a < axles.Length; a++)
         {
@@ -319,8 +324,8 @@ public sealed class VehicleBlueprint
         var up = Vector3.UnitY * unit;
         var bottom = d.BodyBottom;
         var bodyTop = c.BeltHeight;
-        var boxesLow = new Vector3(-c.Width * 0.5f, bottom, z - (c.Length * 0.5f));
-        var boxesHigh = new Vector3(c.Width * 0.5f, bodyTop, z + (c.Length * 0.5f));
+        var boxesLow = new Vector3(-c.Width * 0.5f, bottom, -c.LowerForward - (c.LowerLength * 0.5f));
+        var boxesHigh = new Vector3(c.Width * 0.5f, bodyTop, -c.LowerForward + (c.LowerLength * 0.5f));
         foreach (var box in c.Boxes)
         {
             boxesLow = Vector3.Min(boxesLow, new Vector3(-box.Width * 0.5f, box.Bottom, -box.Forward - (box.Length * 0.5f)));
@@ -333,7 +338,7 @@ public sealed class VehicleBlueprint
         if (c.LadderFrame)
         {
             var half = UnderbodyPart.FrameHalfWidth;
-            Add(BlueprintPartKind.Frame, 0, new Vector3(-half, d.FrameTop - 0.11f, boxesLow.Z), new Vector3(half, d.FrameTop, boxesHigh.Z), up * 0.55f);
+            Add(BlueprintPartKind.Frame, 0, new Vector3(-half, d.FrameBottom, z - (c.Length * 0.5f)), new Vector3(half, d.FrameTop, z + (c.Length * 0.5f)), up * 0.55f);
         }
 
         var engine = d.Engine;
@@ -369,7 +374,12 @@ public sealed class VehicleBlueprint
             var axle = d.Axles[a];
             var hub = _wheels[a * 2].Center;
             var reach = (axle.Track - axle.Wheel.Width) * 0.5f;
-            var spring = axle.Suspension.Spring == SpringKind.Leaf ? axle.Suspension.LeafLength * 0.5f : 0.2f;
+            var spring = axle.Suspension.Spring switch
+            {
+                SpringKind.Leaf => axle.Suspension.LeafLength * 0.5f,
+                SpringKind.Air => UnderbodyPart.AirBagBehind + UnderbodyPart.AirBagRadius,
+                _ => 0.2f,
+            };
             if (axle.Suspension.IsBeam)
             {
                 var tube = UnderbodyPart.AxleRadius * UnderbodyPart.Scale(axle.Wheel);
@@ -394,7 +404,11 @@ public sealed class VehicleBlueprint
 
         var flap = d.Fuel.Filler;
         AddBox(BlueprintPartKind.FuelFiller, 0, flap.Position, flap.HalfExtents(c), (up * 0.55f) + new Vector3(MathF.CopySign(0.4f * unit, d.Fuel.NeckEnd.X), 0f, 0f)); // With its tank.
-        AddBox(BlueprintPartKind.Cargo, 0, d.Cargo.Center, d.Cargo.HalfExtents, up * 1.05f);
+        if (d.HasCargo)
+        {
+            AddBox(BlueprintPartKind.Cargo, 0, d.Cargo.Center, d.Cargo.HalfExtents, up * 1.05f);
+        }
+
         AddLamps(BlueprintPartKind.Headlamps, d.Lights.Head);
         AddLamps(BlueprintPartKind.TailLamps, d.Lights.Tail);
         for (var i = 0; i < d.Winches.Length; i++)

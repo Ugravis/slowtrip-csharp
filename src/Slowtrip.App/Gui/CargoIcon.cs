@@ -52,8 +52,11 @@ public static class CargoIcon
             case CargoKind.SpareParts:
                 SpareParts(pen);
                 break;
-            default:
+            case CargoKind.RockSamples:
                 RockSamples(pen);
+                break;
+            default:
+                Fuel(pen);
                 break;
         }
     }
@@ -169,6 +172,14 @@ public static class CargoIcon
         pen.Triangle(0.70f, 0.56f, 0.98f, 0.64f, 0.72f, 0.92f, 0x51483F);
         pen.Quad(0.44f, 0.58f, 0.52f, 0.44f, 0.56f, 0.62f, 0.50f, 0.76f, 0xFFB3D1);
         pen.Triangle(0.52f, 0.44f, 0.64f, 0.60f, 0.50f, 0.76f, 0xD9659A);
+    }
+
+    /// <summary>Amber drop.</summary>
+    private static void Fuel(in Pen pen)
+    {
+        pen.Triangle(0.5f, 0.03f, 0.79f, 0.52f, 0.21f, 0.52f, 0xD9A21B);
+        pen.Ellipse(0.5f, 0.64f, 0.32f, 0.32f, 0xD9A21B);
+        pen.Ellipse(0.40f, 0.70f, 0.10f, 0.14f, 0xFFDD7A);
     }
 
     /// <summary>Draws in a square where 0,0 is the top left corner and 1,1 the bottom right one. Colours are 0xRRGGBB.</summary>
