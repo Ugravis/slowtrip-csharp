@@ -134,6 +134,41 @@ public class TowedRideTests(ITestOutputHelper output)
         }
     }
 
+    [Theory]
+    [MemberData(nameof(Pairs))]
+    public void ATrailerThatStarsHasItsOwnJump(string tow, string trailer)
+    {
+        var rig = TrailerBlueprintTests.Rig(tow, trailer);
+        var (first, second) = (new BlueprintRide(rig), new BlueprintRide(rig, trailerStars: true));
+        output.WriteLine($"{tow} + {trailer}: {first.TakeOff:F1} to {first.Landing:F1}, trailer {second.TakeOff:F1} to {second.Landing:F1}");
+        Assert.True(second.TakeOff > first.TakeOff + 0.5f); // It comes to the ramp later.
+        Assert.InRange(second.Landing - second.TakeOff, 2f, 12f);
+        Assert.True(second.Landing < 94f);
+        var slow = 0f;
+        while (second.Laps < 2)
+        {
+            second.Advance(Frame);
+            slow += second.Laps == 1 && second.Place > second.TakeOff && second.Place < second.Landing ? Frame : 0f;
+        }
+
+        output.WriteLine($"  {slow:F1} s in the air");
+        Assert.InRange(slow, 2f, 6f);
+    }
+
+    [Fact]
+    public void ACameraThatGoesAlongDoesNotFeelTheBumps()
+    {
+        var ride = new BlueprintRide(TrailerBlueprintTests.Rig("pickup_hd_ifs_leaf", "trailer_gooseneck_camper"), trailerStars: true);
+        var (last, speed) = (ride.TowedRise, 0f);
+        while (ride.Laps < 2)
+        {
+            ride.Advance(Frame);
+            var now = (ride.TowedRise - last) / Frame;
+            Assert.InRange(MathF.Abs(now - speed), 0f, 0.35f); // m/s, from one frame to the next.
+            (last, speed) = (ride.TowedRise, now);
+        }
+    }
+
     [Fact]
     public void DoorsOpenOnTheLastLapThenShut()
     {

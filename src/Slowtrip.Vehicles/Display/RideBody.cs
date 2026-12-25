@@ -126,13 +126,13 @@ public sealed class RideBody
             BlueprintLayer.Equipment => 0.8f,
             _ => 1f,
         };
-        var share = Math.Clamp((gathered - (turn * Stagger)) / (1f - Stagger), 0f, 1f);
+        var share = (gathered - (turn * Stagger)) / (1f - Stagger);
         if (share >= 1f)
         {
             return Matrix4x4.Identity;
         }
 
-        var away = MathF.Pow(1f - share, 3f);
+        var away = share >= 0f ? MathF.Pow(1f - share, 3f) : 1f - (3f * share); // Before its turn it is already on its way, as fast: nothing hangs in the air.
         var angle = index * 2.4f; // Golden angle: every part comes from its own side.
         var size = Blueprint.Size.Z;
         var from = new Vector3(MathF.Cos(angle) * size * 1.6f, size * (0.5f + (0.4f * MathF.Sin(index * 1.7f))), size * (1.6f + MathF.Sin(angle)));

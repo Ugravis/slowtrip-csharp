@@ -19,6 +19,7 @@ public sealed class BlueprintRide
     private const float AnchorPlace = 124f;
     private const float DrumShown = 0.25f; // Radius the drum seems to turn at, m: at its own, it would be a blur.
     private const float Step = 1f / 240f; // s, as shown: shorter for the vehicle in slow motion.
+    private const float ShortestJump = 2.2f; // Units, with a trailer.
     private const int StepsPerMoment = 120;
     private const float Gravity = 9.81f;
     private const float SagShare = 0.4f; // Of the travel, standing still.
@@ -26,6 +27,9 @@ public sealed class BlueprintRide
     private const float PitchInertia = 1.6f; // Over that of a mass at the wheels: it dives less off the ramp.
     private const float StopStiffness = 8f; // Past the end of the travel, times the spring's.
     private const float SlowMotion = 0.2f;
+    private const float TowedJumpTime = 3.6f; // s in the air, as shown: a trailer hardly flies, or bounces along.
+    private const int RiseSteps = 4;
+    private const int RiseBlur = 12; // Samples on each side, three times over: a good half second.
     private const float FollowRate = 40f; // Per second: how fast a wheel comes down to the ground.
     private const float Rad = MathF.PI / 180f;
     private const float EngineStart = 2.6f; // s: it catches once it is whole, before the body...
@@ -81,6 +85,10 @@ public sealed class BlueprintRide
     private int _steps; // Since the start.
     private readonly Moment[] _moments; // One every StepsPerMoment, to go back to...
     private readonly float[] _momentWheels; // ...and what they keep of each wheel, moment after moment.
+    private readonly bool _trailerStars;
+    private readonly float _slowMotion = SlowMotion;
+    private readonly float[] _rises; // Of the body, smoothed: one every RiseSteps...
+    private readonly float[] _towedRises; // ...and of the trailer's.
     private readonly RideTrailer? _trailer;
     private readonly RideLoad? _load;
     private readonly RideTrailer.State[] _trailerMoments = []; // As the moments.
@@ -95,13 +103,15 @@ public sealed class BlueprintRide
     }
 
     /// <param name="load">Driven up onto the trailer; null for none.</param>
-    public BlueprintRide(BlueprintRig rig, VehicleBlueprint? load = null)
-        : this(rig.Tow, rig, load)
+    /// <param name="trailerStars">The jump shown, in slow motion, is that of the trailer: it comes to the ramp later.</param>
+    public BlueprintRide(BlueprintRig rig, VehicleBlueprint? load = null, bool trailerStars = false)
+        : this(rig.Tow, rig, load, trailerStars)
     {
     }
 
-    private BlueprintRide(VehicleBlueprint blueprint, BlueprintRig? rig, VehicleBlueprint? load = null)
+    private BlueprintRide(VehicleBlueprint blueprint, BlueprintRig? rig, VehicleBlueprint? load = null, bool trailerStars = false)
     {
+        _trailerStars = trailerStars;
         _blueprint = blueprint;
         Rig = rig;
         Track = new RideTrack(blueprint.Definition, towing: rig != null);
@@ -132,7 +142,8 @@ public sealed class BlueprintRide
         _winch = Track.HasHill ? Array.FindIndex(blueprint.Definition.Winches, w => w.Side == VehicleSide.Front) : -1;
         _smoke = new RideSmoke(blueprint.Definition.Engine.Exhaust);
         (TakeOff, Landing) = FindJump();
-        (_moments, _momentWheels, _trailerMoments, _trailerWheels) = Record();
+        _slowMotion = rig == null ? SlowMotion : Math.Clamp((Landing - TakeOff) / (CruiseSpeed * TowedJumpTime), 0.08f, 0.35f);
+        (_moments, _momentWheels, _trailerMoments, _trailerWheels, _rises, _towedRises) = Record();
         Duration = _steps * Step;
         Restart();
     }
@@ -159,6 +170,9 @@ public sealed class BlueprintRide
 
     /// <summary>...and when something starts to be loaded on it.</summary>
     public static float Loading => LegsTo;
+
+    /// <summary>When it is in its place on it.</summary>
+    public static float InPlace => LoadTo;
 
     /// <summary>The straps over its load, from it down to the floor. Empty until it is strapped.</summary>
     public ReadOnlySpan<(Vector3 Load, Vector3 Floor)> Straps => _load != null && Time >= LoadTo ? _load.Straps : default;
@@ -198,6 +212,12 @@ public sealed class BlueprintRide
 
     /// <summary>Of the body over its rest, m.</summary>
     public float Height => _height;
+
+    /// <summary>The same for the middle of the vehicle, without the bumps: for a camera that goes along...</summary>
+    public float Rise => At(_rises);
+
+    /// <summary>...and for the middle of its trailer.</summary>
+    public float TowedRise => At(_towedRises);
 
     /// <summary>How far the cable is on its way to the anchor: 0 wound up, 1 hooked.</summary>
     public float CableReach { get; private set; }
@@ -273,13 +293,15 @@ public sealed class BlueprintRide
     public float GroundAt(float x, float z) => Track.Height(x, Distance - z);
 
     /// <summary>The whole ride, to go back to any moment of it.</summary>
-    private (Moment[] Moments, float[] Wheels, RideTrailer.State[] Trailer, float[] TrailerWheels) Record()
+    private (Moment[] Moments, float[] Wheels, RideTrailer.State[] Trailer, float[] TrailerWheels, float[] Rises, float[] TowedRises) Record()
     {
         Restart();
         var moments = new List<Moment>();
         var wheels = new List<float>();
         var trailer = new List<RideTrailer.State>();
         var trailerWheels = new List<float>();
+        var rises = new List<float>();
+        var towedRises = new List<float>();
         while (Laps < 2)
         {
             if (_steps % StepsPerMoment == 0)
@@ -295,6 +317,12 @@ public sealed class BlueprintRide
                 }
             }
 
+            if (_steps % RiseSteps == 0)
+            {
+                rises.Add(Vector3.Transform(_blueprint.Middle, BodyNow()).Y);
+                towedRises.Add(_trailer?.Height ?? 0f);
+            }
+
             Simulate();
             var running = Time >= EngineStart && (Laps == 0 || Place < EngineStop);
             var pushing = RideTrack.Smooth((Place - 60f) / 4f) * (1f - RideTrack.Smooth((Place - TakeOff) / 2f)); // Up the ramp.
@@ -305,32 +333,66 @@ public sealed class BlueprintRide
             }
         }
 
-        return ([.. moments], [.. wheels], [.. trailer], [.. trailerWheels]);
+        return ([.. moments], [.. wheels], [.. trailer], [.. trailerWheels], Smoothed(rises), Smoothed(towedRises));
+    }
+
+    /// <summary>Without its bumps: a mean over the moments around each, three times over.</summary>
+    private static float[] Smoothed(List<float> heights)
+    {
+        var from = heights.ToArray();
+        var to = new float[from.Length];
+        for (var pass = 0; pass < 3; pass++)
+        {
+            for (var i = 0; i < from.Length; i++)
+            {
+                var sum = 0f;
+                for (var k = -RiseBlur; k <= RiseBlur; k++)
+                {
+                    sum += from[Math.Clamp(i + k, 0, from.Length - 1)];
+                }
+
+                to[i] = sum / ((2 * RiseBlur) + 1);
+            }
+
+            (from, to) = (to, from);
+        }
+
+        return from;
+    }
+
+    private float At(float[] rises)
+    {
+        var at = Math.Clamp(Time / (Step * RiseSteps), 0f, rises.Length - 1);
+        var i = Math.Min((int)at, rises.Length - 2);
+        return float.Lerp(rises[i], rises[i + 1], at - i);
     }
 
     /// <summary>The start of a lap, to know where it flies.</summary>
     private (float TakeOff, float Landing) FindJump()
     {
-        var jump = (RideTrack.Lip, RideTrack.Lip + 2f); // Unless it flies.
+        var behind = _trailerStars ? Rig!.AxlesBehind + Rig.HitchPoint.Z : _pivot.Z;
+        var lip = RideTrack.Lip + (behind / Track.Scale);
+        var jump = (lip, lip + ShortestJump); // Unless it flies.
         Restart();
         var nose = 0f; // Where the front wheels left the ground.
         var from = 0f;
         var longest = 0f;
         var (rising, flying) = (false, false);
-        while (Laps == 0 && Place < RideTrack.Lip + 25f)
+        while (Laps == 0 && Place < RideTrack.Lip + 35f)
         {
             Simulate();
-            var up = _contacts[0] <= -_sags[0] && _contacts[1] <= -_sags[1];
+            var up = _trailerStars ? _trailer!.NoseUp : _contacts[0] <= -_sags[0] && _contacts[1] <= -_sags[1];
+            var off = _trailerStars ? _trailer!.Airborne : Airborne;
             nose = up && !rising ? Place : nose;
             rising = up;
-            if (Airborne != flying)
+            if (off != flying)
             {
-                flying = Airborne;
+                flying = off;
                 if (flying)
                 {
                     from = Place;
                 }
-                else if (Place - from > longest)
+                else if (Place - from > longest && Place > lip - 3f)
                 {
                     longest = Place - from;
                     jump = (nose, Place);
@@ -338,14 +400,14 @@ public sealed class BlueprintRide
             }
         }
 
-        return jump;
+        return Rig == null ? jump : (jump.Item1, MathF.Max(jump.Item2, jump.Item1 + ShortestJump));
     }
 
     private void Simulate()
     {
         // In the air, time slows down.
-        var slow = RideTrack.Smooth((Place - TakeOff + 1f) / 1.5f) * (1f - RideTrack.Smooth((Place - Landing + 0.6f) / 0.6f));
-        var step = Step * float.Lerp(1f, SlowMotion, slow);
+        var slow = RideTrack.Smooth((Place - TakeOff + 1f) / 1.5f) * (1f - RideTrack.Smooth((Place - Landing + 0.6f) / (Rig == null ? 0.6f : 1.6f)));
+        var step = Step * float.Lerp(1f, _slowMotion, slow);
         var time = _steps * Step;
         _steps++;
         _winching = _winch >= 0 && Laps == 0 ? RideTrack.Smooth((Place - 98f) / 6.5f) * (1f - RideTrack.Smooth((Place - CableIn) / 7f)) : 0f;

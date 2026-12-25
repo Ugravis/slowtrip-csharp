@@ -519,6 +519,7 @@
   "BlueprintVehicles": "Véhicules",
   "BlueprintTrailers": "Remorques",
   "BlueprintUnfold": "Déplier les systèmes",
+  "BlueprintNothingToUnfold": "Rien à déplier sur ce modèle",
   "BlueprintMaxLoad": "Charge max",
   "BlueprintTotalLength": "Longueur de l'ensemble",
   "BlueprintTotalMass": "Masse de l'ensemble"

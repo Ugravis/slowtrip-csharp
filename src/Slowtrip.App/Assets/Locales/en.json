@@ -519,6 +519,7 @@
   "BlueprintVehicles": "Vehicles",
   "BlueprintTrailers": "Trailers",
   "BlueprintUnfold": "Unfold systems",
+  "BlueprintNothingToUnfold": "Nothing to unfold on this model",
   "BlueprintMaxLoad": "Max load",
   "BlueprintTotalLength": "Overall length",
   "BlueprintTotalMass": "Overall mass"

@@ -66,6 +66,15 @@ internal sealed class RideTrailer
     /// <summary>As the lifts of its wheels, last step, not smoothed.</summary>
     public float[] Contacts { get; }
 
+    /// <summary>All its wheels are off the ground.</summary>
+    public bool Airborne { get; private set; }
+
+    /// <summary>Those of its first axle are.</summary>
+    public bool NoseUp => Contacts[0] <= -_sags[0] && Contacts[1] <= -_sags[1];
+
+    /// <summary>Of the middle of its body over the ground it stands on at rest, m.</summary>
+    public float Height => _state.Pitch == 0f && _at == _rig.HitchPoint ? 0f : Vector3.Transform(_rig.Trailer.Middle, _rig.Place(_at, _state.Pitch, _state.Roll)).Y;
+
     public State Now => _state with { At = _at };
 
     public void Restart()
@@ -74,6 +83,7 @@ internal sealed class RideTrailer
         _at = _rig.HitchPoint;
         Array.Clear(Shape.Lifts);
         Array.Clear(Contacts);
+        Airborne = false;
     }
 
     /// <param name="wheels">Its lifts, then its contacts.</param>
@@ -107,6 +117,7 @@ internal sealed class RideTrailer
         var axles = _rig.Trailer.Definition.Axles;
         var pitching = (Gravity + jolt) * _massArm;
         var rolling = 0f;
+        Airborne = true;
         var (sin, cos) = MathF.SinCos(_state.Pitch);
         for (var i = 0; i < wheels.Length; i++)
         {
@@ -117,6 +128,7 @@ internal sealed class RideTrailer
             var push = 0f;
             if (up > -_sags[i])
             {
+                Airborne = false;
                 var stop = axles[i / 2].Suspension.Travel - _sags[i];
                 var damping = 2f * DampingRatio * MathF.Sqrt(_springs[i]);
                 push = (_springs[i] * (up + _sags[i] + (MathF.Max(up - stop, 0f) * StopStiffness))) + (damping * (up - Contacts[i]) / step);

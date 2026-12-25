@@ -8,7 +8,8 @@ namespace Slowtrip.App.Gui;
 
 /// <summary>One vehicle on show: its hologram, the part of the window it stands in, what is pointed at. Allocates only when another vehicle comes on.</summary>
 /// <param name="smoke">For its exhausts when it is shown running; null for none.</param>
-internal sealed class BlueprintStage(Hologram hologram, Hologram? smoke = null)
+/// <param name="floor">Of the projector it stands on; null for none.</param>
+internal sealed class BlueprintStage(Hologram hologram, Hologram? smoke = null, Hologram? floor = null)
 {
     private const float FormingSpeed = 1.5f; // Heights of the vehicle per second.
     private const float EaseRate = 9f; // Per second.
@@ -25,6 +26,7 @@ internal sealed class BlueprintStage(Hologram hologram, Hologram? smoke = null)
     private readonly float[] _shown = new float[HologramRenderer.MaxParts]; // Eased, per part: how much it shows...
     private readonly float[] _pointed = new float[HologramRenderer.MaxParts]; // ...and whether it is pointed at.
     private readonly RidePuff[] _puffs = new RidePuff[RideSmoke.MaxPuffs];
+    private HologramMesh? _floorMesh; // The same for every vehicle.
     private RideSmoke? _smoke; // Null for a trailer.
     private HologramMesh? _smokeMesh; // The same for every vehicle.
     private float _smokeClock; // s.
@@ -64,6 +66,12 @@ internal sealed class BlueprintStage(Hologram hologram, Hologram? smoke = null)
     /// <summary>Vehicle space to that of the view: a trailer goes behind what tows it.</summary>
     public Matrix4x4 Placement { get; private set; } = Matrix4x4.Identity;
 
+    /// <summary>What its ramps add behind it, m: the floor grows that way.</summary>
+    public float Reach { get; set; }
+
+    /// <summary>How high it is off its place, m: on the floor of a trailer taken apart.</summary>
+    public float Raised { get; set; }
+
     /// <summary>What stands open, up or down.</summary>
     public BlueprintMotion Motion { get; set; }
 
@@ -90,6 +98,11 @@ internal sealed class BlueprintStage(Hologram hologram, Hologram? smoke = null)
             {
                 smoke.Visible = false;
             }
+
+            if (floor != null && !value)
+            {
+                floor.Visible = false;
+            }
         }
     }
 
@@ -105,7 +118,7 @@ internal sealed class BlueprintStage(Hologram hologram, Hologram? smoke = null)
             (_rig, _leads) = (rig, leads);
             _smoke = smoke != null && blueprint.Definition.Trailer == null ? new RideSmoke(blueprint.Definition.Engine.Exhaust) : null;
             (_on, _off) = (float.MaxValue, 0f);
-            _builder.Build(blueprint, _mesh, rig == null ? null : leads ? rig.Size : Vector3.Zero, rig?.Middle ?? default);
+            _builder.Build(blueprint, _mesh);
             hologram.SetMesh(_mesh);
             Array.Fill(_shown, 1f);
             Array.Clear(_pointed);
@@ -168,6 +181,33 @@ internal sealed class BlueprintStage(Hologram hologram, Hologram? smoke = null)
         hologram.Clip = alone ? new Vector4(0f, 0f, 1f, 1f) : Region / new Vector4(window.X, window.Y, window.X, window.Y);
         PlaceParts(1f - MathF.Exp(-EaseRate * dt), options, pose, highlight, alone ? 1f : ShortBeams, aside, ride);
         PlaceSmoke(dt, options, pose.Explode, ride == null);
+        PlaceFloor(ride == null && _leads);
+    }
+
+    private void PlaceFloor(bool shown)
+    {
+        if (floor == null)
+        {
+            return;
+        }
+
+        floor.Visible = shown;
+        if (!shown)
+        {
+            return;
+        }
+
+        if (_floorMesh == null)
+        {
+            FloorHologram.Build(_floorMesh = new HologramMesh());
+            floor.SetMesh(_floorMesh);
+        }
+
+        var middle = _rig?.Middle ?? Blueprint.Middle;
+        var radius = FloorHologram.RadiusFor((_rig?.Size ?? Blueprint.Size).Z) + (Reach * 0.5f);
+        floor.Frame = hologram.Frame;
+        floor.Clip = hologram.Clip;
+        FloorHologram.Place(middle, middle + new Vector3(0f, 0f, Reach * 0.5f), radius, BlueprintColors.Floor, 1f - (MathF.Min(View.Flatness, 1f) * 0.6f), floor.Parts);
     }
 
     /// <summary>Out of the exhausts while it is shown running; the film has its own.</summary>
@@ -254,6 +294,7 @@ internal sealed class BlueprintStage(Hologram hologram, Hologram? smoke = null)
                 ? Matrix4x4.CreateTranslation(-part.Center) * Matrix4x4.CreateFromAxisAngle(part.Axis, angle * part.Ratio) * Matrix4x4.CreateTranslation(part.Center) * move
                 : move;
             state.World *= ride != null ? ride.Parts[i] : Placement;
+            state.World.M42 += Raised;
             var color = Secondary ? BlueprintColors.Secondary : BlueprintColors.Of(part.Kind);
             var opacity = BlueprintColors.FaceOpacity(part.Kind);
             if (Live is { } live)
@@ -287,10 +328,5 @@ internal sealed class BlueprintStage(Hologram hologram, Hologram? smoke = null)
             state.Color = new Vector4(color, _shown[i]);
             state.State = new Vector4(_pointed[i], carries ? 1f : 0f, opacity, 0f);
         }
-
-        ref var floor = ref states[VehicleHologram.FloorPart(Blueprint)];
-        floor.World = Matrix4x4.Identity;
-        floor.Color = new Vector4(BlueprintColors.Floor, ride != null ? 0f : 1f - (MathF.Min(View.Flatness, 1f) * 0.6f));
-        floor.State = new Vector4(0f, 0f, 0f, 1f);
     }
 }

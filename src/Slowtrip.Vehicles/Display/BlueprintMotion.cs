@@ -27,6 +27,9 @@ public record struct BlueprintMotion
     /// <summary>Stands under the rear end of a floor: 0 raised, 1 on the ground.</summary>
     public float Stands;
 
+    /// <summary>Ramps from the floor up to the neck: 0 down, 1 folded over on the neck.</summary>
+    public float NeckRamps;
+
     /// <summary>Loading ramps: 0 stowed, 1 down on level ground.</summary>
     public float Ramps;
 }

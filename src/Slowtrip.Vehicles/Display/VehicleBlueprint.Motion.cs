@@ -35,6 +35,7 @@ public sealed partial class VehicleBlueprint
             InnerDoors = share,
             Ramps = share,
             Stands = share,
+            NeckRamps = share,
             PostDown = MathF.Max(motion.PostDown, share),
             HitchLift = motion.Hitched ? motion.HitchLift : lift * share,
         };
@@ -61,6 +62,10 @@ public sealed partial class VehicleBlueprint
                 var hung = Vehicle.StandTop(d.Chassis, 0).Y;
                 var raised = 1f - (Vehicle.StandRaisedFoot(d.Chassis) / hung);
                 return Matrix4x4.CreateScale(1f, float.Lerp(raised, 1f, motion.Stands), 1f, new Vector3(0f, hung, 0f));
+            case BlueprintPartKind.Ramp when motion.NeckRamps > 0f && part.Index >= 2:
+                var deck = d.Trailer!.Deck!;
+                var down = deck.NeckRampDown(d.Chassis);
+                return Between(deck.NeckRamp(d.Chassis, part.Index - 2, down), deck.NeckRamp(d.Chassis, part.Index - 2, float.Lerp(down, MathF.PI, motion.NeckRamps)));
             case BlueprintPartKind.Ramp when motion.Ramps > 0f && part.Index < 2:
                 return Between(RampAt(part.Index, 0f), RampAt(part.Index, motion.Ramps));
             case BlueprintPartKind.LandingLegs when part.Index == 0 && motion.LegsUp > 0f:

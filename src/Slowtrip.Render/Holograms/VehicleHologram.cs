@@ -11,16 +11,14 @@ namespace Slowtrip.Render.Holograms;
 
 /// <summary>
 /// Hologram geometry of a <see cref="VehicleBlueprint"/>: the same shapes as the vehicle in game, one hologram part
-/// per blueprint part, in the same order, then the projector's floor and the light of its lamps.
+/// per blueprint part, in the same order, then the light of its lamps.
 /// </summary>
 public sealed class VehicleHologram
 {
     private const int ScratchVertices = 40_000; // Largest part: a bogie's springs.
     private const int PipeSides = 12;
-    private const float GridCell = 1f; // m.
     private const float HeadReach = 6.5f; // m.
     private const float TailReach = 1.3f;
-    private const float Graduations = 0.35f; // m, round the floor.
 
     // Only tells the differential's faces from its axle's, drawn together (VehicleDevRenderer.AddAxle).
     private static readonly Vector3 DifferentialMark = new(1f, 0f, 1f);
@@ -33,23 +31,13 @@ public sealed class VehicleHologram
     private readonly PropVertex[] _solid = new PropVertex[ScratchVertices];
     private readonly PropVertex[] _shell = new PropVertex[ScratchVertices];
 
-    /// <summary>Hologram part of the floor of <paramref name="blueprint"/>.</summary>
-    public static int FloorPart(VehicleBlueprint blueprint) => blueprint.Parts.Length;
+    /// <summary>Hologram part of the beams of the headlamps of <paramref name="blueprint"/>...</summary>
+    public static int HeadBeams(VehicleBlueprint blueprint) => blueprint.Parts.Length;
 
-    /// <summary>The beams of its headlamps...</summary>
-    public static int HeadBeams(VehicleBlueprint blueprint) => blueprint.Parts.Length + 1;
+    /// <summary>...and of the glow of its tail lamps.</summary>
+    public static int TailBeams(VehicleBlueprint blueprint) => blueprint.Parts.Length + 1;
 
-    /// <summary>...and the glow of its tail lamps.</summary>
-    public static int TailBeams(VehicleBlueprint blueprint) => blueprint.Parts.Length + 2;
-
-    /// <summary>Across the projector's floor with its graduations, m.</summary>
-    public static float FloorDiameter(VehicleBlueprint blueprint) => 2f * (FloorRadius(blueprint.Size) + Graduations);
-
-    private static float FloorRadius(Vector3 size) => MathF.Ceiling(size.Z + 1.2f) * 0.5f;
-
-    /// <param name="floorSize">Of what stands on its floor, width, height and length; null for the vehicle alone, zero for no floor.</param>
-    /// <param name="floorMiddle">Of the floor.</param>
-    public void Build(VehicleBlueprint blueprint, HologramMesh mesh, Vector3? floorSize = null, Vector3 floorMiddle = default)
+    public void Build(VehicleBlueprint blueprint, HologramMesh mesh)
     {
         mesh.Clear();
         var d = blueprint.Definition;
@@ -61,11 +49,6 @@ public sealed class VehicleHologram
         for (var a = 0; a < d.Axles.Length; a++)
         {
             AddAxle(mesh, blueprint, a);
-        }
-
-        if (floorSize != Vector3.Zero)
-        {
-            AddFloor(mesh, FloorPart(blueprint), FloorRadius(floorSize ?? blueprint.Size), floorSize == null ? blueprint.Middle : floorMiddle);
         }
 
         if (d.Trailer == null)
@@ -651,26 +634,5 @@ public sealed class VehicleHologram
     {
         var (sin, cos) = MathF.SinCos(MathF.Tau * step / steps);
         return new Vector3(0f, cos, sin);
-    }
-
-    /// <summary>A round grid of 1 m squares, in a graduated ring.</summary>
-    private static void AddFloor(HologramMesh mesh, int part, float radius, Vector3 middle)
-    {
-        for (var x = GridCell * MathF.Ceiling((-radius + 0.1f) / GridCell); x < radius - 0.1f; x += GridCell)
-        {
-            var reach = MathF.Sqrt((radius * radius) - (x * x));
-            var brightness = x == 0f ? 0.45f : 0.2f;
-            mesh.AddLine(part, middle + new Vector3(x, 0f, -reach), middle + new Vector3(x, 0f, reach), brightness);
-            mesh.AddLine(part, middle + new Vector3(-reach, 0f, x), middle + new Vector3(reach, 0f, x), brightness);
-        }
-
-        mesh.AddCircle(part, middle, Vector3.UnitY, radius, 96, 0.9f);
-        mesh.AddCircle(part, middle, Vector3.UnitY, radius + Graduations, 96, 0.35f);
-        for (var i = 0; i < 72; i++)
-        {
-            var (sin, cos) = MathF.SinCos(MathF.Tau * i / 72f);
-            var out0 = new Vector3(sin, 0f, cos);
-            mesh.AddLine(part, middle + (out0 * (radius + 0.05f)), middle + (out0 * (radius + (i % 6 == 0 ? Graduations : 0.18f))), i % 6 == 0 ? 0.8f : 0.4f);
-        }
     }
 }

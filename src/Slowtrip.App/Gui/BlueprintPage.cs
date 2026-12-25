@@ -61,10 +61,10 @@ public sealed class BlueprintPage : IDisposable
     public BlueprintPage(GpuContext gpu)
     {
         _filter = new BlueprintFilter(_catalog);
-        _holograms = new HologramRenderer(gpu, count: 7);
+        _holograms = new HologramRenderer(gpu, count: 9);
         _film = new BlueprintFilm(_holograms[2], _holograms[3]);
-        _main = new BlueprintStage(_holograms[0], _holograms[5]);
-        _beside = new BlueprintStage(_holograms[1], _holograms[6]);
+        _main = new BlueprintStage(_holograms[0], _holograms[5], _holograms[7]);
+        _beside = new BlueprintStage(_holograms[1], _holograms[6], _holograms[8]);
         _loaded = new BlueprintStage(_holograms[4]) { Secondary = true };
         _blueprints = new VehicleBlueprint?[_catalog.All.Length];
         _partners = new int[_catalog.All.Length];
@@ -253,13 +253,15 @@ public sealed class BlueprintPage : IDisposable
         if (_beside.Visible)
         {
             _beside.View.Share(_main.View);
-            _beside.Update(dt, shown, _pose, 0UL, alone: true, ride: body == ride.Driven ? ride.Towed : ride.Driven);
+            var whole = _pose with { Explode = 0f }; // Only the star comes apart, in its own jump.
+            _beside.Update(dt, shown, whole, 0UL, alone: true, ride: body == ride.Driven ? ride.Towed : ride.Driven);
         }
 
         if (_loaded.Visible)
         {
             _loaded.View.Share(_main.View);
-            _loaded.Update(dt, shown, _pose, 0UL, alone: true, ride: ride.Loaded);
+            _loaded.Raised = _film.LoadRaised;
+            _loaded.Update(dt, shown, _pose with { Explode = 0f }, 0UL, alone: true, ride: ride.Loaded);
         }
     }
 
@@ -357,7 +359,7 @@ public sealed class BlueprintPage : IDisposable
         // Side by side or one over the other, whichever shows them larger; as close as their floors allow.
         var other = BlueprintStage.Size(_beside.Blueprint.Size + Ramps(_beside), _pose.Explode);
         var level = MathF.Max(size.Y, other.Y); // On the same ground.
-        var (floorA, floorB) = (VehicleHologram.FloorDiameter(_main.Blueprint), VehicleHologram.FloorDiameter(_beside.Blueprint));
+        var (floorA, floorB) = (Floor(_main), Floor(_beside));
         var a = view.Extent(size with { Y = level }, margin, floorA);
         var b = view.Extent(other with { Y = level }, margin, floorB);
         var gap = UiTheme.Scaled(ComparedGap);
@@ -403,6 +405,9 @@ public sealed class BlueprintPage : IDisposable
             stage.View.Place((_rig?.Middle ?? stage.Blueprint.Middle) + (Ramps(stage) * 0.5f) + new Vector3(0f, height * 0.5f, 0f), _scale, stage.Center, window);
         }
     }
+
+    /// <summary>Across the floor of one alone, m.</summary>
+    private float Floor(BlueprintStage stage) => (2f * (FloorHologram.RadiusFor(stage.Blueprint.Size.Z) + FloorHologram.Graduations)) + Ramps(stage).Z;
 
     /// <summary>What the ramps of a trailer add to the length on stage, as they come down.</summary>
     private Vector3 Ramps(BlueprintStage stage) => new(0f, 0f, (_rig?.Trailer ?? stage.Blueprint).RampReach * _pose.Unfold);
@@ -621,8 +626,14 @@ public sealed class BlueprintPage : IDisposable
             Set(_beside);
         }
 
-        void Set(BlueprintStage stage) => stage.Motion = stage.Blueprint.Unfolded(
-            stage.Blueprint == _rig?.Trailer ? _rig.TrailerMotion : stage.Blueprint == _rig?.Tow ? _rig.TowMotion : default, _pose.Unfold);
+        void Set(BlueprintStage stage)
+        {
+            var hitched = stage.Blueprint == _rig?.Trailer ? _rig.TrailerMotion : stage.Blueprint == _rig?.Tow ? _rig.TowMotion : default;
+            var motion = stage.Blueprint.Unfolded(hitched, _pose.Unfold);
+            motion.LegsUp = MathF.Max(motion.LegsUp, _pose.Flow); // As if towed.
+            stage.Motion = motion;
+            stage.Reach = Ramps(stage).Z;
+        }
     }
 
     private void Show(BlueprintStage stage, int index)
