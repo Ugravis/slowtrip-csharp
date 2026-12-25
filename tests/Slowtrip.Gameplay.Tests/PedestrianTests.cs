@@ -39,6 +39,19 @@ public class PedestrianTests
     }
 
     [Fact]
+    public void Carried_MovesByJustThat_AndTheEyeFollowsSmoothly()
+    {
+        var p = OnGround(Vector3.Zero);
+        p.Carry(new Vector3(0.1f, 0f, 0.2f));
+        p.Step(Dt, Flat, []);
+        Assert.Equal(new Vector3(0.1f, 0f, 0.2f), p.Position);
+        Assert.Equal(0.05f, p.InterpolatedEye(0.5f).X, precision: 4);
+        Assert.Equal(Vector3.Zero, p.Velocity);
+        p.Step(Dt, Flat, []);
+        Assert.Equal(0.1f, p.Position.X, precision: 5);
+    }
+
+    [Fact]
     public void Running_IsFasterThanWalking_AndCrouching_Slower()
     {
         var run = OnGround(Vector3.Zero);

@@ -18,10 +18,13 @@ public readonly record struct PedestrianInput(Vector2 Move, float Yaw, bool Run,
 public sealed class Pedestrian
 {
     private const float VerticalEpsilon = 0.01f;
+    private const float OnTop = 0.9f; // Cosine: a contact on the top face of stairs, not on their edges.
+    private const float SteepestStairs = 0.35f; // Upright share of their normal.
 
     private Vector3 _previousPosition;
     private float _previousHeight;
     private bool _jumpRequested;
+    private Vector3 _carried;
 
     public Pedestrian(PedestrianSettings settings)
     {
@@ -55,7 +58,11 @@ public sealed class Pedestrian
         Height = _previousHeight = Settings.Height;
         Grounded = false;
         _jumpRequested = false;
+        _carried = Vector3.Zero;
     }
+
+    /// <summary>What they stand in moved by <paramref name="displacement"/>: the next step takes them along.</summary>
+    public void Carry(Vector3 displacement) => _carried += displacement;
 
     /// <summary>Jumps on the next step, if standing on something then.</summary>
     public void RequestJump() => _jumpRequested = true;
@@ -76,6 +83,8 @@ public sealed class Pedestrian
         var s = Settings;
         _previousPosition = Position;
         _previousHeight = Height;
+        Position += _carried;
+        _carried = Vector3.Zero;
         var input = Input;
 
         Height = MoveTowards(Height, input.Crouch ? s.CrouchHeight : s.Height, s.CrouchRate * dt);
@@ -177,14 +186,21 @@ public sealed class Pedestrian
                     continue;
                 }
 
-                feet += normal * depth;
                 var into = Vector3.Dot(velocity, normal);
+                if (normal.Y >= (box.Stairs && Vector3.Dot(normal, box.Axis(1)) > OnTop ? SteepestStairs : minUp))
+                {
+                    // Something to stand on: it holds them up, and never makes them slide.
+                    feet.Y += depth / normal.Y;
+                    velocity.Y = into < 0f ? MathF.Min(velocity.Y - (into / normal.Y), 0f) : velocity.Y;
+                    supported = true;
+                    continue;
+                }
+
+                feet += normal * depth;
                 if (into < 0f)
                 {
                     velocity -= normal * into;
                 }
-
-                supported |= normal.Y >= minUp;
             }
         }
 
