@@ -3,6 +3,7 @@ using Slowtrip.Physics;
 using Slowtrip.Sim.Cargo;
 using Slowtrip.Sim.Terrain;
 using Slowtrip.Vehicles.Definitions;
+using Slowtrip.Vehicles.Interiors;
 using Slowtrip.Vehicles.Winching;
 
 namespace Slowtrip.Vehicles.Simulation;
@@ -56,6 +57,10 @@ public sealed partial class Vehicle
     private readonly UnderbodyContact[] _underbodyContacts;
     private readonly ColliderBox[] _underbodyColliders;
     private readonly Winch[] _winches;
+    private readonly LeafTest? _doorMeets;
+    private readonly (int Door, int Leaf, PhysicsBody Proxy)[] _doorProxies = [];
+    private Vector3 _doorVelocity; // Of the body at the last step, for its doors.
+    private const float MostJolt = 60f; // m/s² its doors feel, at most.
     private float _tirePressureTarget = Simulation.TirePressure.Reference;
     private readonly TireContact[] _tires; // Per wheel, this step: what its tire meets.
     private readonly TireGrip[] _grip = new TireGrip[Enum.GetValues<SurfaceKind>().Length]; // At the current pressure, per SurfaceKind.
@@ -145,6 +150,13 @@ public sealed partial class Vehicle
             StowRamps();
         }
 
+        if (definition.Interior != null)
+        {
+            Interior = new VehicleInterior(definition);
+            _doorMeets = DoorTest(world);
+            _doorProxies = DoorProxies(world);
+        }
+
         ResetCargo();
         Teleport(position, rotation);
         PlacePlatforms();
@@ -154,9 +166,104 @@ public sealed partial class Vehicle
 
     /// <summary>
     /// Collision shape, in vehicle space: the lower body (full length, up to the belt line) then the
-    /// cab on top of it, then the other boxes of the body. The same boxes for the physics and for people on foot.
+    /// cab on top of it, then the other boxes of the body. People on foot meet <see cref="WalkColliders"/>.
     /// </summary>
     public ReadOnlySpan<ColliderBox> Colliders => _colliders;
+
+    /// <summary>What stops people on foot, in vehicle space: <see cref="Colliders"/>, or the walls, doors and furniture of an <see cref="Interior"/>. Always as many.</summary>
+    public ReadOnlySpan<ColliderBox> WalkColliders => Interior != null ? Interior.Boxes : _colliders;
+
+    /// <summary>Doors, lights and taps of a body people walk in; null for others.</summary>
+    public VehicleInterior? Interior { get; }
+
+    /// <summary>Someone whose feet are at <paramref name="feet"/>, world space, stands in its <see cref="Interior"/>.</summary>
+    public bool Holds(Vector3 feet) => Definition.Interior is { } room && room.Contains(ToLocal(feet));
+
+    /// <summary>World point in vehicle space, at the last step.</summary>
+    public Vector3 ToLocal(Vector3 point) => Vector3.Transform(point - Body.Position, Quaternion.Conjugate(Body.Rotation));
+
+    /// <summary>One step of the doors. Cheap when nothing moves. Allocates once when a sliding door has come to rest: it is then part of the body's shape.</summary>
+    /// <param name="feet">Of someone on foot, world space, that doors do not close on; null for nobody.</param>
+    public void StepInterior(float dt, Vector3? feet)
+    {
+        if (Interior == null)
+        {
+            return;
+        }
+
+        Interior.HoldGoods(Cargo.VolumeShare);
+        // Loose things feel the vehicle's jolts the other way. The leaves' weight is on their hinges.
+        var velocity = Body.LinearVelocity;
+        var jolt = (_doorVelocity - velocity) / dt;
+        _doorVelocity = velocity;
+        jolt *= MathF.Min(MostJolt / MathF.Max(jolt.Length(), 1e-3f), 1f);
+        Interior.Step(dt, ForwardSpeed, feet is { } at ? ToLocal(at) : null, _doorMeets, Vector3.Transform(jolt, Quaternion.Conjugate(Body.Rotation)));
+        PushProps(dt);
+        if (Interior.TakeSolidChange())
+        {
+            PhysicsWorld.SetColliders(Body, [.. _colliders, .. Interior.SolidLeaves()], _wheelColliders);
+        }
+    }
+
+    /// <summary>Hinged leaves that stand open push loose props, which no door gives way to.</summary>
+    private void PushProps(float dt)
+    {
+        for (var i = 0; i < _doorProxies.Length; i++)
+        {
+            var (door, leaf, proxy) = _doorProxies[i];
+            var open = Interior!.Open(door, leaf, 1f);
+            if (open == 0f)
+            {
+                proxy.Leave();
+                continue;
+            }
+
+            if (proxy.InWorld && !Body.IsActive && !Interior.Moving)
+            {
+                continue;
+            }
+
+            var box = DoorShape.Leaf(Definition, Definition.Interior!.Doors[door], leaf, open);
+            var position = Body.Position + Vector3.Transform(box.Center, Body.Rotation);
+            var rotation = Body.Rotation * box.Rotation;
+            if (proxy.InWorld)
+            {
+                proxy.MoveKinematic(position, rotation, dt);
+            }
+            else
+            {
+                proxy.Carry(position, rotation);
+                proxy.Return(Vector3.Zero, Vector3.Zero);
+            }
+        }
+    }
+
+    private (int Door, int Leaf, PhysicsBody Proxy)[] DoorProxies(PhysicsWorld world)
+    {
+        var proxies = new List<(int, int, PhysicsBody)>();
+        var doors = Definition.Interior!.Doors;
+        for (var i = 0; i < doors.Length; i++)
+        {
+            for (var leaf = 0; doors[i].Kind == DoorKind.HingedPair && leaf < doors[i].LeafCount; leaf++)
+            {
+                var proxy = world.CreateWheelProxy([new ColliderBox(Vector3.Zero, DoorShape.Leaf(Definition, doors[i], leaf, 0f).HalfExtents)], Body.Position, Body.Rotation);
+                proxy.Leave();
+                proxies.Add((i, leaf, proxy));
+            }
+        }
+
+        return [.. proxies];
+    }
+
+    /// <summary>Its doors meet the world and other vehicles.</summary>
+    private LeafTest DoorTest(PhysicsWorld world)
+    {
+        const float Margin = 0.01f;
+        var doors = Definition.Interior!.Doors;
+        var probes = Array.ConvertAll(doors, door => world.CreateBoxProbe(DoorShape.Leaf(Definition, door, 0, 0f).HalfExtents + new Vector3(Margin)));
+        return (int door, int leaf, in ColliderBox box) =>
+            world.Overlaps(probes[door], Body.Position + Vector3.Transform(box.Center, Body.Rotation), Body.Rotation * box.Rotation, Body, StrappedTo?.Body);
+    }
 
     /// <summary>One box per wheel at ride height, in vehicle space: what pushes loose props and stops other vehicles.</summary>
     public ReadOnlySpan<ColliderBox> WheelColliders => _wheelColliders;
@@ -401,6 +508,7 @@ public sealed partial class Vehicle
         FuelRate = 0f;
         Repair();
         ResetCargo();
+        Interior?.Reset();
         StowRamps();
         HeadlightsOn = false;
         _driveline = InitialDriveline;

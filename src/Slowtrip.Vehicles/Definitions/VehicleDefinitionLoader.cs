@@ -33,6 +33,7 @@ public static class VehicleDefinitionLoader
         }
 
         ValidateBody(d);
+        ValidateInterior(d);
         ValidateTowing(d);
         ValidateHitches(d);
         ValidateAxles(d);
@@ -121,6 +122,67 @@ public static class VehicleDefinitionLoader
             if (box.Length <= 0f || box.Width <= 0f || box.Bottom < 0f || box.Top <= box.Bottom)
             {
                 throw new InvalidDataException($"{d.Id}: body boxes need a positive length and width, and 0 <= bottom < top.");
+            }
+        }
+    }
+
+    /// <summary>A room within the body, its doors in the walls, one a wall, and everything in it.</summary>
+    private static void ValidateInterior(VehicleDefinition d)
+    {
+        const float Tolerance = 1e-3f;
+        if (d.Interior is not { } room)
+        {
+            return;
+        }
+
+        var c = d.Chassis;
+        var rear = c.BodyForward - (c.Length * 0.5f);
+        var front = c.BodyForward + c.CabForward + (c.CabLength * 0.5f);
+        if (d.Trailer != null || c.Boxes.Length > 0 || c.BareFrame > 0f || room.Floor <= c.CollisionBottom || room.Ceiling <= room.Floor || room.Ceiling >= c.Height
+            || room.HalfWidth <= 0f || room.HalfWidth >= d.CabHalfWidth || room.Rear <= rear || room.Front <= room.Rear || room.Front >= front
+            || MathF.Abs(c.BodyForward + c.CabForward - (c.CabLength * 0.5f) - rear) > 0.01f)
+        {
+            throw new InvalidDataException($"{d.Id}: an interior needs a plain body whose cab goes back to its rear end, and a room within the cab, over collisionBottom.");
+        }
+
+        if (!room.Contains(new Vector3(room.Standing.Offset, room.Floor, -room.Standing.Forward)))
+        {
+            throw new InvalidDataException($"{d.Id}: interior.standing must be in the room.");
+        }
+
+        foreach (var door in room.Doors)
+        {
+            var side = door.Kind switch
+            {
+                DoorKind.Sliding => door.Side is VehicleSide.Left or VehicleSide.Right,
+                DoorKind.HingedPair => door.Side == VehicleSide.Rear && door.Width * 0.5f < room.HalfWidth,
+                _ => MathF.Abs(door.Offset) < room.HalfWidth,
+            };
+            var along = door.Kind == DoorKind.HingedPair
+                || (door.Forward + (door.Width * 0.5f) <= room.Front && door.Forward - (door.Width * 0.5f) >= room.Rear);
+            var pane = door.Window is not { } glass || (glass.Bottom > room.Floor && glass.Top > glass.Bottom && glass.Top < door.Top && glass.Margin >= 0f && glass.Margin * 2f < door.Width / door.LeafCount);
+            if (!side || !along || !pane || door.Width <= 0f || door.Top <= room.Floor || door.Top > room.Ceiling || (door.WalkUp && !door.IsExterior)
+                || (door.IsExterior && Array.FindAll(room.Doors, o => o.IsExterior && o.Side == door.Side).Length > 1))
+            {
+                throw new InvalidDataException($"{d.Id}: a {door.Kind} door does not fit: a sliding one goes in a side wall, a hinged pair in the rear one, one door a wall, a hinged one inside without walkUp.");
+            }
+        }
+
+        foreach (var window in room.Windows)
+        {
+            if (window.Side is not (VehicleSide.Left or VehicleSide.Right) || window.Bottom < c.BeltHeight || window.Top <= window.Bottom || window.Top > c.Height)
+            {
+                throw new InvalidDataException($"{d.Id}: windows go in a side wall, between beltHeight and the roof.");
+            }
+        }
+
+        foreach (var piece in room.Furniture)
+        {
+            var half = piece.HalfExtents;
+            if (half.X <= 0f || half.Y <= 0f || half.Z <= 0f || piece.Bottom < room.Floor - Tolerance || piece.Top > room.Ceiling + Tolerance
+                || MathF.Abs(piece.Offset) + half.X > room.HalfWidth + Tolerance || piece.Forward + half.Z > room.Front + Tolerance || piece.Forward - half.Z < room.Rear - Tolerance)
+            {
+                throw new InvalidDataException($"{d.Id}: the {piece.Kind} at {piece.Forward} m must stay within the room.");
             }
         }
     }

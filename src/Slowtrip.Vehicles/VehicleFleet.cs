@@ -308,6 +308,9 @@ public sealed class VehicleFleet
         return -1;
     }
 
+    /// <summary>Feet of whoever walks about, world space: doors do not close on them. Null for nobody.</summary>
+    public Vector3? Walker { get; set; }
+
     /// <summary>One fixed step: cables, vehicle forces, physics, pose snapshots.</summary>
     public void Tick(float dt)
     {
@@ -323,6 +326,7 @@ public sealed class VehicleFleet
         foreach (var vehicle in _all)
         {
             vehicle.EndStep();
+            vehicle.StepInterior(dt, Walker);
         }
     }
 
