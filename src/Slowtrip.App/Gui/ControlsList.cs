@@ -70,6 +70,8 @@ public static unsafe class ControlsList
                 Row(Key(keys, SDL_Scancode.SDL_SCANCODE_R), TextId.ControlRecover);
                 Row("Tab"u8, TextId.ControlVehicle);
                 Row(Key(keys, SDL_Scancode.SDL_SCANCODE_G), TextId.ControlTrailer);
+                Row(Key(keys, SDL_Scancode.SDL_SCANCODE_K), TextId.ControlRamps);
+                Row(Key(keys, SDL_Scancode.SDL_SCANCODE_J), TextId.ControlStraps);
                 Row(Key(keys, SDL_Scancode.SDL_SCANCODE_E), TextId.FuelPumpFill);
                 Row(Key(keys, SDL_Scancode.SDL_SCANCODE_E), TextId.RepairVehicle);
                 Row(Key(keys, SDL_Scancode.SDL_SCANCODE_E), TextId.CargoOpen);
@@ -90,6 +92,8 @@ public static unsafe class ControlsList
                 Group(TextId.GroupVehicle);
                 Row(Key(keys, SDL_Scancode.SDL_SCANCODE_E), TextId.InteractDrive);
                 Row("Tab"u8, TextId.ControlVehicle);
+                Row(Key(keys, SDL_Scancode.SDL_SCANCODE_K), TextId.ControlRamps);
+                Row(Key(keys, SDL_Scancode.SDL_SCANCODE_J), TextId.ControlStraps);
                 Group(TextId.GroupCamera);
                 Row(Key(keys, SDL_Scancode.SDL_SCANCODE_F), TextId.CameraFly);
                 break;

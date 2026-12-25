@@ -4,7 +4,7 @@ using Slowtrip.App.Platform;
 
 using Slowtrip.Sim.Terrain;
 
-// Usage: slowtrip [--play] [--map lab|world] [--benchmark <seconds>] [--seed <n>] [--chunks] [--colliders] [--quick-menu] [--winch] [--cargo] [--vehicle <id>] [--trailer <id>] [--engine] [--anchors]
+// Usage: slowtrip [--play] [--map lab|world] [--benchmark <seconds>] [--seed <n>] [--chunks] [--colliders] [--quick-menu] [--winch] [--cargo] [--vehicle <id>] [--trailer <id>] [--load <id>[,<id>...]] [--ramps] [--engine] [--anchors]
 //   --play:      starts in game, skipping the start menu (implied by --benchmark; Debug: see DevSettings).
 //   --map:       map a game starts on: lab (flat grey grid, default) or world (procedural relief).
 //   --benchmark: runs uncapped (no VSync) for N seconds, then prints frame statistics.
@@ -17,6 +17,8 @@ using Slowtrip.Sim.Terrain;
 //   --cargo:     starts at the Lab's supply depot, half loaded, with the cargo panel open.
 //   --vehicle:   starts in that vehicle (file name in Assets/Vehicles).
 //   --trailer:   starts with that trailer attached (file name in Assets/Trailers).
+//   --load:      with those vehicles strapped on that trailer, when it carries vehicles.
+//   --ramps:     with the ramps of that trailer coming down.
 //   --engine:    starts with the ignition on: starter, then the engine idling and its smoke.
 //   --anchors:   starts with the winch anchors' verdicts visible (same as F8).
 //   --view:      starts in a terrain view: normal, biomes, altitude or slope (same as F4).
@@ -33,6 +35,7 @@ var benchmarkSeconds = 0.0;
 ulong? seedArg = null;
 string? startVehicle = null;
 string? startTrailer = null;
+string[] startLoaded = [];
 var map = MapKind.Lab;
 var view = Slowtrip.Render.Terrain.TerrainViewMode.Normal;
 for (var i = 0; i < args.Length - 1; i++)
@@ -56,6 +59,10 @@ for (var i = 0; i < args.Length - 1; i++)
     else if (args[i] == "--trailer")
     {
         startTrailer = args[i + 1];
+    }
+    else if (args[i] == "--load")
+    {
+        startLoaded = args[i + 1].Split(',');
     }
     else if (args[i] == "--seed")
     {
@@ -85,6 +92,8 @@ var options = new GameOptions(map, seed)
     StartAtCargo = args.Contains("--cargo"),
     StartVehicle = startVehicle,
     StartWithTrailer = startTrailer,
+    StartLoaded = startLoaded,
+    StartWithRamps = args.Contains("--ramps"),
     StartEngine = args.Contains("--engine"),
     View = view,
     Contours = args.Contains("--contours"),

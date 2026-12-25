@@ -50,7 +50,6 @@ internal enum BlueprintSort
 /// <summary>Which vehicles of the list show, and in what order: words of their name, their traits, a sort. Allocation-free after construction.</summary>
 internal sealed class BlueprintFilter
 {
-    private const float HeavyMass = 3500f; // kg: the limit of a car licence.
 
     /// <summary>Traits by what they are about: any of those picked in a group, in every group.</summary>
     private static readonly BlueprintTraits[] Groups =
@@ -159,7 +158,7 @@ internal sealed class BlueprintFilter
 
     internal static BlueprintTraits TraitsOf(VehicleDefinition d)
     {
-        var heavy = d.Mass >= HeavyMass;
+        var heavy = d.Mass >= VehicleDefinition.HeavyMass;
         var ladder = d.Chassis.LadderFrame;
         var traits = heavy ? BlueprintTraits.Truck | BlueprintTraits.Heavy : BlueprintTraits.Light | (ladder ? BlueprintTraits.OffRoad : BlueprintTraits.Car);
         traits |= ladder ? BlueprintTraits.Ladder : BlueprintTraits.Unibody;

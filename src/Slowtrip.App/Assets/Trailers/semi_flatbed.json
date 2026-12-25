@@ -1,0 +1,44 @@
+// Flatbed equipment semi-trailer, high and leaf-sprung to follow a tractor off the road. Ramps slide out from under its floor. For a high fifth wheel.
+{
+  "id": "semi_flatbed",
+  "nameKey": "TrailerSemiFlatbed",
+  "mass": 7200,
+  "chassis": {
+    "length": 13.6, "width": 2.54, "collisionBottom": 1.3, "bodyForward": 2.5,
+    "centerOfMassHeight": 1.1, "centerOfMassForward": 1.8,
+    "beltHeight": 1.5, "height": 2.4,
+    // The headboard.
+    "boxes": [{ "length": 0.08, "width": 2.5, "bottom": 1.5, "top": 2.4, "forward": 9.26 }],
+    "ladderFrame": true, "dragArea": 3.5
+  },
+  "trailer": {
+    "coupling": "HighKingpin", "couplerHeight": 1.3, "couplerForward": 7.7, "body": "Deck",
+    "legs": { "offset": 0.9, "forward": 5.3, "raisedHeight": 0.6, "top": 1.3 },
+    "deck": {
+      "maxWeight": 30000,
+      "ramps": { "stow": "Under", "length": 5.4, "width": 0.8, "offset": 0.86, "thickness": 0.08 }
+    }
+  },
+  "lights": { "tail": { "offset": 1.05, "height": 1.15, "forward": -4.305, "width": 0.32 } },
+  "winches": [{ "side": "Rear", "height": 1.68, "forward": 9.0, "pull": 120000, "cableLength": 35, "reelSpeed": 0.6 }],
+  "towPoints": [{ "side": "Rear", "height": 1.4, "forward": -4.3 }],
+  "axles": [
+    {
+      "forward": 1.36, "track": 2.0, "brakeTorque": 11000, "handbrakeTorque": 9000, "ratedLoad": 10000,
+      "suspension": { "kind": "SolidAxle", "spring": "Leaf", "stiffness": 260000, "damping": 14000, "travel": 0.24, "rollCenterHeight": 0.9, "springTrack": 1.0, "leafLength": 1.15, "leafWidth": 0.1, "antiRoll": 150000 },
+      "wheel": { "radius": 0.54, "width": 0.52, "inertia": 26, "rimRadius": 0.29 }
+    },
+    {
+      "forward": 0, "track": 2.0, "brakeTorque": 11000, "handbrakeTorque": 9000, "ratedLoad": 10000,
+      "suspension": { "kind": "SolidAxle", "spring": "Leaf", "stiffness": 260000, "damping": 14000, "travel": 0.24, "rollCenterHeight": 0.9, "springTrack": 1.0, "leafLength": 1.15, "leafWidth": 0.1, "antiRoll": 150000 },
+      "wheel": { "radius": 0.54, "width": 0.52, "inertia": 26, "rimRadius": 0.29 }
+    },
+    {
+      "forward": -1.36, "track": 2.0, "brakeTorque": 11000, "handbrakeTorque": 9000, "ratedLoad": 10000,
+      "suspension": { "kind": "SolidAxle", "spring": "Leaf", "stiffness": 260000, "damping": 14000, "travel": 0.24, "rollCenterHeight": 0.9, "springTrack": 1.0, "leafLength": 1.15, "leafWidth": 0.1, "antiRoll": 150000 },
+      "wheel": { "radius": 0.54, "width": 0.52, "inertia": 26, "rimRadius": 0.29 }
+    }
+  ],
+  "handling": { "rollAssist": 0.5 },
+  "tire": { "lateralStiffness": 18, "ratedDeflection": 0.035, "treadDepth": 0.02 }
+}

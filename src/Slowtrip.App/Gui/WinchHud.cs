@@ -135,7 +135,7 @@ public static unsafe class WinchHud
         var right = min.X + width - padding;
         var y = min.Y + padding;
         ImGui.SetCursorScreenPos(new Vector2(left, y));
-        var side = winch.Definition.Side == VehicleSide.Front ? TextId.WinchFront : TextId.WinchRear;
+        var side = winch.Vehicle.IsTrailer ? TextId.WinchTrailer : winch.Definition.Side == VehicleSide.Front ? TextId.WinchFront : TextId.WinchRear;
         if (hooked)
         {
             draw.AddRectFilled(min, new Vector2(min.X + width, y + row + (gap * 0.5f)), HookedHeadU32, UiTheme.Scaled(5f), ImDrawFlags.RoundCornersTop);

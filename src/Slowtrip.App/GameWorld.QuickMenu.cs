@@ -122,11 +122,35 @@ public sealed unsafe partial class GameWorld
         }
         else
         {
+            AddDeckOptions(ref content);
             content.Add(QuickAction.Fly);
             content.Add(QuickAction.NextVehicle);
         }
 
         return content;
+    }
+
+    private void AddDeckOptions(ref QuickMenuContent content)
+    {
+        if (DeckInReach is not { } deck)
+        {
+            return;
+        }
+
+        if (_active.Fleet.CanMoveRamps(deck))
+        {
+            content.Add(QuickAction.Ramps, RampsAreDown(deck));
+        }
+
+        if (_active.Fleet.CanMoveNeckRamps(deck))
+        {
+            content.Add(QuickAction.NeckRamps, deck.NeckRampsFolded);
+        }
+
+        if (_active.Fleet.CanToggleStraps(deck))
+        {
+            content.Add(QuickAction.Straps, WouldUnstrap(deck));
+        }
     }
 
     private void AddVehicleOptions(ref QuickMenuContent content)
@@ -159,10 +183,11 @@ public sealed unsafe partial class GameWorld
             content.Add(QuickAction.Trailer, vehicle.Trailer != null);
         }
 
+        AddDeckOptions(ref content);
         content.Add(QuickAction.Engine, vehicle.EngineRunning || vehicle.Cranking);
         content.Add(QuickAction.Handbrake, vehicle.HandbrakeEngaged);
         content.Add(QuickAction.Headlights, vehicle.HeadlightsOn);
-        if (vehicle.Winches.Length > 0)
+        if (OwnWinches.Length > 0)
         {
             content.Add(QuickAction.Winch, _winchPanel.IsOpen);
         }
@@ -194,6 +219,10 @@ public sealed unsafe partial class GameWorld
         else if (action == QuickAction.Winch)
         {
             ToggleWinches();
+        }
+        else if (action == QuickAction.NeckRamps)
+        {
+            ToggleNeckRamps();
         }
         else
         {

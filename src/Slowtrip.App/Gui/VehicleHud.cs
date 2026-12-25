@@ -8,7 +8,7 @@ namespace Slowtrip.App.Gui;
 
 /// <summary>
 /// Driving HUD, bottom centre, one compact row: vehicle name | mass, and with its trailer | speed | engine, parking-brake
-/// and headlight lights, blueprint button; the first two blink when the driver asks to move but they forbid it. Every
+/// and headlight lights, blueprint button; the first two blink when the driver asks to move but they forbid it, and stay red if the vehicle is strapped. Every
 /// element is centred on the same line, with the same space between neighbours. The lights are
 /// buttons, like their keys. Allocation-free.
 /// </summary>
@@ -63,9 +63,9 @@ public static unsafe class VehicleHud
             var speedWidth = TextWidth(speedText);
             var width = nameWidth + massWidth + speedWidth + (4f * chip) + (3f * gap) + (3f * space);
 
-            // Lights blink while the driver asks to move but the engine is off or the handbrake on.
+            // Lights blink while the driver asks to move but the engine is off or the handbrake on; steady red when nothing can be done about it, strapped.
             var asking = vehicle.Controls.Drive != 0f;
-            var blinkOn = (ImGui.GetTime() * BlinkHz * 2.0 % 2.0) < 1.0;
+            var blinkOn = vehicle.StrappedTo != null || (ImGui.GetTime() * BlinkHz * 2.0 % 2.0) < 1.0;
             var engineFill = vehicle.EngineRunning ? EngineOnU32
                 : vehicle.Cranking ? (IgnitionFlicker.Level(vehicle) < 0.5f ? 0u : vehicle.EngineBroken ? HandbrakeOnU32 : EngineOnU32)
                 : asking && blinkOn ? HandbrakeOnU32 : 0u; // Blinks red while off.

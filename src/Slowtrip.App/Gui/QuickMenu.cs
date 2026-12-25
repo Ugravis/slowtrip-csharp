@@ -61,7 +61,7 @@ public sealed unsafe class QuickMenu
     private const float HoverSeconds = 0.04f; // Time constant.
     private const float BlinkHz = 3f;
     private const float PressureStep = 0.1f;
-    private const int MaxTiles = 24;
+    private const int MaxTiles = 32;
 
     // ABGR.
     private const uint Glass = 0xFF000000 | ((uint)(GlassClarity * 255f) * 0x010101); // Multiplies the blurred scene.
@@ -356,7 +356,7 @@ public sealed unsafe class QuickMenu
         }
 
         var scancode = QuickActions.Key(action, out var name);
-        if (name.Length > 0)
+        if (name.Length > 0 || scancode == SDL_Scancode.SDL_SCANCODE_UNKNOWN)
         {
             return name;
         }

@@ -334,7 +334,7 @@ public sealed unsafe class PlayerController
     {
         vehicle.InterpolateBody(alpha, out var position, out var rotation);
         var c = vehicle.Definition.Chassis;
-        var half = new Vector3(c.Width, c.OverallHeight, c.Length) * 0.5f; // Down to the ground.
+        var half = new Vector3(c.Width, vehicle.LoadedHeight, c.Length) * 0.5f; // Down to the ground.
         _chase.Avoid(position + Vector3.Transform(new Vector3(0f, half.Y, -c.BodyForward), rotation), rotation, half, over);
     }
 
