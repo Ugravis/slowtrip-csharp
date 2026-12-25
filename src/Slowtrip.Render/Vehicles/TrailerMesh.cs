@@ -50,7 +50,7 @@ internal static class TrailerMesh
                 // The kingpin, in the middle of the round plate that rests on the fifth wheel.
                 var flat = Matrix4x4.CreateRotationZ(MathF.PI * 0.5f) * Matrix4x4.CreateTranslation(at + new Vector3(0f, RubbingPlateHalf, 0f)) * world;
                 solid.AddCylinder(flat, RubbingPlateRadius, RubbingPlateHalf, RubbingPlateSegments, BarColor, CouplerColor, CouplerColor);
-                Rod(ref solid, at with { Y = d.BodyBottom + 0.01f }, at - new Vector3(0f, PinLength, 0f), PinRadius, CouplerColor, world);
+                Rod(ref solid, at with { Y = d.NoseBottom + 0.01f }, at - new Vector3(0f, PinLength, 0f), PinRadius, CouplerColor, world);
                 break;
         }
     }
@@ -72,7 +72,7 @@ internal static class TrailerMesh
             var foot = new Vector3((side == 0 ? -1f : 1f) * legs.Offset, vehicle.LegFoot(side), -legs.Forward);
             var top = foot with { Y = legs.Top };
             Rod(ref solid, top, Vector3.Lerp(top, foot with { Y = legs.RaisedHeight }, 0.9f), LegRadius * 1.4f, BarColor, world); // The sheath it slides in.
-            Rod(ref solid, top, foot, LegRadius, LegColor, world);
+            Rod(ref solid, top with { Y = top.Y - 0.05f }, foot, LegRadius, LegColor, world); // From inside it: their ends would fight.
             solid.AddBox(Matrix4x4.CreateTranslation(foot + new Vector3(0f, 0.015f, 0f)) * world, new Vector3(0.13f, 0.015f, 0.13f), LegColor);
         }
 
