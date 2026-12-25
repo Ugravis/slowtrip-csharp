@@ -30,6 +30,13 @@ public enum QuickAction
     BackToPlayer,
     NextVehicle,
 
+    // What only some places and vehicles offer: after the above.
+    ToRear,
+    Use,
+    Refuel,
+    Repair,
+    Cargo,
+
     // Tire pressure presets, in TirePressurePreset order.
     PressureRoad,
     PressureGravel,
@@ -58,6 +65,9 @@ public struct QuickMenuContent
 
     /// <summary>Pressure asked for, bar.</summary>
     public float PressureTarget { get; private set; }
+
+    /// <summary>What <see cref="QuickAction.Use"/> does now.</summary>
+    public TextId UseLabel { get; set; }
 
     public void Add(QuickAction action, bool on = false, bool pending = false)
     {
@@ -97,6 +107,10 @@ internal static class QuickActions
         QuickAction.NeckRamps => on ? TextId.DeckLowerNeckRamps : TextId.DeckFoldNeckRamps,
         QuickAction.Straps => on ? TextId.DeckUnstrap : TextId.DeckStrap,
         QuickAction.GetIn => TextId.InteractDrive,
+        QuickAction.Refuel => TextId.QuickRefuel,
+        QuickAction.Repair => TextId.RepairVehicle,
+        QuickAction.Cargo => TextId.CargoOpen,
+        QuickAction.ToRear => TextId.ControlToRear,
         QuickAction.Engine => on ? TextId.QuickEngineStop : TextId.QuickEngineStart,
         QuickAction.Handbrake => TextId.ControlHandbrake,
         QuickAction.Headlights => TextId.ControlHeadlights,
@@ -125,7 +139,12 @@ internal static class QuickActions
         QuickAction.Ramps => LucideIcons.Ramp,
         QuickAction.NeckRamps => LucideIcons.Ramp,
         QuickAction.Straps => LucideIcons.Lasso,
+        QuickAction.Use => LucideIcons.Settings,
         QuickAction.GetIn => LucideIcons.LogIn,
+        QuickAction.Refuel => LucideIcons.Gauge,
+        QuickAction.Repair => LucideIcons.Wrench,
+        QuickAction.Cargo => LucideIcons.Container,
+        QuickAction.ToRear => LucideIcons.LogIn,
         QuickAction.Engine => LucideIcons.Power,
         QuickAction.Handbrake => LucideIcons.ParkingSquare,
         QuickAction.Headlights => LucideIcons.Lightbulb,
@@ -161,7 +180,8 @@ internal static class QuickActions
             QuickAction.Ramps => SDL_Scancode.SDL_SCANCODE_K,
             QuickAction.NeckRamps => SDL_Scancode.SDL_SCANCODE_UNKNOWN, // None: from the menu and the panel only.
             QuickAction.Straps => SDL_Scancode.SDL_SCANCODE_J,
-            QuickAction.GetIn => SDL_Scancode.SDL_SCANCODE_E,
+            QuickAction.Use or QuickAction.GetIn or QuickAction.Refuel or QuickAction.Repair or QuickAction.Cargo => SDL_Scancode.SDL_SCANCODE_E,
+            QuickAction.ToRear => SDL_Scancode.SDL_SCANCODE_C,
             QuickAction.Engine => SDL_Scancode.SDL_SCANCODE_I,
             QuickAction.Handbrake => SDL_Scancode.SDL_SCANCODE_P,
             QuickAction.Headlights => SDL_Scancode.SDL_SCANCODE_L,

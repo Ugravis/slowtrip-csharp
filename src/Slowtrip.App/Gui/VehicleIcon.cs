@@ -39,6 +39,15 @@ public static class VehicleIcon
                 Wheel(pen, 0.22f, 0.73f, 0.16f);
                 Wheel(pen, 0.78f, 0.73f, 0.16f);
                 break;
+            case VehicleCategory.Van:
+                pen.Quad(0.20f, 0.14f, 0.99f, 0.14f, 0.99f, 0.50f, 0.08f, 0.50f, 0xF2F4F7);
+                pen.Quad(0.22f, 0.20f, 0.36f, 0.20f, 0.36f, 0.44f, 0.12f, 0.44f, Glass);
+                pen.Quad(0.01f, 0.50f, 0.99f, 0.50f, 0.99f, 0.74f, 0.01f, 0.74f, 0xC7CFD9);
+                pen.Quad(0.42f, 0.20f, 0.43f, 0.20f, 0.43f, 0.70f, 0.42f, 0.70f, Hub); // The sliding door.
+                pen.Quad(0.66f, 0.20f, 0.67f, 0.20f, 0.67f, 0.70f, 0.66f, 0.70f, Hub);
+                Wheel(pen, 0.20f, 0.76f, 0.13f);
+                Wheel(pen, 0.78f, 0.76f, 0.13f);
+                break;
             case VehicleCategory.Truck:
                 pen.Quad(0.34f, 0.12f, 0.99f, 0.12f, 0.99f, 0.64f, 0.34f, 0.64f, 0xD5DDE6);
                 pen.Quad(0.34f, 0.52f, 0.99f, 0.52f, 0.99f, 0.64f, 0.34f, 0.64f, 0xA9B4C0);

@@ -17,6 +17,7 @@ using Slowtrip.Render.Text;
 using Slowtrip.Render.Vehicles;
 using Slowtrip.Sim;
 using Slowtrip.Sim.Terrain;
+using Slowtrip.Vehicles.Interiors;
 using Slowtrip.Vehicles.Simulation;
 
 namespace Slowtrip.App;
@@ -113,6 +114,11 @@ public sealed unsafe partial class GameWorld : IDisposable
         if (options.StartAtCargo)
         {
             StartAtCargo();
+        }
+
+        if (options.StartInside)
+        {
+            StartInside();
         }
 
         if (options.StartEngine)
@@ -648,13 +654,13 @@ public sealed unsafe partial class GameWorld : IDisposable
     /// Shift+F or Cmd+F (Ctrl+F): back to the player where they were. Tab, shift+Tab: next/previous
     /// vehicle (on foot too: straight to its wheel). R: recover (upright, dropped from 1.5 m; the driving keys shift it as it falls). At the wheel: I engine (W or S start it too),
     /// P parking brake (at speed, brakes every wheel), L headlights, T winches (Shift+T: which ones), 1 four-wheel drive, 2 diff locks, 3 low range (top-row digit
-    /// keys, by position), V chase/cockpit view (and rear, long vehicles), C get out. On foot: E get in, Space jump. E held uses what is near (<see cref="MapSession.SelectedAction"/>); pressed at a cargo site, it opens its panel; near a trailer, it attaches it. Q: the next thing E could do. G: attach or detach a trailer. K, J: ramps and straps of a trailer that carries vehicles, at the wheel of what tows it or on foot beside it. Flying: E gets in the vehicle faced.
+    /// keys, by position), V chase/cockpit view (and rear, long vehicles), C get out, Shift+C to the back of a van. On foot: E get in, or use the door or fitting faced, Space jump. E held uses what is near (<see cref="MapSession.SelectedAction"/>); pressed at a cargo site, it opens its panel; near a trailer, it attaches it. Q: the next thing E could do. G: attach or detach a trailer. K, J: ramps and straps of a trailer that carries vehicles, at the wheel of what tows it or on foot beside it. Flying: E gets in the vehicle faced.
     /// </summary>
     private void HandleGameKey(SDL_Scancode key, SDL_Keymod mod)
     {
         var player = _cameraMode == CameraMode.Player;
         var driving = player && !_active.OnFoot;
-        if (player && _player.HandleKey(key))
+        if (player && _player.HandleKey(key, mod))
         {
             return;
         }
@@ -831,6 +837,12 @@ public sealed unsafe partial class GameWorld : IDisposable
     /// <summary>On foot or flying, the prompt of what the view faces.</summary>
     private void DrawInteractionPrompt(in Camera camera)
     {
+        if (_cameraMode == CameraMode.Player && _player.Use is { Kind: not InteriorUseKind.None } use)
+        {
+            DrawUsePrompt(camera, _player.UseVehicle!, use);
+            return;
+        }
+
         if (_player.TryGetPromptAnchor(out var anchor) && camera.Project(anchor, ImGui.GetIO().DisplaySize, out var screen))
         {
             InteractionPrompt.Draw(screen, "E"u8, UiText.Text(TextId.InteractDrive));

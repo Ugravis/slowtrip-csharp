@@ -93,6 +93,12 @@ public sealed class MapSession : IDisposable
     private readonly OrientedBox[] _boxes; // The vehicles', the trailers', then those of each interactable.
     private readonly int[] _boxOwners; // Fleet index, for each of the vehicles'.
     private readonly int _vehicleBoxCount;
+    private readonly ColliderBox[] _targets; // Of the interior last asked for.
+    private readonly OrientedBox[] _targetBoxes;
+    private readonly int[] _targetOwners;
+    private float _carriedYaw;
+    private Vector3 _roomPosition; // Of the vehicle the player is inside, at the last step.
+    private Quaternion _roomRotation = Quaternion.Identity;
     private readonly int _movingBoxCount; // With the trailers'.
     private readonly Interactable[] _interactables = []; // Lab map only: the World holds nothing but the spawn.
     private readonly CargoSite?[] _cargoSites = []; // Per interactable: its goods, null for those without.
@@ -154,14 +160,14 @@ public sealed class MapSession : IDisposable
         var boxCount = 0;
         foreach (var vehicle in Fleet.Vehicles)
         {
-            boxCount += vehicle.Colliders.Length;
+            boxCount += vehicle.WalkColliders.Length;
         }
 
         _vehicleBoxCount = boxCount;
         _boxOwners = new int[boxCount];
         foreach (var trailer in Fleet.Trailers)
         {
-            boxCount += trailer.Colliders.Length + trailer.WalkwayCount;
+            boxCount += trailer.WalkColliders.Length + trailer.WalkwayCount;
         }
 
         _movingBoxCount = boxCount;
@@ -174,12 +180,21 @@ public sealed class MapSession : IDisposable
         _boxes = new OrientedBox[boxCount];
         for (int v = 0, b = 0; v < Fleet.Vehicles.Length; v++)
         {
-            for (var c = 0; c < Fleet.Vehicles[v].Colliders.Length; c++)
+            for (var c = 0; c < Fleet.Vehicles[v].WalkColliders.Length; c++)
             {
                 _boxOwners[b++] = v;
             }
         }
 
+        var targets = 0;
+        foreach (var vehicle in Fleet.Vehicles)
+        {
+            targets = Math.Max(targets, vehicle.Interior?.MostTargets ?? 0);
+        }
+
+        _targets = new ColliderBox[targets];
+        _targetBoxes = new OrientedBox[targets];
+        _targetOwners = new int[targets];
         Pedestrian = new Pedestrian(new PedestrianSettings { Height = MannequinMesh.Height });
 
         TerrainRenderer = new TerrainRenderer(gpu, Map.Terrain);
@@ -214,7 +229,7 @@ public sealed class MapSession : IDisposable
     /// <summary>True while the player walks; false while they are at the wheel of <see cref="VehicleFleet.Active"/>.</summary>
     public bool OnFoot { get; private set; }
 
-    /// <summary>Collision boxes of every vehicle (<see cref="Vehicle.Colliders"/>), as of the last step on foot.</summary>
+    /// <summary>Boxes of every vehicle that stop people (<see cref="Vehicle.WalkColliders"/>), as of the last step on foot.</summary>
     public ReadOnlySpan<OrientedBox> VehicleBoxes => _boxes.AsSpan(0, _vehicleBoxCount);
 
     /// <summary>Fleet index of the vehicle each of <see cref="VehicleBoxes"/> belongs to.</summary>
@@ -282,12 +297,123 @@ public sealed class MapSession : IDisposable
     {
         Map.Tick(dt);
         UseInteractable(dt);
+        Fleet.Walker = OnFoot ? Pedestrian.Position : null;
         Fleet.Tick(dt);
         if (OnFoot)
         {
+            if (Inside >= 0)
+            {
+                CarryWith(Fleet.Vehicles[Inside].Body);
+            }
+
             UpdateVehicleBoxes();
             Pedestrian.Step(dt, _groundHeight, _boxes);
+            Inside = FindInside();
+            NoteRoomPose();
         }
+    }
+
+    /// <summary>Fleet index of the vehicle whose interior the player walks in, -1 for none.</summary>
+    public int Inside { get; private set; } = -1;
+
+    /// <summary>How far that vehicle has turned with the player in it since this was last read, radians: their view turns with it.</summary>
+    public float TakeCarriedYaw()
+    {
+        var yaw = _carriedYaw;
+        _carriedYaw = 0f;
+        return yaw;
+    }
+
+    /// <summary>
+    /// What the player on foot can point at on the doors and in the interior of vehicle <paramref name="index"/>, world space, as of
+    /// the last step; empty without an interior. Valid until the next call.
+    /// </summary>
+    /// <param name="owners">For each box, to give <see cref="Slowtrip.Vehicles.Interiors.VehicleInterior.UseOf"/>.</param>
+    /// <param name="background">First of those that only count when nothing before them is pointed at.</param>
+    public ReadOnlySpan<OrientedBox> InteriorTargets(int index, Vector3 eye, out ReadOnlySpan<int> owners, out int background)
+    {
+        owners = default;
+        background = 0;
+        if (index < 0 || Fleet.Vehicles[index] is not { Interior: { } interior } vehicle)
+        {
+            return default;
+        }
+
+        var count = interior.Targets(index == Inside ? vehicle.ToLocal(eye) : null, _targets, _targetOwners, out background);
+        for (var i = 0; i < count; i++)
+        {
+            ref readonly var target = ref _targets[i];
+            _targetBoxes[i] = OrientedBox.FromBody(vehicle.Body.Position, vehicle.Body.Rotation, target.Center, target.HalfExtents) with { Rotation = vehicle.Body.Rotation * target.Rotation };
+        }
+
+        owners = _targetOwners.AsSpan(0, count);
+        return _targetBoxes.AsSpan(0, count);
+    }
+
+    /// <summary>The driver leaves the wheel for the room behind them; the vehicle freezes. False without an interior.</summary>
+    public bool GoToRear()
+    {
+        var vehicle = Fleet.Active;
+        if (vehicle.Definition.Interior is not { } room)
+        {
+            return false;
+        }
+
+        var index = Fleet.ActiveIndex;
+        PlaceOnFoot(vehicle.Body.Position + Vector3.Transform(new Vector3(room.Standing.Offset, room.Floor, -room.Standing.Forward), vehicle.Body.Rotation));
+        Inside = index;
+        NoteRoomPose();
+        return true;
+    }
+
+    private int FindInside()
+    {
+        if (Inside >= 0 && Fleet.Vehicles[Inside].Holds(Pedestrian.Position))
+        {
+            return Inside;
+        }
+
+        for (var i = 0; i < Fleet.Vehicles.Length; i++)
+        {
+            if (Fleet.Vehicles[i].Holds(Pedestrian.Position))
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+
+    private void NoteRoomPose()
+    {
+        if (Inside >= 0)
+        {
+            var room = Fleet.Vehicles[Inside].Body;
+            (_roomPosition, _roomRotation) = (room.Position, room.Rotation);
+        }
+    }
+
+    /// <summary>The vehicle the player stands in may have moved since the last step, or been put back on its wheels: they go along, and turn with it.</summary>
+    private void CarryWith(PhysicsBody room)
+    {
+        const float Farthest = 5f; // m: farther, it was put elsewhere. They stay.
+        var (position, rotation) = (_roomPosition, _roomRotation);
+        if (room.Position == position && room.Rotation == rotation)
+        {
+            return;
+        }
+
+        var turn = room.Rotation * Quaternion.Conjugate(rotation);
+        var feet = Pedestrian.Position;
+        var moved = room.Position + Vector3.Transform(feet - position, turn) - feet;
+        if (moved.LengthSquared() > Farthest * Farthest)
+        {
+            return;
+        }
+
+        Pedestrian.Carry(moved);
+        var ahead = Vector3.Transform(-Vector3.UnitZ, turn);
+        _carriedYaw += MathF.Atan2(-ahead.X, -ahead.Z);
     }
 
     /// <summary>What the use key can do for the driver now, bits of <see cref="VehicleAction"/>, and which it does.</summary>
@@ -361,8 +487,31 @@ public sealed class MapSession : IDisposable
         _ => VehicleAction.LoadCargo,
     };
 
+    /// <summary>The pump runs by itself, asked for once (<see cref="StartRefuelling"/>), until the tank is full or the vehicle leaves.</summary>
+    public bool Refuelling { get; private set; }
+
+    /// <summary>Fills up without the use key held.</summary>
+    public void StartRefuelling() => Refuelling = InteractableFor(VehicleAction.Refuel) >= 0;
+
+    /// <summary>At a repair station in range.</summary>
+    public void RepairNow()
+    {
+        if (InteractableFor(VehicleAction.Repair) >= 0)
+        {
+            Fleet.Active.Repair();
+            Repairs++;
+        }
+    }
+
     private void UseInteractable(float dt)
     {
+        Refuelling &= InteractableFor(VehicleAction.Refuel) >= 0 && Fleet.Active.Fuel < Fleet.Active.Definition.Fuel.Capacity;
+        if (Refuelling)
+        {
+            FuelPump.Fill(Fleet.Active, dt);
+            return;
+        }
+
         if (!UseHeld || SelectedInteractable() is not (>= 0 and var index))
         {
             return;
@@ -374,8 +523,7 @@ public sealed class MapSession : IDisposable
                 FuelPump.Fill(Fleet.Active, dt);
                 break;
             case InteractableKind.RepairStation:
-                Fleet.Active.Repair();
-                Repairs++;
+                RepairNow();
                 break;
         }
     }
@@ -399,6 +547,7 @@ public sealed class MapSession : IDisposable
         Fleet.Select(index);
         Fleet.Enter();
         OnFoot = false;
+        Inside = -1;
     }
 
     /// <summary>The player stands at <paramref name="feet"/>, falling from there if in the air; any driven vehicle freezes.</summary>
@@ -407,6 +556,8 @@ public sealed class MapSession : IDisposable
         Fleet.Leave();
         Pedestrian.Place(feet);
         OnFoot = true;
+        Inside = -1;
+        _carriedYaw = 0f;
         UpdateVehicleBoxes();
     }
 
@@ -439,6 +590,7 @@ public sealed class MapSession : IDisposable
         Fleet.Reset(StartVehicleIndex);
         Fleet.Enter();
         OnFoot = false;
+        Inside = -1;
         foreach (var site in _cargoSites)
         {
             site?.Reset();
@@ -564,9 +716,9 @@ public sealed class MapSession : IDisposable
         {
             var position = v.Body.Position;
             var rotation = v.Body.Rotation;
-            foreach (var collider in v.Colliders)
+            foreach (var collider in v.WalkColliders)
             {
-                _boxes[b++] = OrientedBox.FromBody(position, rotation, collider.Center, collider.HalfExtents) with { Rotation = rotation * collider.Rotation };
+                _boxes[b++] = OrientedBox.FromBody(position, rotation, collider.Center, collider.HalfExtents) with { Rotation = rotation * collider.Rotation, Stairs = collider.Stairs };
             }
 
             for (var i = 0; i < v.WalkwayCount; i++)

@@ -16,7 +16,7 @@ public sealed unsafe partial class GameWorld
     private const float PromptOverCoupler = 0.5f; // m: it stays in sight.
 
     /// <summary>Its progress takes the middle of the screen.</summary>
-    private bool UsingInteractable => _active.UseHeld && _active.SelectedInteractable() is >= 0 and var index && _active.CargoSiteOf(index) == null;
+    private bool UsingInteractable => _active.Refuelling || (_active.UseHeld && _active.SelectedInteractable() is >= 0 and var index && _active.CargoSiteOf(index) == null);
 
     /// <summary>
     /// At the wheel, on what is in range, or low on the screen when it is out of view. While in use, its progress instead,
@@ -32,7 +32,7 @@ public sealed unsafe partial class GameWorld
 
         if (UsingInteractable)
         {
-            if (action == VehicleAction.Refuel)
+            if (_active.Refuelling || action == VehicleAction.Refuel)
             {
                 RefuelPopup.Draw(ActiveVehicle);
             }

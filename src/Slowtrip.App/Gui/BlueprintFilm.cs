@@ -30,8 +30,8 @@ internal sealed class BlueprintFilm(Hologram ground, Hologram smoke)
     private const float LightsFrom = 23f; // On the first lap: they flicker on, once it is whole...
     private const float LightsTo = 27f;
 
-    private static readonly uint Everything = VehicleBlueprint.AllKinds & ~VehicleBlueprint.MaskOf(BlueprintPartKind.CenterOfMass);
-    private static readonly uint Chassis = VehicleBlueprint.MaskOf(BlueprintLayer.Drivetrain) | VehicleBlueprint.MaskOf(BlueprintLayer.RunningGear)
+    private static readonly ulong Everything = VehicleBlueprint.AllKinds & ~VehicleBlueprint.MaskOf(BlueprintPartKind.CenterOfMass);
+    private static readonly ulong Chassis = VehicleBlueprint.MaskOf(BlueprintLayer.Drivetrain) | VehicleBlueprint.MaskOf(BlueprintLayer.RunningGear)
         | VehicleBlueprint.MaskOf(BlueprintPartKind.Engine);
 
     private readonly HologramMesh _mesh = new();

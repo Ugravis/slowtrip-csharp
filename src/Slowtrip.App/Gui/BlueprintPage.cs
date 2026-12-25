@@ -45,7 +45,7 @@ public sealed class BlueprintPage : IDisposable
     private BlueprintPose _pose;
     private int _selected; // Index in the catalog.
     private int _compared = -1;
-    private uint _highlight; // Bit per kind pointed at in the legend.
+    private ulong _highlight; // Bit per kind pointed at in the legend.
     private Vector2 _framed; // Space between the panels: the full screen keeps its scale.
     private float _scale; // Window points per metre, eased; 0: not set yet.
     private Vehicle? _driven; // In the game behind, which holds still.
@@ -247,7 +247,7 @@ public sealed class BlueprintPage : IDisposable
 
         _highlight = sheet
             ? BlueprintSheet.Draw(_legend, _main.Live, blueprint, NameOf(_selected), other, other == null ? default : NameOf(_compared), ref _options, new Vector2(right + margin, margin), sheetWidth, display.Y - (2f * margin), margin)
-            : 0u;
+            : 0UL;
         if (BlueprintControls.FullScreen(_fullScreen, new Vector2(right, margin)))
         {
             _fullScreen = !_fullScreen;

@@ -95,7 +95,7 @@ internal sealed class BlueprintStage(Hologram hologram)
         Blueprint.Size * new Vector3(1f + (0.5f * explode), 1f + (1.7f * explode), 1f); // Exploded parts rise.
 
     /// <summary>The part of what is shown under a point of the window.</summary>
-    public int Pick(Vector2 at, uint kinds, float explode)
+    public int Pick(Vector2 at, ulong kinds, float explode)
     {
         var inside = at.X >= Region.X && at.Y >= Region.Y && at.X < Region.Z && at.Y < Region.W;
         return inside ? Blueprint.Pick(View.Eye, View.Ray(at), kinds, explode, CenterOfMass) : -1;
@@ -105,7 +105,7 @@ internal sealed class BlueprintStage(Hologram hologram)
     /// <param name="highlight">Bit per kind of part to bring out.</param>
     /// <param name="alone">It has the window for itself: nothing to keep clear of.</param>
     /// <param name="ride">Driven round it, null when it stands still.</param>
-    public void Update(float dt, in BlueprintOptions options, in BlueprintPose pose, uint highlight, bool alone, BlueprintRide? ride = null)
+    public void Update(float dt, in BlueprintOptions options, in BlueprintPose pose, ulong highlight, bool alone, BlueprintRide? ride = null)
     {
         var height = Size(pose.Explode).Y;
         var whole = height * 1.5f; // Past the top: no edge left to see.
@@ -123,7 +123,7 @@ internal sealed class BlueprintStage(Hologram hologram)
         PlaceParts(1f - MathF.Exp(-EaseRate * dt), options, pose, highlight, alone ? 1f : ShortBeams, ride);
     }
 
-    private void PlaceParts(float ease, in BlueprintOptions options, in BlueprintPose pose, uint highlight, float beamLength, BlueprintRide? ride)
+    private void PlaceParts(float ease, in BlueprintOptions options, in BlueprintPose pose, ulong highlight, float beamLength, BlueprintRide? ride)
     {
         var parts = Blueprint.Parts;
         var states = hologram.Parts;

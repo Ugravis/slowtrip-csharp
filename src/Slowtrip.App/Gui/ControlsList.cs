@@ -77,6 +77,7 @@ public static unsafe class ControlsList
                 Row(Key(keys, SDL_Scancode.SDL_SCANCODE_E), TextId.CargoOpen);
                 Row(Key(keys, SDL_Scancode.SDL_SCANCODE_Q), TextId.ControlNextAction);
                 Row(Key(keys, SDL_Scancode.SDL_SCANCODE_C), TextId.ControlExit);
+                Row(Join(keys, "Shift"u8, "|&|"u8, SDL_Scancode.SDL_SCANCODE_C), TextId.ControlToRear);
                 Group(TextId.GroupCamera);
                 Row(Key(keys, SDL_Scancode.SDL_SCANCODE_V), TextId.ControlView);
                 Row(UiText.Text(TextId.KeyWheel), TextId.ControlZoom);
@@ -91,6 +92,7 @@ public static unsafe class ControlsList
                 Row(Key(keys, SDL_Scancode.SDL_SCANCODE_C), TextId.ControlCrouch);
                 Group(TextId.GroupVehicle);
                 Row(Key(keys, SDL_Scancode.SDL_SCANCODE_E), TextId.InteractDrive);
+                Row(Key(keys, SDL_Scancode.SDL_SCANCODE_E), TextId.InteractUse);
                 Row("Tab"u8, TextId.ControlVehicle);
                 Row(Key(keys, SDL_Scancode.SDL_SCANCODE_K), TextId.ControlRamps);
                 Row(Key(keys, SDL_Scancode.SDL_SCANCODE_J), TextId.ControlStraps);

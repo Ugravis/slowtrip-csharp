@@ -35,6 +35,7 @@ public static class BlueprintColors
         BlueprintLayer.RunningGear => new(0.62f, 0.56f, 1f),
         BlueprintLayer.Storage => new(1f, 0.72f, 0.20f),
         BlueprintLayer.Balance => MannequinMesh.DefaultColor, // As in the game.
+        BlueprintLayer.Furnishing => new(0.98f, 0.62f, 0.90f),
         _ => new(1f, 0.42f, 0.42f),
     };
 
@@ -62,6 +63,8 @@ public static class BlueprintColors
         BlueprintPartKind.Frame => 0.10f,
         BlueprintPartKind.CenterOfMass => 0.45f,
         BlueprintPartKind.Suspension => 0.05f, // Stacked leaves add up.
+        BlueprintPartKind.Door => 0.05f,
+        >= BlueprintPartKind.Bed => 0.09f,
         BlueprintPartKind.AxleBeam or BlueprintPartKind.Seat => 0.12f,
         BlueprintPartKind.FuelTank or BlueprintPartKind.Radiator => 0.16f,
         _ => 0.26f,

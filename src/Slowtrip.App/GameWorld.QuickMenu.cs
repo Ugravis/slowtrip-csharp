@@ -3,6 +3,7 @@ using Hexa.NET.ImGui;
 using SDL;
 using Slowtrip.App.Gui;
 using Slowtrip.App.Input;
+using Slowtrip.Vehicles.Interiors;
 using Slowtrip.Vehicles.Simulation;
 using static SDL.SDL3;
 
@@ -106,7 +107,14 @@ public sealed unsafe partial class GameWorld
             return content;
         }
 
-        if (_player.InteractionTarget >= 0)
+        var use = _cameraMode == CameraMode.Player ? _player.Use : default;
+        if (use.Kind is InteriorUseKind.Door or InteriorUseKind.Furniture)
+        {
+            content.Add(QuickAction.Use);
+            content.UseLabel = UseText(_player.UseVehicle!, use);
+        }
+
+        if (_player.InteractionTarget >= 0 || use.Kind == InteriorUseKind.Wheel)
         {
             content.Add(QuickAction.GetIn);
         }
@@ -153,6 +161,25 @@ public sealed unsafe partial class GameWorld
         }
     }
 
+    /// <summary>What E could do here: every action a prompt offers is in the menu too.</summary>
+    private void AddStationOptions(ref QuickMenuContent content)
+    {
+        if (_active.InteractableFor(VehicleAction.Refuel) >= 0)
+        {
+            content.Add(QuickAction.Refuel, _active.Refuelling);
+        }
+
+        if (_active.InteractableFor(VehicleAction.Repair) >= 0)
+        {
+            content.Add(QuickAction.Repair);
+        }
+
+        if (_active.InteractableFor(VehicleAction.LoadCargo) >= 0 && SlowEnoughToLoad)
+        {
+            content.Add(QuickAction.Cargo);
+        }
+    }
+
     private void AddVehicleOptions(ref QuickMenuContent content)
     {
         var vehicle = ActiveVehicle;
@@ -184,6 +211,12 @@ public sealed unsafe partial class GameWorld
         }
 
         AddDeckOptions(ref content);
+        AddStationOptions(ref content);
+        if (vehicle.Interior != null)
+        {
+            content.Add(QuickAction.ToRear);
+        }
+
         content.Add(QuickAction.Engine, vehicle.EngineRunning || vehicle.Cranking);
         content.Add(QuickAction.Handbrake, vehicle.HandbrakeEngaged);
         content.Add(QuickAction.Headlights, vehicle.HeadlightsOn);
@@ -220,13 +253,32 @@ public sealed unsafe partial class GameWorld
         {
             ToggleWinches();
         }
+        else if (action == QuickAction.GetIn && _cameraMode == CameraMode.Player)
+        {
+            if (_player.TryEnterTarget()) // Not E, that a door faced would take.
+            {
+                _player.Capture();
+            }
+        }
+        else if (action == QuickAction.Refuel)
+        {
+            _active.StartRefuelling();
+        }
+        else if (action == QuickAction.Repair)
+        {
+            _active.RepairNow();
+        }
+        else if (action == QuickAction.Cargo)
+        {
+            ToggleCargo();
+        }
         else if (action == QuickAction.NeckRamps)
         {
             ToggleNeckRamps();
         }
         else
         {
-            HandleGameKey(QuickActions.Key(action, out _), action == QuickAction.BackToPlayer ? SDL_Keymod.SDL_KMOD_LSHIFT : SDL_Keymod.SDL_KMOD_NONE);
+            HandleGameKey(QuickActions.Key(action, out _), action is QuickAction.BackToPlayer or QuickAction.ToRear ? SDL_Keymod.SDL_KMOD_LSHIFT : SDL_Keymod.SDL_KMOD_NONE);
         }
     }
 }

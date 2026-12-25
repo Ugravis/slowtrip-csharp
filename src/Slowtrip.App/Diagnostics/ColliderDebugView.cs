@@ -213,6 +213,11 @@ public sealed class ColliderDebugView
     {
         vehicle.InterpolateBody(alpha, out var position, out var rotation);
         AddBoxes(vehicle.Colliders, position, rotation, BoxColor);
+        if (vehicle.Interior != null)
+        {
+            AddBoxes(vehicle.WalkColliders, position, rotation, PedestrianColor);
+        }
+
         AddBoxes(vehicle.WheelColliders, position, rotation, WheelColor);
         AddBoxes(vehicle.UnderbodyColliders, position, rotation, WheelColor);
 
