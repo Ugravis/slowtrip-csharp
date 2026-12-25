@@ -11,7 +11,7 @@ public class DrivetrainLayoutTests
     private const float Rail = 0.11f; // Height of the frame's rails.
 
     public static TheoryData<string> Models =>
-        ["pickup_ifs", "pickup_hd_ifs_leaf", "pickup_hd_coil_leaf", "truck_6x6", "military_10x10", "suv_compact", "race_gt3"];
+        ["pickup_ifs", "pickup_hd_ifs_leaf", "pickup_hd_coil_leaf", "truck_6x6", "military_10x10", "tractor_4x2", "tractor_6x4", "tractor_low", "suv_compact", "race_gt3"];
 
     /// <summary>Wheels at ride height, as definitions give it.</summary>
     private static WheelPose[] AtRide(VehicleDefinition d)

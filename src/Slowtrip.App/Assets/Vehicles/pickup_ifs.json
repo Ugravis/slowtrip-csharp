@@ -30,6 +30,7 @@
   "winches": [
     { "side": "Front", "height": 1.02, "forward": 2.565, "pull": 29000, "cableLength": 25, "reelSpeed": 0.85 }
   ],
+  "hitches": [{ "kind": "Combined", "height": 0.55, "forward": -2.93 }],
   "towPoints": [
     { "side": "Front", "height": 0.78, "forward": 2.565 },
     { "side": "Rear", "height": 0.78, "forward": -2.805 },

@@ -82,19 +82,20 @@ public class TirePressureTests
         var vehicle = world.Spawn(TestWorld.Load(id));
         world.Run(vehicle, 3f);
         var roadHeight = vehicle.Body.Position.Y;
-        var rated = vehicle.Definition.Tire.RatedDeflection;
-        foreach (var w in vehicle.Wheels)
+        var expected = new float[vehicle.Wheels.Length]; // The rated deflection, less where the tires are made for a far heavier load.
+        for (var i = 0; i < expected.Length; i++)
         {
-            Assert.InRange(w.TireDeflection, 0.7f * rated, 1.3f * rated);
+            expected[i] = vehicle.Layout[i].StaticLoad / vehicle.Layout[i].TireRate;
+            Assert.InRange(vehicle.Wheels[i].TireDeflection, 0.7f * expected[i], 1.3f * expected[i]);
         }
 
         vehicle.TirePressureTarget = TirePressure.Min;
         world.Run(vehicle, 6f);
-        Assert.True(roadHeight - vehicle.Body.Position.Y > rated, $"Lowered by {roadHeight - vehicle.Body.Position.Y:F3} m.");
+        Assert.True(roadHeight - vehicle.Body.Position.Y > expected.Average(), $"Lowered by {roadHeight - vehicle.Body.Position.Y:F3} m.");
         for (var i = 0; i < vehicle.Wheels.Length; i++)
         {
             var w = vehicle.Wheels[i];
-            Assert.True(w.TireDeflection > 1.7f * rated, $"Wheel {i} squashed {w.TireDeflection:F3} m.");
+            Assert.True(w.TireDeflection > 1.7f * expected[i], $"Wheel {i} squashed {w.TireDeflection:F3} m.");
             Assert.True(w.TireDeflection <= vehicle.Layout[i].RimDeflection, "Past the rim.");
             Assert.True(w.InContact);
         }

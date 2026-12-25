@@ -1,0 +1,39 @@
+// Curtain-sider semi-trailer, the common one of European roads: 13.6 m, three air-sprung axles, for a standard fifth wheel.
+{
+  "id": "semi_curtain",
+  "nameKey": "TrailerSemiCurtain",
+  "mass": 6800,
+  "chassis": {
+    "length": 13.6, "width": 2.5, "collisionBottom": 1.15, "bodyForward": 2.5,
+    "centerOfMassHeight": 1.45, "centerOfMassForward": 2.0,
+    "beltHeight": 4.0, "height": 4.0,
+    "ladderFrame": true, "dragArea": 5.5
+  },
+  "trailer": {
+    "coupling": "StandardKingpin", "couplerHeight": 1.15, "couplerForward": 7.7, "body": "Curtain",
+    "legs": { "offset": 0.9, "forward": 5.3, "raisedHeight": 0.45, "top": 1.15 }
+  },
+  "lights": { "tail": { "offset": 1.05, "height": 1.3, "forward": -4.305, "width": 0.32 } },
+  "towPoints": [{ "side": "Rear", "height": 1.35, "forward": -4.3 }],
+  "axles": [
+    {
+      "forward": 1.31, "track": 2.04, "brakeTorque": 10500, "handbrakeTorque": 8000, "ratedLoad": 9000,
+      "suspension": { "kind": "SolidAxle", "spring": "Air", "stiffness": 75000, "damping": 9000, "travel": 0.22, "rollCenterHeight": 0.85, "springTrack": 0.9, "antiRoll": 150000 },
+      "wheel": { "radius": 0.53, "width": 0.385, "inertia": 18, "rimRadius": 0.29 }
+    },
+    {
+      "forward": 0, "track": 2.04, "brakeTorque": 10500, "handbrakeTorque": 8000, "ratedLoad": 9000,
+      "suspension": { "kind": "SolidAxle", "spring": "Air", "stiffness": 75000, "damping": 9000, "travel": 0.22, "rollCenterHeight": 0.85, "springTrack": 0.9, "antiRoll": 150000 },
+      "wheel": { "radius": 0.53, "width": 0.385, "inertia": 18, "rimRadius": 0.29 }
+    },
+    {
+      "forward": -1.31, "track": 2.04, "brakeTorque": 10500, "handbrakeTorque": 8000, "ratedLoad": 9000,
+      "suspension": { "kind": "SolidAxle", "spring": "Air", "stiffness": 75000, "damping": 9000, "travel": 0.22, "rollCenterHeight": 0.85, "springTrack": 0.9, "antiRoll": 150000 },
+      "wheel": { "radius": 0.53, "width": 0.385, "inertia": 18, "rimRadius": 0.29 }
+    }
+  ],
+  // 2.70 m high inside.
+  "cargo": { "maxWeight": 24000, "length": 13.4, "width": 2.44, "bottom": 1.25, "top": 3.95, "forward": 2.5 },
+  "handling": { "rollAssist": 0.35 },
+  "tire": { "lateralStiffness": 20, "ratedDeflection": 0.035, "treadDepth": 0.012 }
+}

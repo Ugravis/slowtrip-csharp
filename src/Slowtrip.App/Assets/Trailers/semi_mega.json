@@ -1,0 +1,39 @@
+// Mega curtain-sider semi-trailer, for volume: as long and as tall as the common one, but its floor close to the ground, on small wheels. For a low fifth wheel.
+{
+  "id": "semi_mega",
+  "nameKey": "TrailerSemiMega",
+  "mass": 6900,
+  "chassis": {
+    "length": 13.6, "width": 2.5, "collisionBottom": 0.92, "bodyForward": 2.5,
+    "centerOfMassHeight": 1.45, "centerOfMassForward": 2.0,
+    "beltHeight": 4.0, "height": 4.0,
+    "ladderFrame": true, "dragArea": 5.5
+  },
+  "trailer": {
+    "coupling": "LowKingpin", "couplerHeight": 0.92, "couplerForward": 7.7, "body": "Curtain",
+    "legs": { "offset": 0.9, "forward": 5.3, "raisedHeight": 0.32, "top": 0.92 }
+  },
+  "lights": { "tail": { "offset": 1.05, "height": 1.07, "forward": -4.305, "width": 0.32 } },
+  "towPoints": [{ "side": "Rear", "height": 1.12, "forward": -4.3 }],
+  "axles": [
+    {
+      "forward": 1.31, "track": 2.0, "brakeTorque": 9000, "handbrakeTorque": 7000, "ratedLoad": 9000,
+      "suspension": { "kind": "SolidAxle", "spring": "Air", "stiffness": 107000, "damping": 9800, "travel": 0.16, "rollCenterHeight": 0.7, "springTrack": 0.9, "antiRoll": 150000 },
+      "wheel": { "radius": 0.445, "width": 0.445, "inertia": 13, "rimRadius": 0.248 }
+    },
+    {
+      "forward": 0, "track": 2.0, "brakeTorque": 9000, "handbrakeTorque": 7000, "ratedLoad": 9000,
+      "suspension": { "kind": "SolidAxle", "spring": "Air", "stiffness": 107000, "damping": 9800, "travel": 0.16, "rollCenterHeight": 0.7, "springTrack": 0.9, "antiRoll": 150000 },
+      "wheel": { "radius": 0.445, "width": 0.445, "inertia": 13, "rimRadius": 0.248 }
+    },
+    {
+      "forward": -1.31, "track": 2.0, "brakeTorque": 9000, "handbrakeTorque": 7000, "ratedLoad": 9000,
+      "suspension": { "kind": "SolidAxle", "spring": "Air", "stiffness": 107000, "damping": 9800, "travel": 0.16, "rollCenterHeight": 0.7, "springTrack": 0.9, "antiRoll": 150000 },
+      "wheel": { "radius": 0.445, "width": 0.445, "inertia": 13, "rimRadius": 0.248 }
+    }
+  ],
+  // 3.00 m high inside.
+  "cargo": { "maxWeight": 24000, "length": 13.4, "width": 2.44, "bottom": 0.98, "top": 3.98, "forward": 2.5 },
+  "handling": { "rollAssist": 0.35 },
+  "tire": { "lateralStiffness": 20, "ratedDeflection": 0.035, "treadDepth": 0.012 }
+}

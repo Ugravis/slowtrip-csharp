@@ -1,0 +1,36 @@
+// Tank semi-trailer on a leaf-sprung bogie, for a high fifth wheel. The fuel is its cargo, on top of its empty mass.
+{
+  "id": "semi_tanker",
+  "nameKey": "TrailerSemiTanker",
+  "mass": 8000,
+  "chassis": {
+    "length": 10.4, "width": 2.5, "collisionBottom": 1.3, "bodyForward": 2.3,
+    "centerOfMassHeight": 1.7, "centerOfMassForward": 1.8,
+    "beltHeight": 1.45, "height": 1.45,
+    // Around the tank.
+    "boxes": [{ "length": 10.2, "width": 2.3, "bottom": 1.45, "top": 3.55, "forward": 2.3 }],
+    "ladderFrame": true, "dragArea": 4.5
+  },
+  "trailer": {
+    "coupling": "HighKingpin", "couplerHeight": 1.3, "couplerForward": 6.2, "body": "Tank",
+    "legs": { "offset": 0.85, "forward": 3.7, "raisedHeight": 0.55, "top": 1.3 }
+  },
+  "lights": { "tail": { "offset": 0.95, "height": 1.375, "forward": -2.905, "width": 0.3 } },
+  "towPoints": [{ "side": "Rear", "kind": "Light", "height": 1.375, "forward": -2.9 }],
+  "axles": [
+    {
+      "forward": 0.68, "track": 2.0, "brakeTorque": 13000, "handbrakeTorque": 12000, "ratedLoad": 10000,
+      "suspension": { "kind": "Bogie", "spring": "Leaf", "stiffness": 180000, "damping": 12000, "travel": 0.3, "rollCenterHeight": 0.95, "springTrack": 1.2, "antiRoll": 150000, "leafWidth": 0.1 },
+      "wheel": { "radius": 0.54, "width": 0.42, "inertia": 22, "rimRadius": 0.29 }
+    },
+    {
+      "forward": -0.68, "track": 2.0, "brakeTorque": 13000, "handbrakeTorque": 12000, "ratedLoad": 10000,
+      "suspension": { "kind": "Bogie", "spring": "Leaf", "stiffness": 180000, "damping": 12000, "travel": 0.3, "rollCenterHeight": 0.95, "springTrack": 1.2, "antiRoll": 150000, "leafWidth": 0.1 },
+      "wheel": { "radius": 0.54, "width": 0.42, "inertia": 22, "rimRadius": 0.29 }
+    }
+  ],
+  // The tank itself, and what it starts with: 26 t in all.
+  "cargo": { "maxWeight": 24000, "length": 10.2, "width": 2.3, "bottom": 1.45, "top": 3.55, "forward": 2.3, "liquid": "Fuel", "litres": 21800 },
+  "handling": { "rollAssist": 0.45 },
+  "tire": { "lateralStiffness": 20, "ratedDeflection": 0.035, "treadDepth": 0.03 }
+}

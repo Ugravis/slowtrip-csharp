@@ -46,9 +46,18 @@ public sealed partial class Vehicle
     {
         WeighCargo();
         UpdatePressure(dt);
-        UpdateIgnition(dt);
-        BurnFuel(dt);
-        WearEngine(dt);
+        if (IsTrailer)
+        {
+            FollowTow();
+        }
+        else
+        {
+            UpdateIgnition(dt);
+            BurnFuel(dt);
+            WearEngine(dt);
+        }
+
+        StepPlate(dt);
         if (!Body.IsActive)
         {
             if (!WantsToMove())
@@ -74,7 +83,7 @@ public sealed partial class Vehicle
         _parkHold = ParkHold(forward, up);
         UpdateDrift(velocity, forward, right, dt);
         UpdateSteering(dt);
-        var settling = false;
+        var settling = IsTrailer && StepLegs(world, position, rotation, up, dt);
         for (var i = 0; i < _wheels.Length; i++)
         {
             settling |= ProbeTire(world, i, position, rotation, up, dt);
@@ -123,8 +132,14 @@ public sealed partial class Vehicle
         }
 
         meanOmega /= Math.Max(drivenWheels, 1);
-        UpdateLaunch(dt);
-        var torque = Powertrain.Step(ref _powertrain, Definition.Powertrain, Throttle, meanOmega, ForwardSpeed / _driveRadius, Mass * _driveRadius * _driveRadius, TransferRatio, TopGear, HandbrakeEngaged, dt, out var reflected);
+        var torque = 0f;
+        var reflected = 0f;
+        if (!IsTrailer)
+        {
+            UpdateLaunch(dt);
+            torque = Powertrain.Step(ref _powertrain, Definition.Powertrain, Throttle, meanOmega, ForwardSpeed / _driveRadius, TotalMass * _driveRadius * _driveRadius, TransferRatio, TopGear, HandbrakeEngaged, dt, out reflected);
+        }
+
         for (var i = 0; i < _wheels.Length; i++)
         {
             PrepareTire(i, forward, right, contacts);
@@ -201,7 +216,7 @@ public sealed partial class Vehicle
 
     private bool WantsToMove() =>
         Controls.Drive != 0f || (Assist.Active ? _steer != SteerTarget : Controls.Steer != 0f || _steer != 0f) || (EngineRunning && !HandbrakeEngaged)
-        || TirePressure != _tirePressureTarget || EngineSettling;
+        || TirePressure != _tirePressureTarget || EngineSettling || Trailer is { Body.IsActive: true } || TowedBy is { Body.IsActive: true };
 
     /// <summary>The engine is still coming down to idle, or to a stop: a sleeping vehicle would freeze its speed there.</summary>
     private bool EngineSettling => _powertrain.EngineRpm > (EngineRunning ? Definition.Powertrain.IdleRpm + 1f : 0f);
@@ -284,6 +299,12 @@ public sealed partial class Vehicle
         float throttle = 0f, brake = 0f;
         var emergency = HandbrakeEngaged && MathF.Abs(ForwardSpeed) > EmergencyFrom;
         _emergencyBlend = Approach(_emergencyBlend, emergency ? 1f : 0f, dt / EmergencyRise);
+        if (IsTrailer)
+        {
+            Brake = TowedBy?.Brake ?? Approach(Brake, Assist.Brake, BrakeRate * dt);
+            return;
+        }
+
         if (drive != 0f || !EngineRunning || HandbrakeEngaged || WinchPulling)
         {
             ResetCoast();
@@ -449,7 +470,8 @@ public sealed partial class Vehicle
 
         var tire = Definition.Tire;
         var downforce = Downforce / (Mass * Gravity);
-        var lateral = MathF.Min(tire.Friction * (1f + downforce), Definition.Handling.SteerTipShare * _tipThreshold); // In g.
+        var tip = MathF.Min(_tipThreshold, Trailer?._tipThreshold ?? float.MaxValue);
+        var lateral = MathF.Min(tire.Friction * (1f + downforce), Definition.Handling.SteerTipShare * tip); // In g.
         var turn = MathF.Atan((front.Forward - SteerPivot) * lateral * Gravity / MathF.Max(ForwardSpeed * ForwardSpeed, 1f));
         return MathF.Min((turn + (lateral / tire.LateralStiffness)) / (front.MaxSteer * (MathF.PI / 180f)), 1f);
     }
