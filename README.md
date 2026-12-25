@@ -42,7 +42,7 @@ A mannequin sits at the wheel of the driven vehicle, hands on a steering wheel t
 in the vehicle's JSON places the seat, the floor, the pedals and the steering wheel (`lockAngle`: its turn from centre to lock); the eyes of the
 first-person view follow from the seated body (`DriverDefinition`, `DriverPose`, `SteeringGrip`, `SteeringMotion`).
 
-Winches: every vehicle but the compact SUV, the GT3 and the three tractors has one at the front; the 6x6 truck has a second one at
+Winches: every vehicle but the compact SUV, the GT3, the three tractors and the road train's truck has one at the front; the 6x6 truck has a second one at
 the rear. T frees the cursor and opens the winch panel; the anchors within reach light up (bollards, rocks,
 stumps, trees, other vehicles' tow points). Click one to hook the cable, which starts loose and bends over the
 ground and obstacles in its way; a click anywhere else captures the mouse again (Esc frees it). Y (held) reels
@@ -84,7 +84,7 @@ the damage of the active vehicle; R (recover) neither hurts nor repairs, a resta
 
 Cargo: every vehicle but the road tractors has a cargo box, drawn with yellow edges and filled up to the share of its volume in use. Its size gives the
 volume it holds, `cargo` in its JSON the weight (150 L and 90 kg for the GT3, 4.1 m³ and 1.5 t for the heavy pickups, 8.7 m³ and 7 t for the 6x6, 21 m³ and 10 t for
-the 10x10). Whichever limit is reached first stops the loading. The "Cargo" panel, in the left column (scrolled to its end by default), shows both on one bar: the volume
+the 10x10, 54 m³ and 14 t for the road train's truck). Whichever limit is reached first stops the loading. The "Cargo" panel, in the left column (scrolled to its end by default), shows both on one bar: the volume
 fills it, the weight is the needle, each a share of its limit. The goods weigh on the vehicle for real: mass, centre of mass and
 inertia of the body change with them (`Vehicle.Cargo.cs`), so it pulls away and brakes slower, and tips sooner.
 A load leveler (`LevelSuspension`) stiffens the springs of each axle for the load it carries: it takes back 70 % of the squat, and the
@@ -102,20 +102,29 @@ Springs (`SpringKind`, per axle in the JSON): coils; leaves, whose friction damp
 load (rate and pressure follow it) and stiffen as they are squeezed; rubber torsion, a tube with the wheels on trailing arms, stiffer as
 it twists and its own damper for the most part. Air goes with solid axles or independent wheels, rubber with independent wheels only.
 
-Trailers: five of them (`src/Slowtrip.App/Assets/Trailers`) wait in their own parking row, 15 m behind the vehicles. Each goes on the hitches made for it
+Rolling over: an anti-roll bar (`antiRoll`) holds the body up to the point where the axle lifts a wheel (`Suspension.BeamAntiRoll`), and stiffens with the
+load like the springs. `rollAssist` takes a share of the overturning moment off, whole as long as half of the wheels are on the ground. Fully loaded, a road train
+or a semi-trailer takes full lock at 70 km/h; banks, obstacles and more speed still turn it over.
+
+Trailers: six of them (`src/Slowtrip.App/Assets/Trailers`) wait in their own parking row, 15 m behind the vehicles. Each goes on the hitches made for it
 (`Couplings.Accepts`), which says nothing of the power to pull it:
 
 | Trailer | Hitch | Fitted to |
 |---|---|---|
 | Compact, 0.9 t of goods | ball, or combined | compact SUV; combined on the independent pickup and the starting heavy pickup |
 | Utility, 4.5 t | hook, or combined | the other heavy pickup, 6x6 truck, 10x10; same combined ones |
+| Central-axle, 13 t, 2.87 m high inside | any hook, underslung or not | road train's 6x4 truck; every vehicle with a hook |
 | Curtain-sider semi, 24 t, 2.70 m high inside | standard fifth wheel | 4x2 road tractor; 4x2 low tractor |
 | Mega semi, 24 t, 3.00 m high inside | low fifth wheel | 4x2 low tractor |
 | Tanker semi, 24 t of fuel (`cargo.liquid`), 18 t on board at the start; no loading yet | high fifth wheel | 6x4 tractor; 4x2 road tractor |
 
 Three tractors, each for its use: the 4x2 road tractor (standard and high fifth wheel, differential lock, low range), the 6x4 all-round
 one (high fifth wheel, front axle that can be driven, locks, low range, for leaving the road) and the 4x2 low one (low and standard fifth wheel, low-profile tires, no
-option). A fifth wheel that takes two heights rises for the higher one (`raisedHeight`). Behind the cab their frame is bare (`bareFrame`).
+option). The road train is a 6x4 truck (`rigid_6x4`: leaf-sprung solid front axle, two air-sprung solid axles behind that are no bogie) and its central-axle
+trailer (`trailer_central_axle`: two air-sprung solid axles), 18.74 m in all, each with a curtain-sided body of 7.82 m, 0.75 m apart. The truck's hook is under its frame,
+1.2 m ahead of its tail (`UnderslungHook`): the bodies never meet, however tight the turn. Only a drawbar low enough gets there (`LowDrawbar`, hung under the trailer's
+rails at `drawbarRoot`): not the utility trailer's.
+A fifth wheel that takes two heights rises for the higher one (`raisedHeight`). Behind the cab their frame is bare (`bareFrame`).
 A fifth wheel waits 7 cm lower and rises to attach; a drawbar goes up or down by 0.2 m at most to meet the hitch (`DrawbarPlay`), so that the trailer rides level.
 A trailer the vehicle has backed up to but has no hitch for says which one it needs, over its coupler and in the "Trailer" panel.
 
