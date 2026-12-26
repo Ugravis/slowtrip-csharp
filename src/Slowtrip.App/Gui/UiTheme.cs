@@ -95,6 +95,7 @@ public static class UiTheme
         style.ScrollbarSize = 10f;
         style.GrabMinSize = 10f;
         style.SeparatorTextBorderSize = 1f;
+        style.SeparatorTextPadding = new Vector2(20f, 8f); // Y: air above and below section titles.
 
         var c = style.Colors;
         var panel = Rgb(PanelRgb);

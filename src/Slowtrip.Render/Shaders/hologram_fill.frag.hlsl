@@ -1,4 +1,5 @@
 // Light, added to what is behind: faces turned away from the eye glow most, scan lines run down the screen.
+// In the clean theme, parts have no faces: these only hide the lines behind them, and light up the part pointed at.
 #include "hologram.hlsli"
 
 [[vk::binding(0, 3)]]
@@ -17,8 +18,31 @@ struct Input
     [[vk::location(4)]] float Fade : TEXCOORD4;
 };
 
+float4 Clean(Input input)
+{
+    bool isPart = input.State.w < -0.5;
+    if (frame.Pass.x < HiddenPass)
+    {
+        if (!isPart || input.State.w < -1.5 || input.Color.a < 0.5)
+        {
+            discard;
+        }
+
+        return 0.0; // Only its depth is kept.
+    }
+
+    float left = 1.0 - input.Fade;
+    float glow = isPart ? 0.10 * input.State.x : 0.45 * input.State.z; // Else beams, smoke.
+    return float4(input.Color.rgb * input.Color.a * glow * left * left, 0.0);
+}
+
 float4 main(Input input) : SV_Target0
 {
+    if (frame.Pass.x >= DepthPass)
+    {
+        return Clean(input);
+    }
+
     float edge = FormingEdge(input.World.y, frame.Screen.w);
     if (edge < 0.0)
     {

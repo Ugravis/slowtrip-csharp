@@ -61,6 +61,10 @@ public static class BlueprintColors
         _ => Of(BlueprintPart.LayerOf(kind)),
     };
 
+    /// <summary>Holds other parts: never hides them.</summary>
+    public static bool IsShell(BlueprintPartKind kind) =>
+        kind is BlueprintPartKind.Body or BlueprintPartKind.Cab or BlueprintPartKind.Door or BlueprintPartKind.EngineBay or BlueprintPartKind.Cargo;
+
     /// <summary>Large boxes stay clear, so that what is inside shows.</summary>
     public static float FaceOpacity(BlueprintPartKind kind) => kind switch
     {

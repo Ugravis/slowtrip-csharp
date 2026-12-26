@@ -150,6 +150,9 @@ public static unsafe class LucideIcons
     /// <summary>Drafting compass: blueprints.</summary>
     public static ReadOnlySpan<byte> DraftingCompass => "\uE527"u8;
 
+    /// <summary>Painter's palette: the themes of the blueprints.</summary>
+    public static ReadOnlySpan<byte> Palette => "\uE1DD"u8;
+
     /// <summary>Corners of a frame (maximize): full screen.</summary>
     public static ReadOnlySpan<byte> Maximize => "\uE112"u8;
 

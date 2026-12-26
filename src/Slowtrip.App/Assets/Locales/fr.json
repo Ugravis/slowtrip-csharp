@@ -522,5 +522,8 @@
   "BlueprintNothingToUnfold": "Rien à déplier sur ce modèle",
   "BlueprintMaxLoad": "Charge max",
   "BlueprintTotalLength": "Longueur de l'ensemble",
-  "BlueprintTotalMass": "Masse de l'ensemble"
+  "BlueprintTotalMass": "Masse de l'ensemble",
+  "BlueprintTheme": "Thème",
+  "BlueprintThemeHologram": "Hologramme",
+  "BlueprintThemeClean": "Épuré"
 }

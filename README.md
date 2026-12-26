@@ -178,6 +178,9 @@ The hologram turns when the page opens; once stopped, by its box or a drag, it s
 side panels, at the same scale); B or Esc closes. The bar gives plans from the side, the front and above, the dimensions, an exploded view, the
 lamps lit, and the drivetrain running, with the engine's power flowing to the driven wheels, in two- or four-wheel drive. The vehicle driven shows its current
 state: damage, fuel, goods, driveline; its tanks and cargo area are as bright as they are full, a broken engine and locked differentials are red.
+The palette button, beside the full screen, picks the theme (`HologramTheme`), kept until the game is closed: Hologram, or Clean, which has plain lines only, without glow or scan lines, faint where
+another part hides them. In Clean, the part pointed at comes before the others.
+In the side, front and top views, the dimensions come with graph paper (`GridHologram`): squares of 10 cm, stronger lines every 50 cm and every metre, metres counted from the edges of the vehicle.
 Animation (`BlueprintFilm`) drives the hologram round a track (`BlueprintRide`, `RideTrack`): real springs, two laps, a jump in slow
 motion and, for a vehicle with a front winch, a hill it winches itself up. The cuts follow the place on the track, not the clock. Its time bar goes
 to any moment, space pauses it, left and right skip 3 s.

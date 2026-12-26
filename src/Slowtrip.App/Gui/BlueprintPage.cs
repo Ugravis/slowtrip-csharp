@@ -61,10 +61,10 @@ public sealed class BlueprintPage : IDisposable
     public BlueprintPage(GpuContext gpu)
     {
         _filter = new BlueprintFilter(_catalog);
-        _holograms = new HologramRenderer(gpu, count: 9);
+        _holograms = new HologramRenderer(gpu, count: 11);
         _film = new BlueprintFilm(_holograms[2], _holograms[3]);
-        _main = new BlueprintStage(_holograms[0], _holograms[5], _holograms[7]);
-        _beside = new BlueprintStage(_holograms[1], _holograms[6], _holograms[8]);
+        _main = new BlueprintStage(_holograms[0], _holograms[5], _holograms[7], _holograms[9]);
+        _beside = new BlueprintStage(_holograms[1], _holograms[6], _holograms[8], _holograms[10]);
         _loaded = new BlueprintStage(_holograms[4]) { Secondary = true };
         _blueprints = new VehicleBlueprint?[_catalog.All.Length];
         _partners = new int[_catalog.All.Length];
@@ -73,7 +73,7 @@ public sealed class BlueprintPage : IDisposable
     /// <summary>To draw under the page: see <see cref="FrameRenderer.Hologram"/>.</summary>
     public HologramRenderer Hologram => _holograms;
 
-    /// <summary>Shows the vehicle driven in the game, as it is now, or the last one shown. The view and every choice start afresh.</summary>
+    /// <summary>Shows the vehicle driven in the game, as it is now, or the last one shown. The view and every choice but the theme start afresh.</summary>
     /// <param name="driven">Must hold still while the page is open. Null for none.</param>
     public void Open(Vehicle? driven = null)
     {
@@ -87,6 +87,7 @@ public sealed class BlueprintPage : IDisposable
         _filter.Clear();
         _legend.Reset();
         BlueprintFilterBar.Close();
+        BlueprintCorner.Close();
         _compared = -1;
         _fullScreen = _dragging = false;
         _scale = 0f;
@@ -122,10 +123,10 @@ public sealed class BlueprintPage : IDisposable
         _driven = null;
     }
 
-    /// <summary>Closes the filters, or leaves the full screen; false if there is nothing to leave but the page.</summary>
+    /// <summary>Closes the themes or the filters, or leaves the full screen; false if there is nothing to leave but the page.</summary>
     public bool Back()
     {
-        if (!_fullScreen && BlueprintFilterBar.Close())
+        if (BlueprintCorner.Close() || (!_fullScreen && BlueprintFilterBar.Close()))
         {
             return true;
         }
@@ -318,10 +319,9 @@ public sealed class BlueprintPage : IDisposable
             Attach(attach);
         }
 
-        if (BlueprintControls.FullScreen(_fullScreen, new Vector2(right, margin)))
-        {
-            _fullScreen = !_fullScreen;
-        }
+        var theme = _holograms.Theme;
+        BlueprintCorner.Draw(ref theme, ref _fullScreen, new Vector2(right, margin));
+        _holograms.Theme = theme;
 
         var bottom = MathF.Max(display.Y - barHeight - (2f * margin), margin + 1f);
         _framed.Y = bottom - margin;
@@ -638,7 +638,7 @@ public sealed class BlueprintPage : IDisposable
 
     private void Show(BlueprintStage stage, int index)
     {
-        stage.Show(BlueprintOf(index), _rig, leads: stage == _main);
+        stage.Show(BlueprintOf(index), _rig, leads: stage == _main || _rig == null); // Compared, each has its floor.
         var id = _catalog.All[index].Id;
         stage.Live = _driven?.Definition.Id == id ? _driven : _driven?.Trailer?.Definition.Id == id ? _driven.Trailer : null;
     }

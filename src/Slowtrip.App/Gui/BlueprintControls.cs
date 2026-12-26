@@ -68,25 +68,6 @@ internal static unsafe class BlueprintControls
         return height;
     }
 
-    /// <summary>The button at the top right corner <paramref name="corner"/> of the hologram: true when pressed.</summary>
-    public static bool FullScreen(bool on, Vector2 corner)
-    {
-        ImGui.SetNextWindowPos(corner, ImGuiCond.Always, new Vector2(1f, 0f));
-        ImGui.PushStyleColor(ImGuiCol.WindowBg, BlueprintColors.Panel);
-        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(UiTheme.Scaled(4f)));
-        var pressed = false;
-        if (ImGui.Begin("###blueprint-fullscreen"u8, BlueprintList.PanelFlags | ImGuiWindowFlags.AlwaysAutoResize))
-        {
-            pressed = ImGui.Button(on ? LucideIcons.Minimize : LucideIcons.Maximize);
-            UiWidgets.Tooltip(UiText.Text(on ? TextId.BlueprintFullScreenExit : TextId.BlueprintFullScreen));
-        }
-
-        ImGui.End();
-        ImGui.PopStyleVar();
-        ImGui.PopStyleColor();
-        return pressed;
-    }
-
     /// <summary>A checkbox after the one before, or on a new line when there is no room left.</summary>
     private static void Box(TextId name, ref bool value, bool enabled = true)
     {

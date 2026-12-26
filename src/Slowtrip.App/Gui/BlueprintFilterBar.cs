@@ -180,36 +180,18 @@ internal static unsafe class BlueprintFilterBar
             return false;
         }
 
-        width = UiTheme.Scaled(width);
-        at.X = MathF.Max(MathF.Round(at.X - (width * 0.5f)), UiTheme.Scaled(8f));
-        ImGui.SetNextWindowPos(at);
-        ImGui.SetNextWindowSize(new Vector2(width, 0f));
-        if (_appearing)
-        {
-            ImGui.SetNextWindowFocus(); // Over the list.
-            _appearing = false;
-        }
-
-        ImGui.PushStyleColor(ImGuiCol.WindowBg, BlueprintColors.Panel with { W = 0.97f });
-        ImGui.PushStyleColor(ImGuiCol.Border, BlueprintColors.Line with { W = 0.45f }); // Told apart from the list under it.
-        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(UiTheme.Scaled(12f)));
-        ImGui.PushStyleVar(ImGuiStyleVar.WindowBorderSize, 1f);
-        ImGui.Begin(id, BlueprintList.PanelFlags | ImGuiWindowFlags.AlwaysAutoResize);
+        BlueprintDropdown.Begin(id, at, width, _appearing);
+        _appearing = false;
         return true;
     }
 
     /// <param name="onButtons">The mouse is on the buttons that open the panels.</param>
     private static void EndPanel(bool onButtons)
     {
-        var min = ImGui.GetWindowPos();
-        if (ImGui.IsMouseClicked(ImGuiMouseButton.Left) && !onButtons && !ImGui.IsMouseHoveringRect(min, min + ImGui.GetWindowSize(), false))
+        if (BlueprintDropdown.End(onButtons))
         {
             _panel = Panel.None;
         }
-
-        ImGui.End();
-        ImGui.PopStyleVar(2);
-        ImGui.PopStyleColor(2);
     }
 
     private static void Quick(BlueprintFilter filter, BlueprintTraits trait, int index)
