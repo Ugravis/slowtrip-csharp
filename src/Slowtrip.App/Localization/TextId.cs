@@ -370,6 +370,7 @@ public enum TextId
     ControlHandbrake,
     ControlOtherHandbrake,
     ControlHeadlights,
+    ControlFlashlight,
     ControlWinch,
     ControlWinchSelect,
     ControlView,

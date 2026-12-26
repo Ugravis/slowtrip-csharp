@@ -12,14 +12,13 @@ using static SDL.SDL3;
 namespace Slowtrip.App;
 
 /// <summary>
-/// The triangular tow bar (U): choosing the end of a vehicle to pull in the scene, at the wheel with the cursor or on foot with the
+/// The triangular tow bar (U): choosing the end of a vehicle to pull in the scene, at the wheel with the cursor, on foot or flying with the
 /// crosshair, then its panel. Choosing a winch's anchor gives it up, and the other way round.
 /// </summary>
 public sealed unsafe partial class GameWorld
 {
     private const float TowBarFootReach = 8f; // m from the walker to the points offered, and to the bar the panel is about.
     private const float TowBarWidth = 0.07f; // m, of its arms, as drawn over the scene.
-    private const float FootHudMargin = 4f; // Unscaled, under the panel on foot.
 
     private readonly TowBarSelector _towBarSelector = new();
     private bool _towBarAiming;
@@ -29,24 +28,33 @@ public sealed unsafe partial class GameWorld
     private bool _towBarWantsCursor; // Takes the cursor once the quick menu is closed.
     private bool _towBarFreedCursor; // Given back once there is no more panel.
 
-    /// <summary>The bar of the driven vehicle, whichever end it is at, or the nearest one on foot; null for none.</summary>
-    private TowBar? TowBarInCharge => _cameraMode != CameraMode.Player ? null
-        : _active.OnFoot ? _active.Fleet.FindTowBar(_player.Camera.Position, TowBarFootReach)
-        : ActiveVehicle.TowBar;
+    /// <summary>The bar of the driven vehicle, whichever end it is at, or the nearest one on foot or flying; null for none.</summary>
+    private TowBar? TowBarInCharge => AtTheWheel ? ActiveVehicle.TowBar
+        : HandsFree ? _active.Fleet.FindTowBar(Camera.Position, TowBarFootReach)
+        : null;
 
     /// <summary>U, or the quick menu: starts choosing where the bar goes, gives it up, or takes the bar away.</summary>
     private void ToggleTowBar()
+    {
+        if (!_towBarAiming && TowBarInCharge is { } bar)
+        {
+            _active.Fleet.DetachTowBar(bar.Tow);
+            GiveTowBarCursorBack();
+        }
+        else
+        {
+            TakeTowBar();
+        }
+    }
+
+    /// <summary>The hotbar: starts choosing where a bar goes, or gives it up. Never takes away one already fitted, even near.</summary>
+    private void TakeTowBar()
     {
         if (_towBarAiming)
         {
             StopTowBarAiming();
         }
-        else if (TowBarInCharge is { } bar)
-        {
-            _active.Fleet.DetachTowBar(bar.Tow);
-            GiveTowBarCursorBack();
-        }
-        else if (_cameraMode == CameraMode.Player)
+        else if (_cameraMode != CameraMode.Map)
         {
             if (_winchPanel.Aiming >= 0)
             {
@@ -56,11 +64,15 @@ public sealed unsafe partial class GameWorld
             _towBarAiming = true;
             _towBarVehicle = AtTheWheel ? ActiveVehicle : null;
             _towBarWantsCursor = AtTheWheel; // On foot the view aims: the crosshair chooses.
+            if (HandsFree)
+            {
+                _active.Pedestrian.FlashlightOn = false; // One item in hand.
+            }
         }
     }
 
     /// <summary>The vehicle whose parking brake the panel shows: at the other end from the driver, or the one pulled for someone on foot.</summary>
-    private Vehicle OtherOn(TowBar bar) => _active.OnFoot ? bar.Towed : bar.Other(ActiveVehicle);
+    private Vehicle OtherOn(TowBar bar) => AtTheWheel ? bar.Other(ActiveVehicle) : bar.Towed;
 
     /// <summary>On the other end of the bar, or of a cable of the driven vehicle and its trailer or hooked to them. A trailer brakes with what tows it.</summary>
     private bool IsLinked(Vehicle vehicle, TowBar? bar)
@@ -159,7 +171,7 @@ public sealed unsafe partial class GameWorld
             return;
         }
 
-        if (_cameraMode != CameraMode.Player || _towBarVehicle != (AtTheWheel ? ActiveVehicle : null))
+        if (_cameraMode == CameraMode.Map || _towBarVehicle != (AtTheWheel ? ActiveVehicle : null))
         {
             _towBarFreedCursor = false; // Whoever took over has set the cursor.
             StopTowBarAiming();
@@ -192,7 +204,7 @@ public sealed unsafe partial class GameWorld
     private bool HandleTowBarClick(in SDL_Event e)
     {
         if ((SDL_EventType)e.type != SDL_EventType.SDL_EVENT_MOUSE_BUTTON_DOWN || e.button.button != SDL_BUTTON_LEFT || !_towBarAiming || !_towBarHovered
-            || (!_player.Captured && ImGuiPlatform.WantCaptureMouse))
+            || (!CursorCaptured && ImGuiPlatform.WantCaptureMouse))
         {
             return false;
         }
@@ -210,7 +222,7 @@ public sealed unsafe partial class GameWorld
     /// <returns>Screen y the next panel up stands on.</returns>
     private float DrawTowBarUi(in Camera camera)
     {
-        var bottom = _player.OnFoot ? ImGui.GetIO().DisplaySize.Y - UiTheme.Scaled(FootHudMargin) : VehicleHud.Top;
+        var bottom = AtTheWheel ? VehicleHud.Top : Hotbar.Top;
         _towBarHovered = false;
         if (_towBarAiming)
         {
@@ -223,7 +235,7 @@ public sealed unsafe partial class GameWorld
             return bottom;
         }
 
-        var pulling = !_player.OnFoot && ActiveVehicle.Controls.Drive != 0f;
+        var pulling = AtTheWheel && ActiveVehicle.Controls.Drive != 0f;
         var clicked = TowBarHud.Draw(bar, bar != null ? OtherOn(bar) : null, _towBarSelector.Points.Length, pulling, _catalog, bottom);
         if ((clicked & TowBarHudActions.Handbrake) != 0)
         {
@@ -241,7 +253,7 @@ public sealed unsafe partial class GameWorld
     private void AimTowBar(in Camera camera)
     {
         var fleet = _active.Fleet;
-        if (_player.OnFoot)
+        if (!AtTheWheel)
         {
             _towBarSelector.Update(camera.Position, TowBarFootReach, fleet.Vehicles);
         }
@@ -252,8 +264,8 @@ public sealed unsafe partial class GameWorld
 
         var io = ImGui.GetIO();
         var points = _towBarSelector.Points;
-        var crosshair = _player.Captured;
-        var free = !_quickMenu.IsOpen && (crosshair ? _player.OnFoot : !_player.OwnsMouse && !io.WantCaptureMouse);
+        var crosshair = CursorCaptured;
+        var free = !_quickMenu.IsOpen && (crosshair ? !AtTheWheel : !CameraOwnsMouse && !io.WantCaptureMouse);
         var hovered = free ? AnchorMarkers.Pick(camera, points, crosshair ? io.DisplaySize * 0.5f : io.MousePos) : -1;
         if (hovered >= 0)
         {

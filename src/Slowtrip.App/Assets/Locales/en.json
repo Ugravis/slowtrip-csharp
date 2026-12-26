@@ -362,6 +362,7 @@
   "ControlHandbrake": "Handbrake",
   "ControlOtherHandbrake": "Other vehicle's handbrake",
   "ControlHeadlights": "Headlights",
+  "ControlFlashlight": "Flashlight",
   "ControlWinch": "Winch: open, unhook, close",
   "ControlWinchSelect": "Winches: one, the other, all hooked",
   "ControlView": "Change view",

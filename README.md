@@ -223,6 +223,10 @@ The quick menu (X held) offers everything a prompt does: doors and fittings, ref
 On foot (first person, 1.80 m like the mannequin): WASD walk, Shift runs, C (held) crouches, Space
 jumps (held, it keeps jumping). Vehicles block you with their collision shape (lower body and cab, the
 same boxes as their physics), tilt included; you can stand on the roof, the hood or the bed.
+The bar at the bottom (`Hotbar`), on foot and with the fly camera, holds what they have at hand, on the top-row digits: 1 flashlight (or L),
+2 tow bar (U too, but near a fitted bar U takes that one away and 2 takes another in hand). One at a time: taking one puts the other away. It shows in the right hand (`HeldItemRenderer`), the tow bar until it is
+fitted. The flashlight is one spot of `SceneLights` without shadows, centred on the crosshair, nothing while off. `--hold flashlight` or
+`--hold towbar` starts with it in hand, `--fly` with the fly camera.
 Released keys leave a short glide (about 0.6 m from a run, 0.25 m from a walk). Facing a vehicle within reach, a "E - Drive" prompt shows on it: E takes its wheel. The
 vehicle looked at wins, never one behind you. Esc frees the cursor here too, a click captures it.
 

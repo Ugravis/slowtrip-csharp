@@ -71,6 +71,7 @@ public sealed unsafe partial class GameWorld : IDisposable
         _active = _sessions[(int)_startMap] = new MapSession(_gpu, TerrainSettings.For(_startMap) with { Seed = _seed }, _catalog);
         _debugLines = new DebugLineRenderer(_gpu);
         _frameRenderer.Cables = _cables = new CableRenderer(_gpu);
+        _frameRenderer.HeldItem = _heldItem = new HeldItemRenderer(_gpu);
         _labels = new LabelRenderer(_gpu);
         _chunkDebug = new ChunkDebugView(Terrain, _debugLines);
         _colliderLines = new DebugLineRenderer(_gpu, 8_192, overlay: true);
@@ -124,6 +125,11 @@ public sealed unsafe partial class GameWorld : IDisposable
         if (options.StartInside)
         {
             StartInside();
+        }
+
+        if (options.StartHolding != HeldItem.None || options.StartFlying)
+        {
+            StartHolding(options.StartHolding, options.StartFlying);
         }
 
         if (options.StartEngine)
@@ -233,7 +239,10 @@ public sealed unsafe partial class GameWorld : IDisposable
         var camera = Camera;
         var fleet = _active.Fleet;
         var driver = new DrivenVehicle(fleet.Driving ? fleet.ActiveIndex : -1, _cameraMode == CameraMode.Player && _player.InCockpit);
-        _active.VehicleRenderer.Build(fleet.All, driver, _active.Physics, camera.Position, alpha, _frameTime, ref _frameRenderer.Lights);
+        ref var lights = ref _frameRenderer.Lights;
+        lights.Clear();
+        PrepareHeldItem(camera, ref lights);
+        _active.VehicleRenderer.Build(fleet.All, driver, _active.Physics, camera.Position, alpha, _frameTime, ref lights);
         _frameTime = 0f; // Paused, no time passes for them.
         _active.UpdateProps();
         PrepareCables(alpha);
@@ -274,9 +283,18 @@ public sealed unsafe partial class GameWorld : IDisposable
             // Overlay first: the vehicle panels stack under it, at this frame's height.
             _overlay.Draw(frameStats, _gpu, _active.TerrainRenderer, camera);
             _overlay.DrawChunkInfo(_chunkDebug, Terrain, camera);
+            if (HandsFree)
+            {
+                DrawHotbar();
+                DrawTowBarUi(camera);
+            }
+            else if (AtTheWheel)
+            {
+                DrawWheelUi(camera);
+            }
+
             if (_cameraMode == CameraMode.Player)
             {
-                DrawPlayerUi(camera);
                 DrawInteractablePrompt(camera);
                 DrawDeckPrompt(camera);
             }
@@ -448,6 +466,7 @@ public sealed unsafe partial class GameWorld : IDisposable
         }
 
         _cables.Dispose();
+        _heldItem.Dispose();
         _debugLines.Dispose();
         _colliderLines.Dispose();
         _colliderDebug.CourseLines?.Dispose();
@@ -667,7 +686,7 @@ public sealed unsafe partial class GameWorld : IDisposable
     /// Shift+F or Cmd+F (Ctrl+F): back to the player where they were. Tab, shift+Tab: next/previous
     /// vehicle (on foot too: straight to its wheel). R: recover (upright, dropped from 1.5 m; the driving keys shift it as it falls). At the wheel: I engine (W or S start it too),
     /// P parking brake (at speed, brakes every wheel), Shift+P that of the vehicles on a cable or a tow bar (on foot too, beside a bar), L headlights, T winches (Shift+T: which ones), U tow bar (on foot too), 1 four-wheel drive, 2 diff locks, 3 low range (top-row digit
-    /// keys, by position), V chase/cockpit view (and rear, long vehicles), C get out, Shift+C to the back of a van. On foot: E get in, or use the door or fitting faced, Space jump. E held uses what is near (<see cref="MapSession.SelectedAction"/>); pressed at a cargo site, it opens its panel; near a trailer, it attaches it. Q: the next thing E could do. G: attach or detach a trailer. K, J: ramps and straps of a trailer that carries vehicles, at the wheel of what tows it or on foot beside it. Flying: E gets in the vehicle faced.
+    /// keys, by position), V chase/cockpit view (and rear, long vehicles), C get out, Shift+C to the back of a van. On foot: E get in, or use the door or fitting faced, Space jump, L flashlight, digits the items of the <see cref="Hotbar"/>. E held uses what is near (<see cref="MapSession.SelectedAction"/>); pressed at a cargo site, it opens its panel; near a trailer, it attaches it. Q: the next thing E could do. G: attach or detach a trailer. K, J: ramps and straps of a trailer that carries vehicles, at the wheel of what tows it or on foot beside it. Flying: E gets in the vehicle faced; L, U, Shift+P and digits as on foot.
     /// </summary>
     private void HandleGameKey(SDL_Scancode key, SDL_Keymod mod)
     {
@@ -724,7 +743,7 @@ public sealed unsafe partial class GameWorld : IDisposable
             case SDL_Scancode.SDL_SCANCODE_I when driving:
                 ToggleIgnition();
                 break;
-            case SDL_Scancode.SDL_SCANCODE_P when player:
+            case SDL_Scancode.SDL_SCANCODE_P when player || HandsFree:
                 if (((mod & SDL_Keymod.SDL_KMOD_SHIFT) == 0 || !ToggleOtherHandbrakes()) && driving)
                 {
                     ToggleHandbrake();
@@ -734,10 +753,13 @@ public sealed unsafe partial class GameWorld : IDisposable
             case SDL_Scancode.SDL_SCANCODE_L when driving:
                 _active.Fleet.ToggleHeadlights(ActiveVehicle);
                 break;
+            case SDL_Scancode.SDL_SCANCODE_L when HandsFree:
+                ToggleFlashlight();
+                break;
             case SDL_Scancode.SDL_SCANCODE_T when driving:
                 HandleWinchKey((mod & SDL_Keymod.SDL_KMOD_SHIFT) != 0);
                 break;
-            case SDL_Scancode.SDL_SCANCODE_U when player:
+            case SDL_Scancode.SDL_SCANCODE_U when player || HandsFree:
                 ToggleTowBar();
                 break;
             case SDL_Scancode.SDL_SCANCODE_1 when driving:
@@ -752,6 +774,13 @@ public sealed unsafe partial class GameWorld : IDisposable
             case SDL_Scancode.SDL_SCANCODE_4 when driving:
                 ActiveVehicle.ToggleRearSteer();
                 break;
+            case >= SDL_Scancode.SDL_SCANCODE_1 and <= SDL_Scancode.SDL_SCANCODE_9 when HandsFree:
+                if (Hotbar.ItemOn(key) is { } item)
+                {
+                    TakeItem(item);
+                }
+
+                break;
             case SDL_Scancode.SDL_SCANCODE_R:
                 _active.Fleet.Recover(ActiveVehicle);
                 break;
@@ -764,29 +793,21 @@ public sealed unsafe partial class GameWorld : IDisposable
     private static float Under(float bottom, float top) => bottom > top ? bottom + UiTheme.Scaled(DamageNotice.Gap) : top;
 
     /// <summary>At the wheel, the vehicle HUD.</summary>
-    private void DrawPlayerUi(in Camera camera)
+    private void DrawWheelUi(in Camera camera)
     {
-        if (!_player.OnFoot)
-        {
-            HandleHudClicks(VehicleHud.Draw(ActiveVehicle, UiText.Text(_catalog.NameOf(ActiveVehicle.Definition))));
-            DrawLeftColumns();
-            var top = DrawStationHud();
-            top += HudPanel.Margin;
-            var bottom = _ignitionToast.Draw(ActiveVehicle, top);
-            top = Under(bottom, top);
-            bottom = _trailerToast.Draw(_active.Fleet, top);
-            top = Under(bottom, top);
-            bottom = _strappedToast.Draw(ActiveVehicle, top);
-            top = Under(bottom, top);
-            bottom = _rescueToast.Draw(top);
-            _damageNotice.Draw(ActiveVehicle, _active.Repairs, Under(bottom, top));
-        }
-
-        var panels = DrawTowBarUi(camera);
-        if (!_player.OnFoot)
-        {
-            DrawWinchUi(camera, panels);
-        }
+        HandleHudClicks(VehicleHud.Draw(ActiveVehicle, UiText.Text(_catalog.NameOf(ActiveVehicle.Definition))));
+        DrawLeftColumns();
+        var top = DrawStationHud();
+        top += HudPanel.Margin;
+        var bottom = _ignitionToast.Draw(ActiveVehicle, top);
+        top = Under(bottom, top);
+        bottom = _trailerToast.Draw(_active.Fleet, top);
+        top = Under(bottom, top);
+        bottom = _strappedToast.Draw(ActiveVehicle, top);
+        top = Under(bottom, top);
+        bottom = _rescueToast.Draw(top);
+        _damageNotice.Draw(ActiveVehicle, _active.Repairs, Under(bottom, top));
+        DrawWinchUi(camera, DrawTowBarUi(camera));
     }
 
     /// <summary>

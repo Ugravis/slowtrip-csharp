@@ -153,7 +153,7 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
 
     /// <summary>
     /// Builds every vehicle, trailers last, at <paramref name="alpha"/> between the last two steps, and fills
-    /// <paramref name="lights"/> with the headlamps that are on (two spots per vehicle, while the budget lasts).
+    /// <paramref name="lights"/>, after those already there, with the headlamps that are on (two spots per vehicle, while the budget lasts).
     /// A driver sits in the <paramref name="driven"/> one, which is never at rest.
     /// Tires near <paramref name="eye"/> are shaped by rays in <paramref name="world"/>; <paramref name="dt"/>, the frame's duration, eases them.
     /// </summary>
@@ -239,7 +239,6 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
         _smoke.Update(vehicles[..motorized], alpha, dt);
         _smokeRenderer.Build(_smoke, eye);
 
-        lights.Clear();
         foreach (var vehicle in vehicles)
         {
             if (vehicle.HeadlightsOn && !vehicle.IsTrailer)

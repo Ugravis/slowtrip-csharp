@@ -50,6 +50,9 @@ public sealed class Pedestrian
 
     public float EyeHeight => Height - Settings.EyeBelowTop;
 
+    /// <summary>Their flashlight is in hand, switched on. Kept while they drive, when it lights nothing.</summary>
+    public bool FlashlightOn { get; set; }
+
     /// <summary>No height to stand up where they are: crouched whatever the <see cref="Input"/>.</summary>
     public bool KeepLow { get; set; }
 

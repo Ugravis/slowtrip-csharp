@@ -93,6 +93,9 @@ public static unsafe class LucideIcons
     /// <summary>Light bulb: headlights.</summary>
     public static ReadOnlySpan<byte> Lightbulb => "\uE1C2"u8;
 
+    /// <summary>Hand torch: flashlight.</summary>
+    public static ReadOnlySpan<byte> Flashlight => "\uE0D3"u8;
+
     /// <summary>Camera with turning arrows: change view.</summary>
     public static ReadOnlySpan<byte> SwitchCamera => "\uE17C"u8;
 

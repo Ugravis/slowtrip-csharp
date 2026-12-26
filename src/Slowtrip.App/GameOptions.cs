@@ -1,3 +1,4 @@
+using Slowtrip.Render.Props;
 using Slowtrip.Render.Terrain;
 using Slowtrip.Sim.Terrain;
 
@@ -50,6 +51,12 @@ public sealed record GameOptions(MapKind Map, ulong Seed)
 
     /// <summary>Starts on foot in the interior of that vehicle, its doors open and everything on (benchmarks, dev).</summary>
     public bool StartInside { get; init; }
+
+    /// <summary>Starts on foot, beside the vehicle unless inside it, with that in hand (benchmarks, dev).</summary>
+    public HeldItem StartHolding { get; init; }
+
+    /// <summary>Starts with the fly camera (benchmarks, dev).</summary>
+    public bool StartFlying { get; init; }
 
     /// <summary>Starts with the ignition on (benchmarks, dev).</summary>
     public bool StartEngine { get; init; }
