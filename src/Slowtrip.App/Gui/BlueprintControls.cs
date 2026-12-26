@@ -109,12 +109,10 @@ internal static unsafe class BlueprintControls
             return;
         }
 
-        // Struck out, and hardly there: a dim box still looks like one to tick.
+        // Hardly there: a dim box still looks like one to tick.
         var (min, max) = (ImGui.GetItemRectMin(), ImGui.GetItemRectMax());
         var list = ImGui.GetWindowDrawList();
         list.AddRectFilled(min, max, ImGui.GetColorU32(BlueprintColors.Panel with { W = 0.62f }));
-        var middle = MathF.Round((min.Y + max.Y) * 0.5f);
-        list.AddLine(min with { Y = middle }, max with { Y = middle }, ImGui.GetColorU32(BlueprintColors.Line with { W = 0.45f }), MathF.Max(UiTheme.Scaled(1f), 1f));
         if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
         {
             ImGui.SetTooltip(UiText.Text(TextId.BlueprintNothingToUnfold));

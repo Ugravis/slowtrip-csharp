@@ -89,7 +89,14 @@ public class TowedRideTests(ITestOutputHelper output)
         var d = TestWorld.LoadTrailer(trailer);
         var load = RideLoad.Pick(fleet, d, TestWorld.Load(tow));
         Assert.NotNull(load);
-        output.WriteLine($"{trailer} carries {load.Id}");
+        var deck = d.Trailer!.Deck!;
+        var (front, rear) = RideLoad.Room(d);
+        output.WriteLine($"{trailer} carries {load.Id}, {load.Chassis.Length:F2} m on {rear - front:F2} m");
+        if (deck.Ramps.Stow == RampStow.Upright || deck.NeckRampLength > 0f)
+        {
+            Assert.True(load.Chassis.Length < rear - front); // Through no ramp.
+        }
+
         var ride = Ride(tow, trailer, load.Id);
         ride.Arrange(1f);
         Assert.Equal(0f, ride.Loaded!.Body.M42, 1e-3f); // On the ground, behind it.
@@ -104,6 +111,7 @@ public class TowedRideTests(ITestOutputHelper output)
         Matrix4x4.Invert(ride.Towed.Body, out var back);
         var place = ride.Loaded.Body * back;
         Assert.Equal(d.Chassis.BeltHeight, place.M42, 0.02f);
+        Assert.Equal((front + rear) * 0.5f, place.M43 - load.Chassis.BodyForward, 0.02f);
         ride.Seek(ride.Duration * 0.7f);
         ride.Arrange(1f);
         Matrix4x4.Invert(ride.Towed.Body, out back);

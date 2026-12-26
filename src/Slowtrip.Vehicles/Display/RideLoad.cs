@@ -7,6 +7,7 @@ namespace Slowtrip.Vehicles.Display;
 public sealed class RideLoad
 {
     private const float Behind = 1.2f; // m from the foot of the ramps to its front wheels, at the start.
+    private const float Clear = 0.15f; // m left at each end, between ramps that stand up.
     private const float StrapReach = 0.7f; // m along the floor, away from its middle.
 
     private readonly VehicleBlueprint _trailer;
@@ -24,7 +25,8 @@ public sealed class RideLoad
         var deck = trailer.Definition.Trailer!.Deck!;
         _rear = deck.RampHinge(c, 0).Z;
         _run = deck.Ramps.Length * MathF.Cos(deck.RampDown(c));
-        _to = -c.LowerForward - load.Middle.Z;
+        var (front, rear) = Room(trailer.Definition);
+        _to = ((front + rear) * 0.5f) - load.Middle.Z;
         _from = _rear + _run + Behind - load.Wheels[0].Center.Z;
     }
 
@@ -46,10 +48,25 @@ public sealed class RideLoad
         return best;
     }
 
+    /// <summary>The part of the floor a load has for itself, front and rear ends in the space of the trailer: behind the foot of the ramps up to the neck.</summary>
+    public static (float Front, float Rear) Room(VehicleDefinition trailer)
+    {
+        var c = trailer.Chassis;
+        var half = c.LowerLength * 0.5f;
+        return (-c.LowerForward - half + trailer.Trailer!.Deck!.NeckRampLength, -c.LowerForward + half);
+    }
+
     private static bool Fits(VehicleDefinition vehicle, VehicleDefinition trailer)
     {
-        if (trailer.Trailer?.Deck is not { } deck || vehicle.Trailer != null || vehicle.Mass > deck.MaxWeight
-            || vehicle.Wheelbase + (2f * vehicle.Axles[0].Wheel.Radius) > trailer.Chassis.LowerLength) // Its bumpers may stick out.
+        if (trailer.Trailer?.Deck is not { } deck || vehicle.Trailer != null || vehicle.Mass > deck.MaxWeight)
+        {
+            return false;
+        }
+
+        // Ramps folded up at the rear or on the way to the neck leave no room for bumpers that stick out.
+        var closed = deck.Ramps.Stow == RampStow.Upright || deck.NeckRampLength > 0f;
+        var (front, rear) = Room(trailer);
+        if ((closed ? vehicle.Chassis.Length + (2f * Clear) : vehicle.Wheelbase + (2f * vehicle.Axles[0].Wheel.Radius)) > rear - front)
         {
             return false;
         }
