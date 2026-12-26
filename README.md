@@ -59,6 +59,15 @@ station, left of the spawn, has a pit and slopes up to platforms with a differen
 `--winch`). F8 (or `--anchors`) colours every anchor near: green offered, amber left out next to a better one,
 red out of reach, grey on the vehicle itself.
 
+Tow bar: a rigid triangle between two vehicles, with U or from the quick menu, at the wheel or on foot. With 1 to 2.5 m between
+the tow points of the two vehicles (`TowBarFit.MinLength`, `MaxLength`), roughly in line, moving or not, that of the vehicle to pull lights up, and hovering it shows the
+bar. Click (on foot, aim with the crosshair) to fit it: tip on the nearest tow point of the vehicle that pulls, base through that of
+the other (under the body of one without). Fitted askew, its arms slide as the vehicles roll until the triangle is even, then lock (`TowBar.Settle`).
+Release the other's parking brake with Shift+P (on a winch cable too), the P light in the panel or, at the wheel, the quick menu, then drive, forwards or backwards: it follows like a trailer, steers its
+front wheels the way it is taken and brakes along (`TowBar.Assist`). V has the rear view, from its far end. U, the quick menu or the panel takes the bar away: the
+vehicle stays there, braked. Choosing a winch anchor gives up choosing the bar, and the other way round. Two massless rods in the solver
+(`PhysicsWorld.CreateRod`), nothing while there is none. The arms are solid: they stop against the other vehicle and what stands around. `--vehicle pickup_ifs --tow-bar suv_compact` starts with one.
+
 Fuel: the "Condition" panel at the bottom of the left column shows the litres left, a gauge and the consumption in litres per minute (mean of the last
 3 s, renewed every second). An engine burns its
 idle rate plus fuel in proportion to the power it delivers, so speed, slopes and soft ground count by themselves; it burns five
