@@ -42,7 +42,13 @@ internal static class DeckMesh
 
         for (var i = 0; i < vehicle.Straps.Count; i++)
         {
-            AddStrap(ref solid, vehicle.Straps[i], world);
+            var strap = vehicle.Straps[i];
+            if (vehicle.Loads[i / Vehicle.StrapsPerLoad] is { IsCycle: true } bike)
+            {
+                strap = strap with { Load = strap.Load - new Vector3(0f, TireSquash.Lowered(bike), 0f) }; // Where the bike is shown.
+            }
+
+            AddStrap(ref solid, strap, world);
         }
     }
 

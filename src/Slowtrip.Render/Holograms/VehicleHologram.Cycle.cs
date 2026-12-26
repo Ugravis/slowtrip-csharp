@@ -6,7 +6,7 @@ using Slowtrip.Vehicles.Display;
 
 namespace Slowtrip.Render.Holograms;
 
-/// <summary>A bicycle: the parts of <see cref="CycleMesh"/>, their round tubes outlined.</summary>
+/// <summary>A two-wheeler: the parts of <see cref="CycleMesh"/>, their round tubes outlined.</summary>
 public sealed partial class VehicleHologram
 {
     private const float ShortestCycleLine = 0.012f; // m: the ends of thin rods would make a blaze.
@@ -40,17 +40,20 @@ public sealed partial class VehicleHologram
                 CycleMesh.AddSaddle(ref solid, cycle.Frame, Plain, world);
                 break;
             case BlueprintPartKind.Cranks:
-                CycleMesh.AddCranks(ref solid, cycle, pose, Plain, world);
+                CycleMesh.AddCranks(ref solid, cycle.Pedals!.Crank, pose, Plain, world);
                 break;
             case BlueprintPartKind.Chain:
                 CycleMesh.AddChain(ref solid, cycle, pose, Plain, world);
                 break;
             case BlueprintPartKind.Wheel:
-                CycleMesh.AddRim(ref solid, d.Axles[part.Index / 2].Wheel, part.Center, 0f, Plain, world);
+                CycleMesh.AddRim(ref solid, d.Axles[part.Index / 2].Wheel, part.Center, 0f, Plain, world, cycle.Motor);
                 break;
             case BlueprintPartKind.Tire:
                 AddThinTire(mesh, index, part.Center, d.Axles[part.Index / 2].Wheel);
                 return true;
+            case BlueprintPartKind.Body:
+                solid.AddBox(part.Center - part.HalfExtents, part.Center + part.HalfExtents, Plain);
+                break;
             default:
                 return false;
         }

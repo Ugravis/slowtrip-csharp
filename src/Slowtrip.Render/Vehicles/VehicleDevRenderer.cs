@@ -221,14 +221,18 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
         for (var i = 0; i < vehicles.Length; i++)
         {
             var vehicle = vehicles[i];
-            if (vehicle.IsCycle)
+            if (!vehicle.IsTrailer)
+            {
+                motorized = i + 1; // Trailers come last. Bicycles among them never smoke.
+            }
+
+            if (vehicle.IsPedalled)
             {
                 continue;
             }
 
             if (!vehicle.IsTrailer)
             {
-                motorized++;
                 AddEngine(ref contents, vehicle, i, alpha);
                 AddFuel(ref contents, vehicle, alpha);
             }
@@ -494,15 +498,22 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
         }
     }
 
-    private void AddCycle(ref PropMeshBuilder solid, ref PropMeshBuilder shell, Vehicle vehicle, int index, ReadOnlySpan<WheelPose> wheels, float alpha, in Matrix4x4 world)
+    private void AddCycle(ref PropMeshBuilder solid, ref PropMeshBuilder shell, Vehicle vehicle, int index, ReadOnlySpan<WheelPose> wheels, float alpha, in Matrix4x4 riding)
     {
         var d = vehicle.Definition;
+        var lower = TireSquash.Lowered(vehicle); // On soft tires.
+        var world = riding * Matrix4x4.CreateTranslation(0f, -lower, 0f);
         var pose = new CyclePose(d, wheels[0], wheels[2], vehicle.InterpolateCranks(alpha), vehicle.Posture);
         var bike = pose.Bike * world;
         CycleMesh.Add(ref solid, vehicle, pose, wheels, bike);
         Span<CycleMesh.Beam> beams = stackalloc CycleMesh.Beam[CycleMesh.MostBeams];
         AddBeams(ref shell, beams[..CycleMesh.Frame(d, pose, beams)], bike);
         AddBeams(ref shell, beams[..CycleMesh.RigidFork(d, pose.FrontHub, beams)], pose.Steering * bike);
+        if (d.Cycle!.Motor is { } motor)
+        {
+            AddMotor(ref solid, ref shell, vehicle, motor, index, bike);
+        }
+
         var on = vehicle.HeadlightsOn;
         solid.Emissive = on;
         AddLamp(ref solid, d.Lights.Head, 1f, pose.Steering * bike, on ? HeadGlowColor : HeadLensColor);
@@ -511,6 +522,30 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
         if (index == _driven.Index)
         {
             SeatedMannequinMesh.Add(ref solid, pose.Rider(), world, MannequinMesh.DefaultColor, fromInside: _driven.FromInside);
+        }
+    }
+
+    /// <summary>What goes with the engine of a motorcycle, but the engine itself (<see cref="AddEngine"/>), and its bodywork, see-through.</summary>
+    private void AddMotor(ref PropMeshBuilder solid, ref PropMeshBuilder shell, Vehicle vehicle, MotorcycleDefinition motor, int index, in Matrix4x4 world)
+    {
+        var d = vehicle.Definition;
+        if (index < _layouts.Length)
+        {
+            DrivetrainMesh.AddFixed(ref solid, ref shell, LayoutOf(vehicle, index), d.Engine, world);
+        }
+
+        shell.Alpha = TankAlpha;
+        foreach (var tank in d.Fuel.Tanks)
+        {
+            shell.AddBox(Matrix4x4.CreateTranslation(tank.Position) * world, tank.HalfExtents, BodyColor);
+            AddEdges(world, tank.Position - tank.HalfExtents, tank.Position + tank.HalfExtents, EdgeColor);
+        }
+
+        shell.Alpha = FrameAlpha;
+        foreach (var panel in motor.Panels)
+        {
+            shell.AddBox(Matrix4x4.CreateTranslation(panel.Position) * world, panel.HalfExtents, BodyColor);
+            AddEdges(world, panel.Position - panel.HalfExtents, panel.Position + panel.HalfExtents, EdgeColor);
         }
     }
 

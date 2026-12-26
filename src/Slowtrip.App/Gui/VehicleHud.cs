@@ -72,7 +72,7 @@ public static unsafe class VehicleHud
             var nameWidth = TextWidth(name);
             var massWidth = TextWidth(mass[..massLength]);
             var speedWidth = TextWidth(speedText);
-            var lights = bike ? 3f : 4f; // No engine.
+            var lights = vehicle.Definition.HasEngine ? 4f : 3f;
             var width = nameWidth + massWidth + speedWidth + (lights * chip) + (3f * gap) + ((lights - 1f) * space);
 
             // Lights blink while the driver asks to move but the engine is off or the handbrake on; steady red when nothing can be done about it, strapped.
@@ -94,7 +94,7 @@ public static unsafe class VehicleHud
             Divider(draw, x - (gap * 0.5f), origin.Y, height);
 
             var lightY = origin.Y + ((height - chip) * 0.5f);
-            if (bike)
+            if (!vehicle.Definition.HasEngine)
             {
                 x -= chip + space;
             }

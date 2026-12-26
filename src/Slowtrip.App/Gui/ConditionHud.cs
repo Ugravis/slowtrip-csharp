@@ -44,8 +44,11 @@ public static class ConditionHud
         if (HudPanel.Begin("hud-condition"u8, TextId.HudCondition))
         {
             DrawFuel(vehicle);
-            ImGui.Dummy(new Vector2(0f, UiTheme.Scaled(SectionGap) - ImGui.GetStyle().ItemSpacing.Y));
-            DrawDamage(vehicle);
+            if (vehicle.Definition.TakesDamage)
+            {
+                ImGui.Dummy(new Vector2(0f, UiTheme.Scaled(SectionGap) - ImGui.GetStyle().ItemSpacing.Y));
+                DrawDamage(vehicle);
+            }
         }
 
         HudPanel.End();

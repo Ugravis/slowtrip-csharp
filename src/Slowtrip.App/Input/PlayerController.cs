@@ -53,7 +53,9 @@ public sealed unsafe class PlayerController
     private Camera _chaseCamera = Camera.Create(Vector3.Zero, 0f, 0f);
     private Camera _cockpitCamera = Camera.Create(Vector3.Zero, 0f, 0f);
     private Camera _footCamera = Camera.Create(Vector3.Zero, 0f, 0f);
-    private SprintView _sprintView;
+    private BoostView _boostView;
+    private FallView _fall;
+    private Camera _fallCamera;
     private FootCameraMotion _footMotion; // On the camera shown only: picking stays steady.
     private bool _setbackKnown; // False to step back at once: another vehicle, another view.
     private bool _jumpPressed;
@@ -73,7 +75,10 @@ public sealed unsafe class PlayerController
     public bool OnFoot => _session.OnFoot;
 
     /// <summary>The view the player sees now.</summary>
-    public Camera Camera => OnFoot ? _footMotion.Apply(_footCamera, ViewSettings.CameraMotion) : _sprintView.Apply(View == VehicleView.Cockpit ? _cockpitCamera : _chaseCamera, ViewSettings.CameraMotion);
+    public Camera Camera => Tumbling ? _fallCamera : OnFoot ? _footMotion.Apply(_footCamera, ViewSettings.CameraMotion) : _boostView.Apply(View == VehicleView.Cockpit ? _cockpitCamera : _chaseCamera, ViewSettings.CameraMotion);
+
+    /// <summary>Thrown off a two-wheeler, and not up yet: no key does anything.</summary>
+    public bool Tumbling => _fall.Active && OnFoot;
 
     /// <summary>Seen from the driver's eyes, inside the vehicle.</summary>
     public bool InCockpit => !OnFoot && View == VehicleView.Cockpit;
@@ -106,6 +111,7 @@ public sealed unsafe class PlayerController
     /// <summary>Follows another map: its vehicles, its player.</summary>
     public void Bind(MapSession session)
     {
+        _fall.Cancel();
         _session = session;
         _chase.GroundHeight = session.Terrain.SampleHeight;
         LeaveRearView();
@@ -133,6 +139,7 @@ public sealed unsafe class PlayerController
         _setbackKnown = false;
         _chase.Reset();
         _cockpit.Reset();
+        _fall.Cancel();
     }
 
     /// <summary>The rear view is for one manoeuvre: it is asked for again each time.</summary>
@@ -233,8 +240,32 @@ public sealed unsafe class PlayerController
         StandUp(0f);
     }
 
-    /// <summary>Thrown off a bicycle (<see cref="MapSession.TakeFall"/>): on foot already, the view follows. Captures the cursor.</summary>
-    public void OnThrown() => StandUp(0f);
+    /// <summary>Thrown off a two-wheeler (<see cref="MapSession.TakeFall"/>): on foot already, where the fall ends. The view goes there by the ground, in their eyes.</summary>
+    public void OnThrown()
+    {
+        const float Short = 0.5f; // m left before what stops them.
+        var shown = _boostView.Apply(View == VehicleView.Cockpit ? _cockpitCamera : _chaseCamera, ViewSettings.CameraMotion);
+        var bike = Vehicle;
+        var position = bike.Body.Position;
+        var rotation = bike.Body.Rotation;
+        var eyes = position + Vector3.Transform(CyclePose.Sight(bike.Definition, bike.Posture, 0f).Eye, rotation);
+        var way = bike.ThrownVelocity with { Y = 0f };
+        var speed = way.Length();
+        var ahead = Vector3.Normalize(speed > 1f ? way : (Vector3.Transform(-Vector3.UnitZ, rotation) with { Y = 1e-4f }));
+        var slide = FallView.Slide(speed);
+        if (slide > 0f && _session.Physics.CastRayStatic(eyes, ahead * (slide + Short), out var hit))
+        {
+            slide = MathF.Max((hit.Fraction * (slide + Short)) - Short, 0f);
+        }
+
+        var feet = eyes + (ahead * slide);
+        _session.PlaceOnFoot(feet with { Y = _session.Terrain.SampleHeight(feet.X, feet.Z) });
+        StandUp(0f);
+        ClearTargets();
+        _footCamera.Yaw = MathF.Atan2(-ahead.X, -ahead.Z);
+        _fall.Start(eyes, _footCamera.Yaw, bike.ThrownVelocity.Length(), Vector3.Transform(Vector3.UnitX, rotation).Y > 0f ? -1f : 1f, shown);
+        _fallCamera = shown;
+    }
 
     /// <summary>Leaves the wheel for the room behind it, facing it. Captures the cursor. False when the vehicle has none.</summary>
     public bool GoToRear() => StandIn(Vehicle);
@@ -339,8 +370,16 @@ public sealed unsafe class PlayerController
             return;
         }
 
-        FreeCameraLogic.ApplyLook(ref _footCamera, _mouse.TakeLook());
         var pedestrian = _session.Pedestrian;
+        if (Tumbling)
+        {
+            _mouse.TakeLook();
+            _jumpPressed = false;
+            pedestrian.Input = default;
+            return;
+        }
+
+        FreeCameraLogic.ApplyLook(ref _footCamera, _mouse.TakeLook());
         if (!keyboardFree)
         {
             pedestrian.Input = new PedestrianInput(Vector2.Zero, _footCamera.Yaw, Run: false, Crouch: false);
@@ -382,6 +421,18 @@ public sealed unsafe class PlayerController
     public void UpdateCameras(float alpha, float dt, bool shown)
     {
         var look = shown && !OnFoot ? _mouse.TakeLook() : Vector2.Zero;
+        if (Tumbling)
+        {
+            _fall.Update(dt);
+            var standing = _footCamera;
+            standing.Position = _session.Pedestrian.InterpolatedEye(alpha);
+            _fallCamera = _fall.View(standing, _session.Terrain.SampleHeight(standing.Position.X, standing.Position.Z));
+            if (Tumbling)
+            {
+                return;
+            }
+        }
+
         Vehicle.InterpolateBody(alpha, out var position, out var rotation);
         if (View != VehicleView.Cockpit && look != Vector2.Zero)
         {
@@ -393,7 +444,7 @@ public sealed unsafe class PlayerController
             LeaveRearView(); // Its trailer is gone.
         }
 
-        _sprintView.Update(!OnFoot && Vehicle.Sprinting, dt);
+        _boostView.Update(OnFoot ? 0f : BoostView.Widening(Vehicle.Sprinting, Vehicle.Boost, Vehicle.IsMotorcycle ? Vehicle.ForwardSpeed : 0f), dt);
         var target = position;
         var facing = rotation;
         var least = Vehicle.IsCycle ? -CycleNearer : MathF.Max(Vehicle.Definition.Chassis.Length - PickupLength, 0f);

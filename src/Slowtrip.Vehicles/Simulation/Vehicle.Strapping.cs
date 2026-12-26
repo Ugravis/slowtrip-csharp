@@ -12,6 +12,9 @@ public readonly record struct Strap(Vector3 Load, Vector3 Floor);
 /// </summary>
 public sealed partial class Vehicle
 {
+    /// <summary>They follow each other in <see cref="Straps"/>, in the order of the <see cref="Loads"/>.</summary>
+    public const int StrapsPerLoad = 4;
+
     private const float StrapSpread = 0.7f; // m a strap goes lengthwise, away from the load's middle.
     private const float StrapEdge = 0.1f; // m from the floor's side.
 
@@ -79,6 +82,11 @@ public sealed partial class Vehicle
     internal void StrapOn(Vehicle load)
     {
         load.Freeze();
+        if (load.IsCycle)
+        {
+            load.HoldUpright(this);
+        }
+
         load.Settle();
         if (load._joint is { } joint)
         {
@@ -92,6 +100,42 @@ public sealed partial class Vehicle
         load._wheelProxyMoving = false;
         _loads.Add(load);
         SetRide(0f, 0f); // It is part of the mass now; what else is loose is felt again at once.
+    }
+
+    /// <summary>Straps hold a two-wheeler straight up on the floor, off its stand, wheels where they were and in line; also one that lay there.</summary>
+    private void HoldUpright(Vehicle carrier)
+    {
+        var lying = _fallen;
+        var (at, turned) = PoseOn(carrier.Body);
+        var ahead = Vector3.Transform(-Vector3.UnitZ, turned);
+        turned = Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.Atan2(-ahead.X, -ahead.Z));
+        if (lying)
+        {
+            at.Y = carrier.FloorTop(at.Z);
+        }
+
+        var rotation = Quaternion.Normalize(carrier.Body.Rotation * turned);
+        var position = carrier.Body.Position + Vector3.Transform(at, carrier.Body.Rotation);
+        if (lying)
+        {
+            Teleport(position, rotation); // Whole again.
+        }
+        else
+        {
+            Body.Reset(position, rotation);
+        }
+
+        (_position, _rotation) = (position, rotation);
+        _steer = _steering = 0f;
+        for (var i = 0; i < _wheels.Length; i++)
+        {
+            ref var w = ref _wheels[i];
+            w.Steer = 0f;
+            w.InContact = true;
+            w.OnEdge = false;
+            w.ContactNormal = Vector3.Transform(Vector3.UnitY, carrier.Body.Rotation);
+            w.ContactPoint = position + Vector3.Transform(new Vector3(0f, 0f, -Definition.Axles[_layout[i].Axle].Forward), rotation);
+        }
     }
 
     /// <summary>Lets a load go where it is, as fast as its carrier moves. Same calls as <see cref="StrapOn"/>.</summary>
@@ -216,6 +260,12 @@ public sealed partial class Vehicle
         var rear = -c.BodyForward + (c.Length * 0.5f) - StrapEdge;
         foreach (var load in _loads)
         {
+            if (load.IsCycle)
+            {
+                TieCycle(load, side, rear);
+                continue;
+            }
+
             var d = load.Definition;
             var front = -d.Chassis.BodyForward - (d.Chassis.Length * 0.5f);
             for (var end = -1f; end <= 1f; end += 2f)
@@ -228,11 +278,52 @@ public sealed partial class Vehicle
                     var hook = load._strappedPosition + Vector3.Transform(new Vector3(across * d.Chassis.Width * 0.3f, height, z), load._strappedRotation);
                     var away = Vector3.Transform(new Vector3(across, 0f, end * StrapSpread), load._strappedRotation);
                     var floor = new Vector3(MathF.CopySign(side, away.X), 0f, Math.Clamp(hook.Z + away.Z, -c.BodyForward - (c.Length * 0.5f) + StrapEdge, rear));
-                    var onNeck = c.Neck is { } neck && -floor.Z > neck.RearForward(c);
-                    floor.Y = onNeck ? c.Neck!.Top : c.BeltHeight;
+                    floor.Y = FloorTop(floor.Z);
                     _straps.Add(new Strap(hook, floor));
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// A two-wheeler: round the crown of its fork and its saddle or what holds it, down to both sides close to it, wherever it stands across the floor. The
+    /// ratchets stay on what there is of floor: not over the side, nor in the gap between two runways.
+    /// </summary>
+    /// <param name="side">Furthest a strap is fixed from the middle of the floor, m; <paramref name="rear"/> the furthest back.</param>
+    /// <param name="rear"><inheritdoc cref="TieCycle" path="/param[@name='side']"/></param>
+    private void TieCycle(Vehicle load, float side, float rear)
+    {
+        const float Beside = 0.42f; // m from the bike to a ratchet...
+        const float Along = 0.3f; // ...and lengthwise, away from its middle.
+        var c = Definition.Chassis;
+        var gap = Definition.Trailer!.Deck!.OpenHalfWidth;
+        var inner = gap > 0f ? MathF.Min(gap + StrapEdge, side) : 0f;
+        var d = load.Definition;
+        var standing = load._strappedPosition.X; // Its runway.
+        for (var end = -1f; end <= 1f; end += 2f)
+        {
+            for (var across = -1f; across <= 1f; across += 2f)
+            {
+                var at = d.Cycle!.StrapHook(d.Axles[0], atRear: end > 0f, across);
+                var hook = load._strappedPosition + Vector3.Transform(at, load._strappedRotation);
+                var foot = load._strappedPosition + Vector3.Transform(new Vector3(across * Beside, 0f, at.Z + (end * Along)), load._strappedRotation);
+                foot.X = Math.Clamp(foot.X, -side, side);
+                if (MathF.Abs(foot.X) < inner)
+                {
+                    foot.X = MathF.CopySign(inner, standing);
+                }
+
+                foot.Z = Math.Clamp(foot.Z, -c.BodyForward - (c.Length * 0.5f) + StrapEdge, rear);
+                foot.Y = FloorTop(foot.Z);
+                _straps.Add(new Strap(hook, foot));
+            }
+        }
+    }
+
+    /// <summary>Height of the floor there, on the neck or not.</summary>
+    private float FloorTop(float z)
+    {
+        var c = Definition.Chassis;
+        return c.Neck is { } neck && -z > neck.RearForward(c) ? neck.Top : c.BeltHeight;
     }
 }

@@ -85,7 +85,7 @@ public sealed partial class Vehicle
                 // Where the tire meets the ray's plane, exactly: the sweep is only good to a few millimetres,
                 // which would shake the load on even ground.
                 var lean = Vector3.Dot(ray.Normal, axle);
-                var toPlane = (radius * MathF.Sqrt(MathF.Max(1f - (lean * lean), 0f))) + (0.5f * Definition.Axles[l.Axle].Wheel.Width * MathF.Abs(lean));
+                var toPlane = (radius * MathF.Sqrt(MathF.Max(1f - (lean * lean), 0f))) + (TreadHalfWidth(Definition.Axles[l.Axle].Wheel) * MathF.Abs(lean));
                 var plane = under - radius + (toPlane / MathF.Max(Vector3.Dot(ray.Normal, up), MinContactUp));
                 contact.Height = Math.Clamp(plane, contact.Height - SweepError, contact.Height + SweepError);
 

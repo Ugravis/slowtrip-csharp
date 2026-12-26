@@ -7,10 +7,10 @@ using Slowtrip.Vehicles.Simulation;
 namespace Slowtrip.Render.Vehicles;
 
 /// <summary>
-/// Dev look of a bicycle, all shaded solids: a few tubes for the frame, spoked wheels, cranks and chain, saddle and handlebar. One method per part,
+/// Dev look of a two-wheeler, all shaded solids: a few tubes for the frame, spoked wheels, cranks and chain, saddle and handlebar. One method per part,
 /// in vehicle space, so that its blueprint draws the same ones. Allocation-free.
 /// </summary>
-internal static class CycleMesh
+internal static partial class CycleMesh
 {
     private const int TubeSides = 8;
     private const int ThinSides = 5;
@@ -18,6 +18,8 @@ internal static class CycleMesh
     private const int TireSides = 8;
     private const int Spokes = 16;
     private const int DiscSegments = 16;
+    private const float WidestTube = 0.07f; // m: wider tires are no plain tubes.
+    private const float RimShare = 0.36f; // Half width of a rim, of the width of its tire.
     private const float HubHalfWidth = 0.055f;
     private const float DriveSide = 0.045f; // The chain's line, on the right.
 
@@ -54,21 +56,34 @@ internal static class CycleMesh
         var front = pose.Steering * world;
         AddShock(ref solid, d, pose, null, world);
         AddFork(ref solid, d, pose.FrontHub, null, front);
-        AddWheel(ref solid, d.Axles[0].Wheel, pose.FrontHub, pose.FrontSpin, WheelLoadColors.Evaluate(wheels[0].Load, vehicle.NominalWheelLoad, wheels[0].InContact), null, front);
-        AddWheel(ref solid, d.Axles[1].Wheel, pose.RearHub, pose.RearSpin, WheelLoadColors.Evaluate(wheels[2].Load, vehicle.NominalWheelLoad, wheels[2].InContact), null, world);
-        AddCranks(ref solid, d.Cycle!, pose, null, world);
+        AddWheel(ref solid, d.Axles[0].Wheel, pose.FrontHub, pose.FrontSpin, WheelLoadColors.Evaluate(wheels[0].Load, vehicle.NominalWheelLoad, wheels[0].InContact), null, front, d.Cycle!.Motor, TireSquash.Of(vehicle, 0));
+        AddWheel(ref solid, d.Axles[1].Wheel, pose.RearHub, pose.RearSpin, WheelLoadColors.Evaluate(wheels[2].Load, vehicle.NominalWheelLoad, wheels[2].InContact), null, world, d.Cycle!.Motor, TireSquash.Of(vehicle, 2));
+        if (d.Cycle!.Pedals is { } pedals)
+        {
+            AddCranks(ref solid, pedals.Crank, pose, null, world);
+        }
+        else
+        {
+            AddPegs(ref solid, d.Cycle.Motor!, world);
+        }
+
         AddChain(ref solid, d.Cycle!, pose, null, world);
         AddSaddle(ref solid, d.Cycle!.Frame, null, world);
         AddHandlebar(ref solid, d.Cycle!, null, front);
-        AddStand(ref solid, d.Cycle!, down: vehicle.Frozen && !vehicle.Fallen, null, world);
+        AddStand(ref solid, d.Cycle!, down: vehicle.Frozen && !vehicle.Fallen && vehicle.StrappedTo == null, null, world);
     }
 
     /// <summary>Main tubes, and what holds the rear wheel: stays, or a swingarm. Returns how many.</summary>
     public static int Frame(VehicleDefinition d, in CyclePose pose, Span<Beam> beams)
     {
-        var frame = d.Cycle!.Frame;
+        if (d.Cycle!.Motor is { } motor)
+        {
+            return MotorFrame(d, motor, pose, beams);
+        }
+
+        var frame = d.Cycle.Frame;
         var r = frame.TubeRadius;
-        var (top, bottom, seat, crank) = (frame.HeadTop.Position, frame.HeadBottom.Position, frame.SeatTop.Position, d.Cycle.Crank.Position);
+        var (top, bottom, seat, crank) = (frame.HeadTop.Position, frame.HeadBottom.Position, frame.SeatTop.Position, d.Cycle.Middle);
         var (low, high) = Stays(d, pose);
         var count = 0;
         beams[count++] = new Beam(bottom, top, r * 0.9f);
@@ -108,7 +123,7 @@ internal static class CycleMesh
     /// <summary>Where the stays leave the frame; the swingarm of a sprung one turns about a point over the cranks, and its upper end pushes the shock forwards.</summary>
     private static (Vector3 Low, Vector3 High) Stays(VehicleDefinition d, in CyclePose pose)
     {
-        var (seat, crank) = (d.Cycle!.Frame.SeatTop.Position, d.Cycle.Crank.Position);
+        var (seat, crank) = (d.Cycle!.Frame.SeatTop.Position, d.Cycle.Middle);
         if (!d.Cycle.Frame.RearShock)
         {
             return (crank, Vector3.Lerp(seat, crank, 0.1f));
@@ -127,8 +142,14 @@ internal static class CycleMesh
             return;
         }
 
+        if (d.Cycle.Motor is { } motor)
+        {
+            AddMotorShock(ref solid, d, motor, pose, plain, world);
+            return;
+        }
+
         var high = Stays(d, pose).High;
-        var mount = Vector3.Lerp(frame.HeadBottom.Position, d.Cycle.Crank.Position, 0.45f) + new Vector3(0f, 0.03f, 0f);
+        var mount = Vector3.Lerp(frame.HeadBottom.Position, d.Cycle.Middle, 0.45f) + new Vector3(0f, 0.03f, 0f);
         Rod(ref solid, high, mount, 0.009f, ThinSides, plain ?? Metal, world);
         Rod(ref solid, Vector3.Lerp(high, mount, 0.12f), Vector3.Lerp(high, mount, 0.72f), 0.024f, TubeSides, plain ?? Spring, world);
     }
@@ -142,6 +163,12 @@ internal static class CycleMesh
         var frame = d.Cycle!.Frame;
         if (!frame.SuspensionFork)
         {
+            return;
+        }
+
+        if (d.Cycle.Motor != null)
+        {
+            AddMotorFork(ref solid, d, hub, plain, front);
             return;
         }
 
@@ -160,15 +187,21 @@ internal static class CycleMesh
     }
 
     /// <summary>Tire, rim, spokes, hub and brake disc.</summary>
-    public static void AddWheel(ref PropMeshBuilder solid, WheelDefinition wheel, Vector3 hub, float spin, Vector3 tire, Vector3? plain, in Matrix4x4 world)
+    public static void AddWheel(ref PropMeshBuilder solid, WheelDefinition wheel, Vector3 hub, float spin, Vector3 tire, Vector3? plain, in Matrix4x4 world, MotorcycleDefinition? motor = null, TireSquash squash = default)
     {
-        AddTire(ref solid, wheel, hub, tire, world);
-        AddRim(ref solid, wheel, hub, spin, plain, world);
+        AddTire(ref solid, wheel, hub, tire, world, squash, spin);
+        AddRim(ref solid, wheel, hub, spin, plain, world, motor);
     }
 
-    public static void AddTire(ref PropMeshBuilder solid, WheelDefinition wheel, Vector3 hub, Vector3 color, in Matrix4x4 world)
+    public static void AddTire(ref PropMeshBuilder solid, WheelDefinition wheel, Vector3 hub, Vector3 color, in Matrix4x4 world, TireSquash squash = default, float spin = 0f)
     {
         var half = wheel.Width * 0.5f;
+        if (half > wheel.Radius - wheel.RimFlangeRadius || wheel.Width > WidestTube || squash.Normal != default)
+        {
+            AddRoundTire(ref solid, wheel, hub, color, world, squash, spin);
+            return;
+        }
+
         Span<Vector3> path = stackalloc Vector3[WheelSegments + 1];
         for (var i = 0; i <= WheelSegments; i++)
         {
@@ -178,29 +211,37 @@ internal static class CycleMesh
         solid.AddTube(path, half, TireSides, color, closed: true);
     }
 
-    public static void AddRim(ref PropMeshBuilder solid, WheelDefinition wheel, Vector3 hub, float spin, Vector3? plain, in Matrix4x4 world)
+    public static void AddRim(ref PropMeshBuilder solid, WheelDefinition wheel, Vector3 hub, float spin, Vector3? plain, in Matrix4x4 world, MotorcycleDefinition? motor = null)
     {
-        const float DiscRadius = 0.08f;
+        var cast = motor is { CastWheels: true };
+        var spokes = cast ? CastSpokes : Spokes;
+        var half = motor != null ? MotorSide - 0.015f : HubHalfWidth;
+        var discRadius = motor != null ? motor.DiscRadius * (hub.Z < 0f ? 1f : 0.75f) : 0.08f;
         var outer = wheel.RimFlangeRadius;
-        var inner = outer - (wheel.Width < 0.04f ? 0.042f : 0.022f); // Deep on a road bike.
-        AddRing(ref solid, hub, inner, outer, wheel.Width * 0.36f, plain ?? Dark, world);
-        for (var i = 0; i < Spokes; i++)
+        var inner = outer - (cast ? 0.028f : wheel.Width < 0.04f ? 0.042f : 0.022f); // Deep on a road bike.
+        AddRing(ref solid, hub, inner, outer, wheel.Width * RimShare, plain ?? Dark, world);
+        for (var i = 0; i < spokes; i++)
         {
             var side = (i & 1) == 0 ? -1f : 1f;
-            var out0 = CyclePose.Around(spin + (MathF.Tau * i / Spokes));
+            var out0 = CyclePose.Around(spin + (MathF.Tau * i / spokes));
+            if (cast)
+            {
+                Rod(ref solid, hub, hub + (out0 * (inner + 0.004f)), 0.016f, 4, plain ?? Dark, world);
+                continue;
+            }
+
             Rod(ref solid, hub + new Vector3(side * 0.028f, 0f, 0f) + (out0 * 0.018f), hub + (out0 * (inner + 0.004f)), 0.0016f, 3, plain ?? Metal, world);
         }
 
-        Rod(ref solid, hub - new Vector3(HubHalfWidth, 0f, 0f), hub + new Vector3(HubHalfWidth, 0f, 0f), 0.017f, TubeSides, plain ?? Dark, world);
-        var disc = Matrix4x4.CreateTranslation(hub - new Vector3(0.04f, 0f, 0f)) * world;
-        solid.AddCylinder(disc, DiscRadius, 0.0012f, DiscSegments, plain ?? Metal, plain ?? Metal, plain ?? Metal);
+        Rod(ref solid, hub - new Vector3(half, 0f, 0f), hub + new Vector3(half, 0f, 0f), motor != null ? 0.026f : 0.017f, TubeSides, plain ?? Dark, world);
+        var disc = Matrix4x4.CreateTranslation(hub + new Vector3(motor != null ? half - 0.012f : -0.04f, 0f, 0f)) * world;
+        solid.AddCylinder(disc, discRadius, 0.0012f, DiscSegments, plain ?? Metal, plain ?? Metal, plain ?? Metal);
     }
 
     /// <summary>Chainring, crank arms and pedals.</summary>
-    public static void AddCranks(ref PropMeshBuilder solid, CycleDefinition cycle, in CyclePose pose, Vector3? plain, in Matrix4x4 world)
+    public static void AddCranks(ref PropMeshBuilder solid, CrankDefinition crank, in CyclePose pose, Vector3? plain, in Matrix4x4 world)
     {
         const float ArmOffset = 0.07f;
-        var crank = cycle.Crank;
         var center = crank.Position;
         AddRing(ref solid, center + new Vector3(DriveSide, 0f, 0f), crank.RingRadius * 0.78f, crank.RingRadius, 0.003f, plain ?? Metal, world);
         for (var i = 0; i < 4; i++)
@@ -223,15 +264,22 @@ internal static class CycleMesh
     public static void AddChain(ref PropMeshBuilder solid, CycleDefinition cycle, in CyclePose pose, Vector3? plain, in Matrix4x4 world)
     {
         const float CogRadius = 0.045f; // Where the chain runs.
+        if (cycle.Motor is { } motor)
+        {
+            AddMotorChain(ref solid, motor, pose, plain, world);
+            return;
+        }
+
+        var crank = cycle.Pedals!.Crank;
         var side = new Vector3(DriveSide, 0f, 0f);
-        var ring = cycle.Crank.Position + side;
+        var ring = crank.Position + side;
         var cog = pose.RearHub + side;
         var cassette = cycle.Frame.RearShock ? 0.095f : 0.06f;
         solid.AddCylinder(Matrix4x4.CreateTranslation(cog - new Vector3(0.012f, 0f, 0f)) * world, cassette, 0.004f, DiscSegments, plain ?? Dark, plain ?? Metal, plain ?? Metal);
         solid.AddCylinder(Matrix4x4.CreateTranslation(cog) * world, CogRadius, 0.004f, DiscSegments, plain ?? Dark, plain ?? Metal, plain ?? Metal);
         var idler = cog + new Vector3(0f, -0.13f, -0.03f); // Of the derailleur.
-        Rod(ref solid, ring + new Vector3(0f, cycle.Crank.RingRadius, 0f), cog + new Vector3(0f, CogRadius, 0f), 0.004f, 4, plain ?? Metal, world);
-        Rod(ref solid, ring - new Vector3(0f, cycle.Crank.RingRadius, 0f), idler, 0.004f, 4, plain ?? Metal, world);
+        Rod(ref solid, ring + new Vector3(0f, crank.RingRadius, 0f), cog + new Vector3(0f, CogRadius, 0f), 0.004f, 4, plain ?? Metal, world);
+        Rod(ref solid, ring - new Vector3(0f, crank.RingRadius, 0f), idler, 0.004f, 4, plain ?? Metal, world);
         Rod(ref solid, idler, cog - new Vector3(0f, CogRadius * 0.5f, 0f), 0.011f, 4, plain ?? Dark, world);
     }
 
@@ -302,7 +350,7 @@ internal static class CycleMesh
     public static void AddStand(ref PropMeshBuilder solid, CycleDefinition cycle, bool down, Vector3? plain, in Matrix4x4 world)
     {
         const float Out = 0.2f;
-        var root = cycle.Crank.Position + new Vector3(-0.045f, 0.005f, 0.07f);
+        var root = cycle.Middle + new Vector3(-0.045f, 0.005f, 0.07f);
         var foot = down
             ? new Vector3(-Out, Out * MathF.Tan(cycle.RestLean * (MathF.PI / 180f)), root.Z + 0.03f)
             : root + new Vector3(-0.03f, 0.02f, 0.27f);

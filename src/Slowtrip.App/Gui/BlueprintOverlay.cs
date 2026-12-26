@@ -284,10 +284,10 @@ internal static unsafe class BlueprintOverlay
         switch (part.Kind)
         {
             case BlueprintPartKind.Cranks:
-                Utf8.TryWrite(buf, $"{d.Cycle!.Crank.Length * 1000f:F0} mm · {d.Cycle.Power:F0} W", out written);
+                Utf8.TryWrite(buf, $"{d.Cycle!.Pedals!.Crank.Length * 1000f:F0} mm · {d.Cycle.Pedals.Power:F0} W", out written);
                 break;
-            case BlueprintPartKind.Chain:
-                Utf8.TryWrite(buf, $"{d.Cycle!.Gears.Length} · {d.Cycle.Gears[0]:F2} – {d.Cycle.Gears[^1]:F2}", out written);
+            case BlueprintPartKind.Chain when d.Cycle!.Pedals is { } pedals:
+                Utf8.TryWrite(buf, $"{pedals.Gears.Length} · {pedals.Gears[0]:F2} – {pedals.Gears[^1]:F2}", out written);
                 break;
             case BlueprintPartKind.Handlebar:
                 Utf8.TryWrite(buf, $"{d.Cycle!.Handlebar.HalfWidth * 200f:F0} cm", out written);
@@ -296,7 +296,7 @@ internal static unsafe class BlueprintOverlay
                 Utf8.TryWrite(buf, $"{d.Axles[0].Suspension.Travel * 1000f:F0} mm", out written);
                 break;
             case BlueprintPartKind.Engine:
-                Utf8.TryWrite(buf, $"{p.MaxTorque:F0} N·m · {p.PeakTorqueRpm:F0} rpm", out written);
+                Utf8.TryWrite(buf, $"{d.PeakTorque:F0} N·m · {p.PeakTorqueRpm:F0} rpm", out written);
                 break;
             case BlueprintPartKind.Gearbox:
                 Utf8.TryWrite(buf, $"{p.Gears.Length} · {p.Gears[0]:F2} – {p.Gears[^1]:F2}", out written);

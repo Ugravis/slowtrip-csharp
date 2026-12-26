@@ -48,13 +48,22 @@ public sealed record VehicleDefinition
     /// <summary>Set for a trailer, null for a vehicle that drives.</summary>
     public TrailerDefinition? Trailer { get; init; }
 
-    /// <summary>Set for a bicycle: no engine, no fuel, and a rider. Null for others.</summary>
+    /// <summary>Set for a two-wheeler, bicycle or motorcycle: it has a rider. Null for others.</summary>
     public CycleDefinition? Cycle { get; init; }
 
-    /// <summary>It has an engine, and what goes with it: fuel, ignition, damage. Neither a trailer nor a bicycle does.</summary>
-    public bool HasEngine => Trailer == null && Cycle == null;
+    /// <summary>More torque on demand; null without.</summary>
+    public BoostDefinition? Boost { get; init; }
 
-    /// <summary>What it weighs without goods, as simulated: with the rider of a bicycle, kg.</summary>
+    /// <summary>It has an engine, and what goes with it: fuel, ignition, damage. Neither a trailer nor a bicycle does.</summary>
+    public bool HasEngine => Trailer == null && Cycle?.Pedals == null;
+
+    /// <summary>Most the engine gives, its boost included, N·m.</summary>
+    public float PeakTorque => Powertrain.MaxTorque * (Boost?.Torque ?? 1f);
+
+    /// <summary>Hits wear its engine, up to breaking it. Not a two-wheeler's: they throw its rider.</summary>
+    public bool TakesDamage => HasEngine && Cycle == null;
+
+    /// <summary>What it weighs without goods, as simulated: with the rider of a two-wheeler, kg.</summary>
     public float RunningMass => Mass + (Cycle?.RiderMass ?? 0f);
 
     /// <summary>What it tows trailers with; none by default.</summary>
@@ -141,7 +150,7 @@ public sealed record VehicleDefinition
 
     /// <summary>What broad sort of vehicle it is.</summary>
     public VehicleCategory Category => Trailer != null ? VehicleCategory.Trailer
-        : Cycle != null ? VehicleCategory.Cycle
+        : Cycle != null ? (Cycle.Motor != null ? VehicleCategory.Motorcycle : VehicleCategory.Cycle)
         : Array.Exists(Hitches, h => h.Kind.IsFifthWheel()) ? VehicleCategory.Tractor
         : Mass >= HeavyMass ? VehicleCategory.Truck
         : !Chassis.LadderFrame && Chassis.Height >= VanHeight ? VehicleCategory.Van
@@ -224,6 +233,7 @@ public enum VehicleCategory
 
     /// <summary>A bicycle.</summary>
     Cycle,
+    Motorcycle,
 }
 
 /// <summary>Driving aids, on top of the physics: how forgiving the vehicle is.</summary>
@@ -612,6 +622,22 @@ public sealed record PowertrainDefinition
     public float StallRpm { get; set; } = 2100f;
 
     public float Efficiency { get; set; } = 0.88f;
+
+    /// <summary>How long a gear change cuts the drive, s.</summary>
+    public float ShiftDuration { get; set; } = 0.35f;
+}
+
+/// <summary>
+/// What the driver gets by insisting (<see cref="Simulation.VehicleControls.Boost"/>), for as long as they do: any vehicle with an engine may have it.
+/// It costs the fuel of the power it gives.
+/// </summary>
+public sealed record BoostDefinition
+{
+    /// <summary>Engine torque at full boost, times the usual one.</summary>
+    public required float Torque { get; init; }
+
+    /// <summary>Seconds to come in, or go.</summary>
+    public float Rise { get; set; } = 0.35f;
 }
 
 /// <summary>

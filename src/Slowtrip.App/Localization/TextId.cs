@@ -182,6 +182,8 @@ public enum TextId
     // Vehicle and trailer names: keyed by VehicleDefinition.NameKey.
     VehicleBikeMtb,
     VehicleBikeRoad,
+    VehicleMotoRoad,
+    VehicleMotoCross,
     VehicleRaceGt3,
     VehicleSuvCompact,
     VehiclePickupIfs,
@@ -271,6 +273,7 @@ public enum TextId
     StrappedNoStart,
     StrappedHandbrake,
     NoticeRescued,
+    NoticeThrown,
     HitchBall,
     HitchHook,
     HitchCombined,

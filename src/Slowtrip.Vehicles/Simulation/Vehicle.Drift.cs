@@ -17,6 +17,7 @@ public sealed partial class Vehicle
     private const float DriftTorque = 0.6f; // Most yaw torque, as a share of what the tires' whole grip could do on half the wheelbase.
 
     private float _drift; // 0..1, how far the drift has set in.
+    private float _slideRate; // rad/s
     private float _slide; // Angle from the heading to the travel, radians, positive to the right.
 
     /// <summary>How far a drift has set in, 0 to 1.</summary>
@@ -27,7 +28,9 @@ public sealed partial class Vehicle
 
     private void UpdateDrift(Vector3 velocity, Vector3 forward, Vector3 right, float dt)
     {
+        var slide = _slide;
         _slide = ForwardSpeed > 1f ? MathF.Atan2(Vector3.Dot(velocity, right), ForwardSpeed) : 0f;
+        _slideRate = ForwardSpeed > 1f ? (_slide - slide) / dt : 0f;
         var target = 0f;
         if (Controls.Drift && (!IsCycle || (Controls.Drive <= 0f && MathF.Abs(_steer) > SlideSteer)) && Definition.Handling.DriftAngle > 0f)
         {
@@ -40,6 +43,12 @@ public sealed partial class Vehicle
     /// <summary>Yaw torque towards the slide angle asked for, limited by what the grounded tires could give.</summary>
     private void AssistDrift(Vector3 velocity, Vector3 up, int contacts)
     {
+        if (IsMotorcycle)
+        {
+            HoldSlide(up, contacts);
+            return;
+        }
+
         var speedSquared = velocity.LengthSquared();
         if (_drift <= 0f || contacts == 0 || speedSquared < 1f)
         {

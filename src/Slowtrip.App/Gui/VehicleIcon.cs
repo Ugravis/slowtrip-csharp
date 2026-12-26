@@ -16,6 +16,7 @@ public static class VehicleIcon
     private const uint Glass = 0x9AD4F5;
     private const uint Frame = 0x4E5863;
     private const uint CycleFrame = 0x2FA7A0;
+    private const uint MotorcycleBody = 0xD8432F;
 
     /// <summary>Draws the picture at the cursor, centred on a line of <paramref name="lineHeight"/> pixels, the next item beside it.</summary>
     public static void Draw(VehicleCategory category, float size, float lineHeight)
@@ -81,6 +82,17 @@ public static class VehicleIcon
                 pen.Line(0.62f, 0.40f, 0.77f, 0.68f, 0.04f, CycleFrame);
                 pen.Line(0.55f, 0.27f, 0.72f, 0.27f, 0.06f, Frame); // Saddle.
                 pen.Line(0.20f, 0.26f, 0.36f, 0.26f, 0.05f, Frame); // Bar.
+                break;
+            case VehicleCategory.Motorcycle: // Fat tires, an engine between them, a tank and a tail.
+                pen.Line(0.50f, 0.62f, 0.80f, 0.70f, 0.07f, Frame); // Swingarm.
+                Wheel(pen, 0.19f, 0.71f, 0.19f);
+                Wheel(pen, 0.81f, 0.71f, 0.19f);
+                pen.Line(0.19f, 0.71f, 0.34f, 0.27f, 0.06f, Hub); // Fork.
+                pen.Quad(0.35f, 0.48f, 0.62f, 0.48f, 0.60f, 0.76f, 0.39f, 0.76f, Frame); // Engine.
+                pen.Quad(0.30f, 0.30f, 0.56f, 0.27f, 0.62f, 0.48f, 0.33f, 0.50f, MotorcycleBody); // Tank.
+                pen.Quad(0.56f, 0.36f, 0.97f, 0.24f, 0.95f, 0.33f, 0.62f, 0.48f, MotorcycleBody); // Tail.
+                pen.Line(0.56f, 0.34f, 0.80f, 0.28f, 0.06f, Tire); // Saddle.
+                pen.Line(0.26f, 0.22f, 0.42f, 0.24f, 0.06f, Tire); // Bar.
                 break;
             default:
                 pen.Quad(0.22f, 0.32f, 0.99f, 0.32f, 0.99f, 0.62f, 0.22f, 0.62f, 0xB98246);

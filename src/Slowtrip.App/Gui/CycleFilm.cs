@@ -5,7 +5,7 @@ using Slowtrip.Vehicles.Display;
 namespace Slowtrip.App.Gui;
 
 /// <summary>
-/// The film of a bicycle: a <see cref="CycleRide"/> on a ribbon of light that builds itself ahead of the wheels, and the shots of it. Everything
+/// The film of a two-wheeler: a <see cref="CycleRide"/> on a ribbon of light that builds itself ahead of the wheels, and the shots of it. Everything
 /// follows from the place on the track, so any moment can be gone to at once. Allocates only when created.
 /// </summary>
 internal sealed class CycleFilm
@@ -19,6 +19,7 @@ internal sealed class CycleFilm
 
     private static readonly ulong Everything = VehicleBlueprint.AllKinds & ~VehicleBlueprint.MaskOf(BlueprintPartKind.CenterOfMass);
     private static readonly ulong Power = VehicleBlueprint.MaskOf(BlueprintPartKind.Cranks) | VehicleBlueprint.MaskOf(BlueprintPartKind.Chain)
+        | VehicleBlueprint.MaskOf(BlueprintPartKind.Engine) | VehicleBlueprint.MaskOf(BlueprintPartKind.Gearbox)
         | VehicleBlueprint.MaskOf(BlueprintPartKind.Wheel);
 
     private readonly HologramMesh _mesh = new();
@@ -34,7 +35,7 @@ internal sealed class CycleFilm
         Ride = new CycleRide(blueprint);
         RibbonHologram.Build(Ride.Track, _mesh);
         _middle = new Vector3(0f, blueprint.Size.Y * 0.52f, blueprint.Middle.Z);
-        _crank = cycle.Crank.Position;
+        _crank = cycle.Pedals?.Crank.Position ?? blueprint.Layout.Engine.Center;
         _hub = blueprint.Wheels[2].Center;
         _bar = cycle.Handlebar.Position;
     }
