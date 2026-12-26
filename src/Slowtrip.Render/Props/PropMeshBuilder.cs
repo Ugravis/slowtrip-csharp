@@ -129,12 +129,13 @@ public ref struct PropMeshBuilder
     /// <summary>
     /// Smooth tube of radius <paramref name="radius"/> swept along <paramref name="path"/>
     /// (at least two points). Rings follow the path with parallel transport, so a helix does not twist.
+    /// <paramref name="closed"/>: the path is flat and ends where it starts, a ring without a seam.
     /// Open unless <paramref name="capped"/>: two flat ends more, <paramref name="sides"/> * 6 vertices.
     /// </summary>
-    public void AddTube(scoped ReadOnlySpan<Vector3> path, float radius, int sides, Vector3 color, bool capped = false)
+    public void AddTube(scoped ReadOnlySpan<Vector3> path, float radius, int sides, Vector3 color, bool capped = false, bool closed = false)
     {
         var col = VertexPacking.PackUnorm(color, Alpha);
-        var tangent = Vector3.Normalize(path[1] - path[0]);
+        var tangent = Vector3.Normalize(path[1] - (closed ? path[^2] : path[0]));
         var u = Perpendicular(tangent);
         Span<Vector3> previous = stackalloc Vector3[sides];
         Span<Vector3> current = stackalloc Vector3[sides];
@@ -146,7 +147,7 @@ public ref struct PropMeshBuilder
 
         for (var i = 1; i < path.Length; i++)
         {
-            var next = i + 1 < path.Length ? path[i + 1] : path[i];
+            var next = i + 1 < path.Length ? path[i + 1] : closed ? path[1] : path[i];
             var t = Vector3.Normalize(next - path[i - 1]);
             u = Vector3.Normalize(u - (t * Vector3.Dot(u, t))); // Parallel transport.
             Ring(path[i], t, u, radius, current);

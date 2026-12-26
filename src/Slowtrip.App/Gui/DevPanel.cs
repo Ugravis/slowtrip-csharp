@@ -228,6 +228,12 @@ public sealed unsafe class DevPanel
             ShowCenterOfMass = centerOfMass;
         }
 
+        if (!vehicle.Definition.HasEngine)
+        {
+            UiWidgets.EndSection();
+            return; // A bicycle: neither fuel, damage nor goods.
+        }
+
         var fuel = vehicle.Fuel;
         if ((UiWidgets.Slider(UiText.Label(TextId.VehicleFuel), ref fuel, 0f, vehicle.Definition.Fuel.Capacity, "F1") & SliderResult.Changed) != 0)
         {

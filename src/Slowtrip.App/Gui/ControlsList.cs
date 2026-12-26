@@ -53,6 +53,8 @@ public static unsafe class ControlsList
                 Row(Letters(keys), TextId.ControlDrive);
                 Row("↑|←|↓|→"u8); // Same action as the letters above.
                 Row("Shift"u8, TextId.ControlDrift);
+                Row("↑|↓"u8, TextId.ControlLift);
+                Row(Key(keys, SDL_Scancode.SDL_SCANCODE_SPACE), TextId.ControlHop);
                 Row(Key(keys, SDL_Scancode.SDL_SCANCODE_I), TextId.ControlEngine);
                 Row(Key(keys, SDL_Scancode.SDL_SCANCODE_P), TextId.ControlHandbrake);
                 Row(Join(keys, "Shift"u8, "|&|"u8, SDL_Scancode.SDL_SCANCODE_P), TextId.ControlOtherHandbrake);

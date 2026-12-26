@@ -12,7 +12,7 @@ internal static unsafe class BlueprintFilterBar
 
     private static readonly (TextId Title, BlueprintTraits[] Traits)[] Groups =
     [
-        (TextId.BlueprintCategory, [BlueprintTraits.Car, BlueprintTraits.OffRoad, BlueprintTraits.Van, BlueprintTraits.Truck, BlueprintTraits.Tractor, BlueprintTraits.Trailer]),
+        (TextId.BlueprintCategory, [BlueprintTraits.Car, BlueprintTraits.OffRoad, BlueprintTraits.Van, BlueprintTraits.Truck, BlueprintTraits.Tractor, BlueprintTraits.Cycle, BlueprintTraits.Trailer]),
         (TextId.BlueprintMass, [BlueprintTraits.Light, BlueprintTraits.Heavy]),
         (TextId.BlueprintLayerDrivetrain, [BlueprintTraits.TwoWheel, BlueprintTraits.FourWheel, BlueprintTraits.DiffLock, BlueprintTraits.LowRange]),
         (TextId.BlueprintPartSuspension, [BlueprintTraits.Independent, BlueprintTraits.SolidAxle, BlueprintTraits.Bogie]),

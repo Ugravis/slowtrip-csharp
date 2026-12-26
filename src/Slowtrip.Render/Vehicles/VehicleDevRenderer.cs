@@ -221,6 +221,11 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
         for (var i = 0; i < vehicles.Length; i++)
         {
             var vehicle = vehicles[i];
+            if (vehicle.IsCycle)
+            {
+                continue;
+            }
+
             if (!vehicle.IsTrailer)
             {
                 motorized++;
@@ -352,7 +357,7 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
 
             _wheelCache[v] = state;
             var d = vehicle.Definition;
-            _wheelCounts[v] = d.WheelCount <= MaxWheelsPerVehicle ? d.WheelCount : 0;
+            _wheelCounts[v] = d.WheelCount <= MaxWheelsPerVehicle && !vehicle.IsCycle ? d.WheelCount : 0; // A cycle's are in its mesh: spokes.
             var poses = _wheels.AsSpan(0, _wheelCounts[v]);
             if (poses.IsEmpty)
             {
@@ -397,6 +402,12 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
         var wheels = _wheels.AsSpan(0, d.WheelCount);
         vehicle.Interpolate(alpha, out var position, out var rotation, wheels);
         var world = Matrix4x4.CreateFromQuaternion(rotation) * Matrix4x4.CreateTranslation(position);
+        if (vehicle.IsCycle)
+        {
+            AddCycle(ref solid, ref shell, vehicle, index, wheels, alpha, world);
+            return;
+        }
+
         shell.Alpha = FrameAlpha;
         AddBody(ref solid, ref shell, d, !vehicle.BedTaken, world);
         AddFrame(ref shell, d, world);
@@ -467,6 +478,39 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
         if (index == _driven.Index)
         {
             SeatedMannequinMesh.Add(ref solid, DriverPose.Place(d.Driver, wheelAngle, _steering.Left, _steering.Right), world, MannequinMesh.DefaultColor, fromInside: _driven.FromInside);
+        }
+    }
+
+    /// <summary>The look of a vehicle's frame: see-through beams and their edges.</summary>
+    private void AddBeams(ref PropMeshBuilder shell, scoped ReadOnlySpan<CycleMesh.Beam> beams, in Matrix4x4 world)
+    {
+        shell.Alpha = FrameAlpha;
+        foreach (ref readonly var beam in beams)
+        {
+            var place = beam.Place * world;
+            var half = beam.HalfExtents;
+            shell.AddBox(place, half, FrameColor);
+            AddEdges(place, -half, half, FrameEdgeColor);
+        }
+    }
+
+    private void AddCycle(ref PropMeshBuilder solid, ref PropMeshBuilder shell, Vehicle vehicle, int index, ReadOnlySpan<WheelPose> wheels, float alpha, in Matrix4x4 world)
+    {
+        var d = vehicle.Definition;
+        var pose = new CyclePose(d, wheels[0], wheels[2], vehicle.InterpolateCranks(alpha), vehicle.Posture);
+        var bike = pose.Bike * world;
+        CycleMesh.Add(ref solid, vehicle, pose, wheels, bike);
+        Span<CycleMesh.Beam> beams = stackalloc CycleMesh.Beam[CycleMesh.MostBeams];
+        AddBeams(ref shell, beams[..CycleMesh.Frame(d, pose, beams)], bike);
+        AddBeams(ref shell, beams[..CycleMesh.RigidFork(d, pose.FrontHub, beams)], pose.Steering * bike);
+        var on = vehicle.HeadlightsOn;
+        solid.Emissive = on;
+        AddLamp(ref solid, d.Lights.Head, 1f, pose.Steering * bike, on ? HeadGlowColor : HeadLensColor);
+        AddLamp(ref solid, d.Lights.Tail, 1f, bike, on ? TailGlowColor : TailLensColor);
+        solid.Emissive = false;
+        if (index == _driven.Index)
+        {
+            SeatedMannequinMesh.Add(ref solid, pose.Rider(), world, MannequinMesh.DefaultColor, fromInside: _driven.FromInside);
         }
     }
 
@@ -629,7 +673,7 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
         var direction = Vector3.Transform(new Vector3(0f, -MathF.Sin(pitch), -MathF.Cos(pitch)), rotation);
         var inner = d.HeadInnerAngle * (MathF.PI / 180f);
         var outer = d.HeadOuterAngle * (MathF.PI / 180f);
-        for (var side = -1f; side <= 1f; side += 2f)
+        for (var side = d.Head.Offset > 0f ? -1f : 1f; side <= 1f; side += 2f) // One lamp in the middle, one spot.
         {
             var lamp = position + Vector3.Transform(d.Head.Position(side), rotation);
             lights.TryAddSpot(lamp, direction, d.HeadRange, inner, outer, HeadlightColor * d.HeadIntensity);

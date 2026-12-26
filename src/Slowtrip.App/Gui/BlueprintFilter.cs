@@ -42,6 +42,15 @@ internal enum BlueprintTraits : uint
 
     /// <summary>It carries vehicles.</summary>
     Carrier = 1 << 27,
+    Cycle = 1 << 28,
+}
+
+/// <summary>Parts of the list, in order.</summary>
+internal enum BlueprintSection
+{
+    Vehicles,
+    Cycles,
+    Trailers,
 }
 
 /// <summary>What the list is sorted by.</summary>
@@ -61,7 +70,7 @@ internal sealed class BlueprintFilter
     /// <summary>Traits by what they are about: any of those picked in a group, in every group.</summary>
     private static readonly BlueprintTraits[] Groups =
     [
-        BlueprintTraits.Car | BlueprintTraits.OffRoad | BlueprintTraits.Van | BlueprintTraits.Truck | BlueprintTraits.Tractor | BlueprintTraits.Trailer,
+        BlueprintTraits.Car | BlueprintTraits.OffRoad | BlueprintTraits.Van | BlueprintTraits.Truck | BlueprintTraits.Tractor | BlueprintTraits.Cycle | BlueprintTraits.Trailer,
         BlueprintTraits.Light | BlueprintTraits.Heavy,
         BlueprintTraits.TwoWheel | BlueprintTraits.FourWheel,
         BlueprintTraits.DiffLock,
@@ -152,7 +161,8 @@ internal sealed class BlueprintFilter
         Sort = BlueprintSort.Mass;
     }
 
-    public bool IsTrailer(int vehicle) => _catalog.All[vehicle].Trailer != null;
+    public BlueprintSection SectionOf(int vehicle) =>
+        _catalog.All[vehicle].Trailer != null ? BlueprintSection.Trailers : _catalog.All[vehicle].Cycle != null ? BlueprintSection.Cycles : BlueprintSection.Vehicles;
 
     public bool Accepts(int vehicle)
     {
@@ -170,6 +180,11 @@ internal sealed class BlueprintFilter
 
     internal static BlueprintTraits TraitsOf(VehicleDefinition d)
     {
+        if (d.Cycle != null)
+        {
+            return BlueprintTraits.Cycle | BlueprintTraits.Light; // The rest is about motor vehicles.
+        }
+
         var traits = d.Mass >= VehicleDefinition.HeavyMass ? BlueprintTraits.Heavy : BlueprintTraits.Light;
         traits |= d.Category switch
         {
@@ -249,11 +264,11 @@ internal sealed class BlueprintFilter
         }
     }
 
-    /// <summary>The trailers after the vehicles, whichever way they are sorted.</summary>
+    /// <summary>One <see cref="BlueprintSection"/> after the other, whichever way they are sorted.</summary>
     private int CompareInList(int a, int b)
     {
-        var trailers = IsTrailer(a).CompareTo(IsTrailer(b));
-        return trailers != 0 ? trailers : Compare(a, b) * (_descending ? -1 : 1);
+        var sections = SectionOf(a).CompareTo(SectionOf(b));
+        return sections != 0 ? sections : Compare(a, b) * (_descending ? -1 : 1);
     }
 
     private int Compare(int a, int b)

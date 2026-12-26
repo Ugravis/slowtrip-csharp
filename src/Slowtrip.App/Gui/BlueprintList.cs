@@ -39,7 +39,7 @@ internal static unsafe class BlueprintList
             if (ImGui.BeginChild("##vehicles"u8, new Vector2(0f, -UiTheme.Scaled(Footer)), ImGuiChildFlags.None, ImGuiWindowFlags.NoNav))
             {
                 var none = true;
-                var section = -1;
+                var section = (BlueprintSection)(-1);
                 foreach (var i in filter.Order)
                 {
                     if (!filter.Accepts(i))
@@ -49,12 +49,16 @@ internal static unsafe class BlueprintList
 
                     var name = UiText.Text(catalog.NameOf(catalog.All[i]));
                     none = false;
-                    var trailer = filter.IsTrailer(i) ? 1 : 0;
-                    if (section != trailer)
+                    if (section != filter.SectionOf(i))
                     {
-                        section = trailer;
+                        section = filter.SectionOf(i);
                         ImGui.PushStyleColor(ImGuiCol.Text, UiTheme.TextDimU32);
-                        ImGui.SeparatorText(UiText.Text(trailer != 0 ? TextId.BlueprintTrailers : TextId.BlueprintVehicles));
+                        ImGui.SeparatorText(UiText.Text(section switch
+                        {
+                            BlueprintSection.Trailers => TextId.BlueprintTrailers,
+                            BlueprintSection.Cycles => TextId.BlueprintCycles,
+                            _ => TextId.BlueprintVehicles,
+                        }));
                         ImGui.PopStyleColor();
                     }
 
@@ -110,7 +114,16 @@ internal static unsafe class BlueprintList
         }
 
         Span<byte> mass = stackalloc byte[16];
-        Utf8.TryWrite(mass, $"{d.Mass / 1000f:F1} t", out var written);
+        var written = 0;
+        if (d.Cycle != null)
+        {
+            Utf8.TryWrite(mass, $"{d.Mass:0.#} kg", out written);
+        }
+        else
+        {
+            Utf8.TryWrite(mass, $"{d.Mass / 1000f:F1} t", out written);
+        }
+
         fixed (byte* m = mass)
         {
             var massWidth = ImGui.CalcTextSize(m, m + written).X;
@@ -163,7 +176,7 @@ internal static unsafe class BlueprintList
         {
             Van();
         }
-        else
+        else if (d.Cycle == null)
         {
             Box(c.LowerForward, c.LowerLength, d.BodyBottom, c.BeltHeight);
             if (d.Trailer == null)
@@ -209,10 +222,35 @@ internal static unsafe class BlueprintList
             var radius = axle.Wheel.Radius * scale;
             list.AddCircleFilled(center, radius, ImGui.GetColorU32(BlueprintColors.Panel with { W = 1f }), 20);
             list.AddCircle(center, radius, color, 20, thickness);
-            list.AddCircle(center, radius * 0.5f, color, 12, thickness);
+            list.AddCircle(center, radius * (d.Cycle != null ? 0.88f : 0.5f), color, 20, thickness);
+        }
+
+        if (d.Cycle is { } bike)
+        {
+            Cycle(bike); // Over its wheels.
         }
 
         Vector2 At(float forward, float height) => origin + new Vector2((front - forward) * scale, -height * scale);
+
+        void Cycle(CycleDefinition cycle)
+        {
+            var frame = cycle.Frame;
+            var crank = At(cycle.Crank.Forward, cycle.Crank.Height);
+            var rear = At(d.Axles[1].Forward, d.Axles[1].Wheel.Radius);
+            var seat = At(frame.SeatTop.Forward, frame.SeatTop.Height);
+            var (top, bottom) = (At(frame.HeadTop.Forward, frame.HeadTop.Height), At(frame.HeadBottom.Forward, frame.HeadBottom.Height));
+            var saddle = At(frame.Saddle.Forward, frame.Saddle.Height);
+            Span<(Vector2 A, Vector2 B)> tubes =
+            [
+                (top, seat), (bottom, crank), (seat, crank), (seat, rear), (crank, rear), (bottom, At(d.Axles[0].Forward, d.Axles[0].Wheel.Radius)),
+                (bottom, At(cycle.Handlebar.Forward, cycle.Handlebar.Height)), (seat, saddle),
+                (saddle - new Vector2(0.12f * scale, 0f), saddle + new Vector2(0.12f * scale, 0f)),
+            ];
+            foreach (var (a, b) in tubes)
+            {
+                list.AddLine(a, b, color, thickness);
+            }
+        }
 
         // The lines of its left side.
         void Van()

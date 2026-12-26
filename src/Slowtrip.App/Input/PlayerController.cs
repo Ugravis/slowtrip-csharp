@@ -5,6 +5,7 @@ using Slowtrip.Gameplay.Interaction;
 using Slowtrip.Input;
 using Slowtrip.Render;
 using Slowtrip.Vehicles.Definitions;
+using Slowtrip.Vehicles.Display;
 using Slowtrip.Vehicles.Interiors;
 using Slowtrip.Vehicles.Simulation;
 using static SDL.SDL3;
@@ -34,6 +35,7 @@ public enum VehicleView
 public sealed unsafe class PlayerController
 {
     /// <summary>Distance from the eye to a vehicle within which E gets in, meters.</summary>
+    private const float CycleNearer = 2f; // m closer a bicycle may be seen from; twice that by default.
     private const float InteractionReach = 2.5f;
 
     private readonly MouseLook _mouse;
@@ -51,6 +53,7 @@ public sealed unsafe class PlayerController
     private Camera _chaseCamera = Camera.Create(Vector3.Zero, 0f, 0f);
     private Camera _cockpitCamera = Camera.Create(Vector3.Zero, 0f, 0f);
     private Camera _footCamera = Camera.Create(Vector3.Zero, 0f, 0f);
+    private SprintView _sprintView;
     private FootCameraMotion _footMotion; // On the camera shown only: picking stays steady.
     private bool _setbackKnown; // False to step back at once: another vehicle, another view.
     private bool _jumpPressed;
@@ -70,7 +73,7 @@ public sealed unsafe class PlayerController
     public bool OnFoot => _session.OnFoot;
 
     /// <summary>The view the player sees now.</summary>
-    public Camera Camera => OnFoot ? _footMotion.Apply(_footCamera, ViewSettings.CameraMotion) : View == VehicleView.Cockpit ? _cockpitCamera : _chaseCamera;
+    public Camera Camera => OnFoot ? _footMotion.Apply(_footCamera, ViewSettings.CameraMotion) : _sprintView.Apply(View == VehicleView.Cockpit ? _cockpitCamera : _chaseCamera, ViewSettings.CameraMotion);
 
     /// <summary>Seen from the driver's eyes, inside the vehicle.</summary>
     public bool InCockpit => !OnFoot && View == VehicleView.Cockpit;
@@ -230,6 +233,9 @@ public sealed unsafe class PlayerController
         StandUp(0f);
     }
 
+    /// <summary>Thrown off a bicycle (<see cref="MapSession.TakeFall"/>): on foot already, the view follows. Captures the cursor.</summary>
+    public void OnThrown() => StandUp(0f);
+
     /// <summary>Leaves the wheel for the room behind it, facing it. Captures the cursor. False when the vehicle has none.</summary>
     public bool GoToRear() => StandIn(Vehicle);
 
@@ -329,7 +335,7 @@ public sealed unsafe class PlayerController
         _session.UseHeld = keyboardFree && useHeld && _useArmed;
         if (!OnFoot)
         {
-            Vehicle.Controls = keyboardFree ? VehicleInput.Read() : VehicleControls.None;
+            Vehicle.Controls = keyboardFree ? VehicleInput.Read(Vehicle.IsCycle) : VehicleControls.None;
             return;
         }
 
@@ -387,10 +393,11 @@ public sealed unsafe class PlayerController
             LeaveRearView(); // Its trailer is gone.
         }
 
+        _sprintView.Update(!OnFoot && Vehicle.Sprinting, dt);
         var target = position;
         var facing = rotation;
-        var least = MathF.Max(Vehicle.Definition.Chassis.Length - PickupLength, 0f);
-        var setback = least + (Vehicle.Trailer is { } towed ? TrailerShare * towed.Definition.Trailer!.OverallLength(towed.Definition.Chassis)
+        var least = Vehicle.IsCycle ? -CycleNearer : MathF.Max(Vehicle.Definition.Chassis.Length - PickupLength, 0f);
+        var setback = Vehicle.IsCycle ? 2f * least : least + (Vehicle.Trailer is { } towed ? TrailerShare * towed.Definition.Trailer!.OverallLength(towed.Definition.Chassis)
             : OnBar is { } pulled ? TrailerShare * pulled.Definition.Chassis.Length : 0f);
         if (View == VehicleView.Rear)
         {
@@ -423,7 +430,8 @@ public sealed unsafe class PlayerController
         {
             _cockpit.Look(look);
             var definition = Vehicle.Definition;
-            var head = new HeadMount(definition.Driver.NeckPivot, definition.Driver.EyePosition, -definition.CabHalfWidth);
+            var (neck, eye) = Vehicle.IsCycle ? CyclePose.Sight(definition, Vehicle.Posture, Vehicle.InterpolateCranks(alpha)) : (definition.Driver.NeckPivot, definition.Driver.EyePosition);
+            var head = new HeadMount(neck, eye, -definition.CabHalfWidth, Vehicle.IsCycle ? CyclePose.SightTilt : 0f);
             _cockpit.Update(ref _cockpitCamera, head, position, rotation, Vehicle.ForwardSpeed, dt);
         }
 

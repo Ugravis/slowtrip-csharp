@@ -54,10 +54,11 @@ public static class BlueprintColors
         BlueprintPartKind.Drawbar => new(0.62f, 0.70f, 0.82f),
         BlueprintPartKind.LandingLegs => new(0.95f, 0.50f, 0.55f),
         BlueprintPartKind.Ramp => new(1f, 0.82f, 0.45f),
+        BlueprintPartKind.Chain => new(0.25f, 0.60f, 1f),
         BlueprintPartKind.AxleBeam => new(0.74f, 0.70f, 1f),
         BlueprintPartKind.Headlamps => new(1f, 0.95f, 0.75f),
         BlueprintPartKind.Seat => new(1f, 0.50f, 0.66f),
-        BlueprintPartKind.SteeringWheel => new(1f, 0.66f, 0.78f),
+        BlueprintPartKind.Handlebar or BlueprintPartKind.SteeringWheel => new(1f, 0.66f, 0.78f),
         _ => Of(BlueprintPart.LayerOf(kind)),
     };
 
@@ -71,7 +72,7 @@ public static class BlueprintColors
         BlueprintPartKind.Body or BlueprintPartKind.Cab => 0.035f,
         BlueprintPartKind.EngineBay or BlueprintPartKind.Cargo => 0.02f,
         BlueprintPartKind.Wheel or BlueprintPartKind.Tire => 0.05f,
-        BlueprintPartKind.Frame or BlueprintPartKind.Drawbar => 0.10f,
+        BlueprintPartKind.Frame or BlueprintPartKind.Drawbar or BlueprintPartKind.Fork or BlueprintPartKind.Handlebar or BlueprintPartKind.Cranks or BlueprintPartKind.Chain => 0.10f,
         BlueprintPartKind.Deck => 0.04f,
         BlueprintPartKind.Ramp => 0.10f,
         BlueprintPartKind.CenterOfMass => 0.45f,

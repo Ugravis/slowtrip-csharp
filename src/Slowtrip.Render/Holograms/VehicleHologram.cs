@@ -13,7 +13,7 @@ namespace Slowtrip.Render.Holograms;
 /// Hologram geometry of a <see cref="VehicleBlueprint"/>: the same shapes as the vehicle in game, one hologram part
 /// per blueprint part, in the same order, then the light of its lamps.
 /// </summary>
-public sealed class VehicleHologram
+public sealed partial class VehicleHologram
 {
     private const int ScratchVertices = 40_000; // Largest part: a bogie's springs.
     private readonly SpringTraces _springs = new();
@@ -47,7 +47,7 @@ public sealed class VehicleHologram
             AddPart(mesh, blueprint, i, d);
         }
 
-        for (var a = 0; a < d.Axles.Length; a++)
+        for (var a = 0; d.Cycle == null && a < d.Axles.Length; a++)
         {
             AddAxle(mesh, blueprint, a);
         }
@@ -62,7 +62,7 @@ public sealed class VehicleHologram
 
     private static void AddBeams(HologramMesh mesh, int part, LampDefinition lamp, Vector3 reach, Vector2 spread)
     {
-        for (var side = -1f; side <= 1f; side += 2f)
+        for (var side = lamp.Offset > 0f ? -1f : 1f; side <= 1f; side += 2f) // One in the middle, one beam.
         {
             var from = lamp.Position(side) + new Vector3(0f, 0f, MathF.Sign(reach.Z) * lamp.Depth * 0.5f);
             mesh.AddBeam(part, from, from + reach, new Vector3(lamp.Width * 0.5f, 0f, 0f), new Vector3(0f, lamp.FaceHeight * 0.5f, 0f), spread);
@@ -72,6 +72,11 @@ public sealed class VehicleHologram
     private void AddPart(HologramMesh mesh, VehicleBlueprint blueprint, int index, VehicleDefinition d)
     {
         ref readonly var part = ref blueprint.Parts[index];
+        if (d.Cycle != null && AddCyclePart(mesh, blueprint, index))
+        {
+            return;
+        }
+
         var solid = new PropMeshBuilder(_solid);
         Span<FurniturePiece> pieces = stackalloc FurniturePiece[FurnitureShape.MaxPieces];
         switch (part.Kind)

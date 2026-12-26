@@ -208,6 +208,11 @@ public sealed unsafe partial class GameWorld : IDisposable
             RecordStats((float)SimStep);
         }
 
+        if (_active.TakeFall())
+        {
+            _player.OnThrown();
+        }
+
         if (_rescueToast.Notice(_active.Fleet))
         {
             _player.OnVehicleChanged(); // Cameras jump with the vehicle.
@@ -839,6 +844,12 @@ public sealed unsafe partial class GameWorld : IDisposable
     {
         HudPanel.BeginColumn(_overlay.LeftColumnBottom, hidden);
         VehicleTelemetryHud.Draw(vehicle);
+        if (vehicle.IsCycle)
+        {
+            HudPanel.EndColumn(); // Neither driveline, tire inflation, fuel, goods nor trailer.
+            return;
+        }
+
         var driveline = DrivelineHud.Draw(vehicle);
         var pressurePicked = TirePressureHud.Draw(vehicle, out var pressure);
         ConditionHud.Draw(vehicle);

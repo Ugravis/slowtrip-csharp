@@ -74,7 +74,7 @@ public static unsafe class VehicleTelemetryHud
     {
         DrawPanel("hud-tilt"u8, TextId.HudTilt, Panel.Tilt, vehicle);
         DrawPanel("hud-wheels"u8, TextId.HudWheels, Panel.Wheels, vehicle);
-        DrawPanel("hud-gearbox"u8, TextId.HudGearbox, Panel.Gearbox, vehicle);
+        DrawPanel("hud-gearbox"u8, vehicle.IsCycle ? TextId.HudPedals : TextId.HudGearbox, Panel.Gearbox, vehicle);
     }
 
     private static void DrawPanel(ReadOnlySpan<byte> id, TextId title, Panel panel, Vehicle vehicle)
@@ -87,7 +87,9 @@ public static unsafe class VehicleTelemetryHud
             var used = panel switch
             {
                 Panel.Tilt => DrawTilt(draw, vehicle, origin, width),
+                Panel.Wheels when vehicle.IsCycle => DrawCycleWheels(draw, vehicle, origin, width),
                 Panel.Wheels => DrawWheels(draw, vehicle, origin, width),
+                Panel.Gearbox when vehicle.IsCycle => DrawPedals(draw, vehicle, vehicle.Definition.Cycle!, origin, width),
                 _ => DrawGearbox(draw, vehicle, origin, width),
             };
             ImGui.SetCursorScreenPos(origin);
@@ -293,6 +295,108 @@ public static unsafe class VehicleTelemetryHud
         }
 
         return chassisBottom + 1f - origin.Y;
+    }
+
+    /// <summary>The two wheels of a bicycle, one behind the other on its line: turned, coloured and gauged like the others, load and steer on their right.</summary>
+    private static float DrawCycleWheels(ImDrawListPtr draw, Vehicle vehicle, Vector2 origin, float width)
+    {
+        const float NarrowWheel = 12f;
+        var d = vehicle.Definition;
+        var line = ImGui.GetTextLineHeight();
+        var half = new Vector2(MathF.Round(UiTheme.Scaled(NarrowWheel * 0.5f)), MathF.Round(line * 1.15f));
+        var gauge = MathF.Round(UiTheme.Scaled(GaugeWidth * FigureScale));
+        var space = MathF.Round(UiTheme.Scaled(WheelToGauge));
+        var x = MathF.Round(origin.X + (width * 0.42f));
+        var pitch = MathF.Round((2f * half.Y) + (line * 0.9f));
+        var bar = MathF.Max(MathF.Round(UiTheme.Scaled(CrossBar)), 2f);
+        draw.AddRectFilled(new Vector2(x - (bar * 0.5f), origin.Y + half.Y), new Vector2(x + (bar * 0.5f), origin.Y + half.Y + pitch), CrossBarU32);
+        Span<byte> buf = stackalloc byte[24];
+        for (var a = 0; a < d.Axles.Length; a++)
+        {
+            ref readonly var w = ref vehicle.Wheels[a * 2];
+            ref readonly var l = ref vehicle.Layout[a * 2];
+            var y = origin.Y + half.Y + (a * pitch);
+            ImGui.PushFont(UiFonts.Bold, 0f);
+            Text(draw, AxleName(d, a, buf), new Vector2(x - half.X - space, y - (line * 0.5f)), 1f, UiTheme.TextDimU32);
+            ImGui.PopFont();
+            RoundedRect(draw, new Vector2(x, y), half, w.Steer, half.X * 0.8f, Pack(WheelLoadColors.Evaluate(w.Load, vehicle.NominalWheelLoad, w.InContact)));
+
+            var min = new Vector2(x + half.X + space, y - half.Y);
+            var max = min + new Vector2(gauge, 2f * half.Y);
+            var travel = d.Axles[a].Suspension.Travel;
+            var fill = Math.Clamp(w.Compression / travel, 0f, 1f);
+            var sprung = a == 0 ? d.Cycle!.Frame.SuspensionFork : d.Cycle!.Frame.RearShock; // Else the travel is the rider's arms and legs: nothing to gauge.
+            if (sprung)
+            {
+                draw.AddRectFilled(min, max, GaugeTrackU32, 1f);
+                draw.AddRectFilled(new Vector2(min.X, MathF.Round(max.Y - (fill * 2f * half.Y))), max, fill > 0.95f || !w.InContact ? DangerU32 : GaugeFillU32, 1f);
+                var mark = MathF.Round(max.Y - (l.StaticCompression / travel * 2f * half.Y));
+                draw.AddRectFilled(new Vector2(min.X, mark - 1f), new Vector2(max.X, mark + 1f), WhiteU32);
+            }
+
+            var steered = d.Axles[a].MaxSteer > 0f;
+            var at = new Vector2((sprung ? max.X : x + half.X) + space, y - (line * (steered ? 1f : 0.5f)));
+            Utf8.TryWrite(buf, $"{MathF.Round(w.Load * 2f / 10f) * 10f:F0} N", out var n); // Both halves of the wheel.
+            ImGui.PushFont(UiFonts.Bold, 0f);
+            Text(draw, buf[..n], at, 0f, UiTheme.TextU32);
+            ImGui.PopFont();
+            if (steered)
+            {
+                Utf8.TryWrite(buf, $"{MathF.Round(w.Steer * RadToDeg):+0;-0;0}°", out n);
+                Text(draw, buf[..n], at + new Vector2(0f, line), 0f, SteerU32);
+            }
+        }
+
+        return (2f * half.Y) + pitch + 1f;
+    }
+
+    /// <summary>Cadence and gear of all gears, then a bar of the cadence, the rider's shift points ticked.</summary>
+    private static float DrawPedals(ImDrawListPtr draw, Vehicle vehicle, CycleDefinition cycle, Vector2 origin, float width)
+    {
+        const float FullScale = 130f; // rpm.
+        var line = ImGui.GetTextLineHeight();
+        var bar = MathF.Round(UiTheme.Scaled(BarHeight));
+        Span<byte> buf = stackalloc byte[24];
+        Utf8.TryWrite(buf, $"{MathF.Round(vehicle.Cadence):F0}", out var n);
+        ImGui.PushFont(UiFonts.Bold, 0f);
+        var end = Text(draw, buf[..n], origin, 0f, UiTheme.TextU32);
+        Utf8.TryWrite(buf, $"{vehicle.CycleGear} / {cycle.Gears.Length}", out n);
+        Text(draw, buf[..n], origin + new Vector2(width, 0f), 1f, UiTheme.TextU32);
+        ImGui.PopFont();
+        Text(draw, " rpm"u8, new Vector2(end, origin.Y), 0f, UiTheme.TextDimU32);
+
+        var y = origin.Y + MathF.Round(line + UiTheme.Scaled(5f));
+        var share = Math.Clamp(vehicle.Cadence / FullScale, 0f, 1f);
+        Bar(draw, new Vector2(origin.X, y), width, bar, share, Pack(Level(share, 0.75f)));
+        Tick(draw, MathF.Round(origin.X + (width * PedalDrive.ShiftDownRpm / FullScale)), y, bar);
+        Tick(draw, MathF.Round(origin.X + (width * PedalDrive.ShiftUpRpm / FullScale)), y, bar);
+        y += bar + MathF.Round(UiTheme.Scaled(9f));
+        return y + DrawSprockets(draw, cycle.Gears, vehicle.CycleGear - 1, new Vector2(origin.X, y), width) - origin.Y;
+    }
+
+    /// <summary>The cassette from above: a bar per sprocket, as tall as it is large, the easiest on the left; the chain is on the lit one.</summary>
+    private static float DrawSprockets(ImDrawListPtr draw, float[] gears, int current, Vector2 origin, float width)
+    {
+        const float Tallest = 26f; // Unscaled.
+        const float Thickness = 7f;
+        var tallest = MathF.Round(UiTheme.Scaled(Tallest));
+        var thickness = MathF.Round(UiTheme.Scaled(Thickness));
+        var line = ImGui.GetTextLineHeight();
+        var pitch = width / gears.Length;
+        Span<byte> buf = stackalloc byte[4];
+        for (var i = 0; i < gears.Length; i++)
+        {
+            var x = MathF.Round(origin.X + ((i + 0.5f) * pitch));
+            var height = MathF.Round(tallest * MathF.Sqrt(gears[0] / gears[i])); // Flatter than the real ones: the small ones still show.
+            var middle = origin.Y + (tallest * 0.5f);
+            var lit = i == current;
+            var min = new Vector2(x - (thickness * 0.5f), middle - (height * 0.5f));
+            draw.AddRectFilled(min, min + new Vector2(thickness, height), lit ? SteerU32 : GaugeTrackU32, thickness * 0.3f);
+            Utf8.TryWrite(buf, $"{i + 1}", out var n);
+            Text(draw, buf[..n], new Vector2(x, origin.Y + tallest + 2f), 0.5f, lit ? UiTheme.TextU32 : UiTheme.TextDimU32);
+        }
+
+        return tallest + 2f + line;
     }
 
     /// <summary>Axles of the front group: the first one, and those steering with it.</summary>

@@ -24,7 +24,7 @@ public struct FootCameraMotion
     private const float DeepestDip = 0.06f; // m.
     private const float DipRate = 14f; // 1/s, critically damped: deepest after 1 / DipRate.
 
-    private const float WidestView = 4f * (MathF.PI / 180f); // Added to the vertical field of view at full run.
+    internal const float WidestView = 4f * (MathF.PI / 180f); // Added to the vertical field of view at full run.
     private const float WidensFrom = 4f; // m/s: more than a walk.
     private const float WidestAt = 8f; // m/s.
     private const float WidenSeconds = 0.2f; // Time constant.
