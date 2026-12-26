@@ -1,5 +1,6 @@
 using SDL;
 using Slowtrip.App.Localization;
+using Slowtrip.Vehicles.Definitions;
 
 namespace Slowtrip.App.Gui;
 
@@ -63,6 +64,9 @@ public struct QuickMenuContent
     /// <summary>Shows the tire pressure slider and presets.</summary>
     public bool Tires { get; private set; }
 
+    /// <summary>What the tires take. Set along with <see cref="Tires"/>.</summary>
+    public PressureDefinition? Pressures { get; private set; }
+
     /// <summary>Pressure now, bar.</summary>
     public float Pressure { get; private set; }
 
@@ -80,9 +84,10 @@ public struct QuickMenuContent
         Pending |= pending ? bit : 0;
     }
 
-    public void SetTires(float pressure, float target)
+    public void SetTires(PressureDefinition pressures, float pressure, float target)
     {
         Tires = true;
+        Pressures = pressures;
         Pressure = pressure;
         PressureTarget = target;
     }

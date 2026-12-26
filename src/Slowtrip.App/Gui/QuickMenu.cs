@@ -4,6 +4,7 @@ using Hexa.NET.ImGui;
 using SDL;
 using Slowtrip.App.Localization;
 using Slowtrip.Input;
+using Slowtrip.Vehicles.Definitions;
 using Slowtrip.Vehicles.Simulation;
 
 namespace Slowtrip.App.Gui;
@@ -88,6 +89,7 @@ public sealed unsafe class QuickMenu
     private readonly Tile[] _tiles = new Tile[MaxTiles]; // Of the last drawn frame, for hit testing.
     private int _tileCount;
     private bool _hasSlider;
+    private PressureDefinition _pressures = new(); // Of the tires on the slider.
     private Rect _slider; // The track: from the lowest to the highest pressure.
     private PanelTilt _tilt = PanelTilt.Flat(Perspective);
     private Vector2 _centre;
@@ -239,7 +241,7 @@ public sealed unsafe class QuickMenu
 
         var x = Flatten(_logic.Cursor).X;
         var share = Math.Clamp((x - _slider.Min.X) / (_slider.Max.X - _slider.Min.X), 0f, 1f);
-        var bar = TirePressure.Min + (share * (TirePressure.Max - TirePressure.Min));
+        var bar = _pressures.Min + (share * (_pressures.Max - _pressures.Min));
         return new QuickMenuCommand(null, MathF.Round(bar / PressureStep) * PressureStep);
     }
 
@@ -373,9 +375,10 @@ public sealed unsafe class QuickMenu
         list.AddRectFilled(new Vector2(at.X, y), new Vector2(at.X + width, y + MathF.Max(1f, s)), TileBorder);
         y += SectionGap * s;
 
+        _pressures = content.Pressures!;
         var hovered = _logic.Hovered - (int)QuickActions.FirstPreset;
         var previewing = hovered is >= 0 and < QuickActions.PresetCount;
-        var target = previewing ? TirePressure.PresetValue((TirePressurePreset)hovered) : content.PressureTarget;
+        var target = previewing ? _pressures.Of((TirePressurePreset)hovered) : content.PressureTarget;
 
         var textSize = 12f * s;
         var icon = LucideIcons.Gauge;
@@ -413,7 +416,7 @@ public sealed unsafe class QuickMenu
         var chipsTop = y + ((TickHeight + LabelGap) * s);
         for (var i = 0; i < QuickActions.PresetCount; i++)
         {
-            var x = MathF.Round(SliderX(TirePressure.PresetValue((TirePressurePreset)i)));
+            var x = MathF.Round(SliderX(_pressures.Of((TirePressurePreset)i)));
             list.AddRectFilled(new Vector2(x, y), new Vector2(x + MathF.Max(1f, s), y + (TickHeight * s)), Tick);
 
             var action = QuickActions.FirstPreset + i;
@@ -449,7 +452,7 @@ public sealed unsafe class QuickMenu
     }
 
     private float SliderX(float bar) =>
-        _slider.Min.X + ((bar - TirePressure.Min) / (TirePressure.Max - TirePressure.Min) * (_slider.Max.X - _slider.Min.X));
+        _slider.Min.X + ((bar - _pressures.Min) / (_pressures.Max - _pressures.Min) * (_slider.Max.X - _slider.Min.X));
 
     /// <summary>Background and border of an option, by state; registers it for hit testing.</summary>
     private void Frame(ImDrawListPtr list, in QuickMenuContent content, QuickAction action, Rect rect, float rounding)

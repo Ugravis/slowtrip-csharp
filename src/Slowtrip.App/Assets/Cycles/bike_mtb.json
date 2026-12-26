@@ -59,5 +59,6 @@
     }
   ],
   "handling": { "driftAngle": 24, "driftGrip": 0.5, "steerRate": 2.6, "steerReturnRate": 4, "steerTipShare": 0.95 },
-  "tire": { "friction": 1.05, "lateralStiffness": 11, "longitudinalStiffness": 11, "rollingResistance": 0.012, "ratedDeflection": 0.012, "treadDepth": 0.005 }
+  "tire": { "friction": 1.05, "lateralStiffness": 11, "longitudinalStiffness": 11, "rollingResistance": 0.012, "ratedDeflection": 0.012, "treadDepth": 0.005,
+    "pressure": { "min": 0.9, "sand": 1.1, "rock": 1.4, "mud": 1.5, "gravel": 1.8, "road": 2.2, "max": 3 } }
 }

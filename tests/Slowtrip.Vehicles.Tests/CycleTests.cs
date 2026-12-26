@@ -36,6 +36,53 @@ public class CycleTests
     }
 
     [Theory]
+    [MemberData(nameof(Cycles))]
+    public void Tires_DeflateAndInflateWithinTheirOwnRange_ParkedOrRidden(string id)
+    {
+        using var world = new TestWorld();
+        var bike = world.Spawn(TestWorld.LoadCycle(id));
+        var range = bike.Definition.Tire.Pressure;
+        world.Run(bike, 4f);
+        Assert.Equal(range.Road, bike.TirePressure);
+        Assert.Equal(range.Road, bike.TirePressureTarget);
+        var squash = bike.Wheels[0].TireDeflection;
+
+        bike.TirePressureTarget = 0f;
+        world.Run(bike, 8f);
+        Assert.Equal(range.Min, bike.TirePressure);
+        Assert.InRange(bike.Wheels[0].TireDeflection, squash * 1.2f, bike.Layout[0].RimDeflection * 0.9f); // Softer, off the rim.
+        Assert.InRange(Lean(bike), -10f, -5f);
+        Assert.True(bike.AtRest);
+
+        bike.TirePressureTarget = 99f;
+        world.Run(bike, 12f);
+        Assert.Equal(range.Max, bike.TirePressure);
+        Assert.True(bike.Wheels[0].TireDeflection < squash);
+        Assert.True(bike.AtRest);
+    }
+
+    [Theory]
+    [MemberData(nameof(Cycles))]
+    public void SoftTires_RollSlowerOnTheRoad_AndStayUpright(string id)
+    {
+        var speeds = new float[2];
+        for (var soft = 0; soft < 2; soft++)
+        {
+            using var world = new TestWorld();
+            var bike = Mount(world, id);
+            bike.Controls = new VehicleControls { Drive = 1f };
+            world.Run(bike, 5f);
+            bike.TirePressureTarget = soft == 1 ? 0f : bike.TirePressureTarget;
+            world.Run(bike, 30f);
+            speeds[soft] = bike.ForwardSpeed;
+            Assert.False(bike.Fallen);
+            Assert.InRange(Lean(bike), -1f, 1f);
+        }
+
+        Assert.InRange(speeds[1] / speeds[0], 0.5f, 0.97f);
+    }
+
+    [Theory]
     [InlineData("bike_road", 38f, 46f)]
     [InlineData("bike_mtb", 30f, 40f)]
     public void Pedalling_ReachesACruisingSpeedInAHighGear(string id, float least, float most)

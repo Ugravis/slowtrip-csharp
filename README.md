@@ -122,7 +122,8 @@ sprints: the rider stands on the pedals, hands on the drops of the road bike, an
 the tail. The down arrow lifts the front wheel and the up arrow the rear one (they drive other vehicles): let go in time, or go over; in a jump they turn the bike. Space hops (`hopHeight`: 14 cm on the road
 bike, 42 cm on the other). They also stand to climb slowly, and lie on the extensions of the road bike above 32 km/h, or bend a little over the bar of the other as it gets faster (`RiderPosture`). A hard blow, a
 slide or going over the bar throws them off: the player is on foot beside the bike, which lies there until someone takes it. There is no engine,
-fuel, damage, cargo, winch nor hitch. A bicycle is a `Vehicle` whose definition has a `cycle` (`CycleDefinition`: rider, power, gears,
+fuel, damage, cargo, winch nor hitch. The tires are inflated and deflated from the "Tires" panel
+or the quick menu, like those of the others, each kind within its own range (`PressureDefinition`, `tire.pressure` in the JSON): 3 to 8 bar on the road bike, 0.9 to 3 on the other. A bicycle is a `Vehicle` whose definition has a `cycle` (`CycleDefinition`: rider, power, gears,
 frame): it shares the suspension, the tires and the cameras with the others, at two wheel casts a step; the balance and the falls, those of any
 two-wheeler, are in `Vehicle.Balance.cs`, the rider in `Vehicle.Cycle.cs`, the legs in `PedalDrive`, the pose of the rider in `CyclePose`, the look in `CycleMesh`. Its blueprint has a film of its own (`CycleRide`, `CycleTrack`, `RibbonHologram`, `CycleFilm`): the wheels roll in alone, the rest finds its place on them, then banked turns, rollers, a loop, a trick over a jump and a wheelie on a ribbon of light.
 

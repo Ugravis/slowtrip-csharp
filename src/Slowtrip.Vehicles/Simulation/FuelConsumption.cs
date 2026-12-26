@@ -17,14 +17,13 @@ public static class FuelConsumption
     public const float LowRangeSurcharge = 0.30f;
     public const float SoftTiresSurcharge = 0.20f; // At the lowest pressure.
 
-    /// <summary>Sum of the surcharges of the options engaged; that of the tires fades out linearly up to road pressure.</summary>
-    public static float Surcharge(bool fourWheelDrive, bool diffLocked, bool lowRange, float tirePressure)
+    /// <summary>Sum of the surcharges of the options engaged; that of the tires follows <see cref="PressureDefinition.Softness"/>.</summary>
+    public static float Surcharge(bool fourWheelDrive, bool diffLocked, bool lowRange, float tireSoftness)
     {
-        var softness = Math.Clamp((TirePressure.Reference - tirePressure) / (TirePressure.Reference - TirePressure.Min), 0f, 1f);
         return (fourWheelDrive ? FourWheelDriveSurcharge : 0f)
             + (diffLocked ? DiffLockSurcharge : 0f)
             + (lowRange ? LowRangeSurcharge : 0f)
-            + (softness * SoftTiresSurcharge);
+            + (tireSoftness * SoftTiresSurcharge);
     }
 
     /// <summary>Crankshaft power, kW. <paramref name="load"/>: torque delivered, as a fraction of the peak.</summary>

@@ -60,5 +60,8 @@
     }
   ],
   "handling": { "driftAngle": 24, "driftGrip": 0.5, "steerRate": 2.6, "steerReturnRate": 4, "steerTipShare": 0.95 },
-  "tire": { "friction": 1.0, "lateralStiffness": 14, "longitudinalStiffness": 14, "rollingResistance": 0.005, "ratedDeflection": 0.005, "treadDepth": 0.001 }
+  "tire": { "friction": 1.0, "lateralStiffness": 14, "longitudinalStiffness": 14, "rollingResistance": 0.005, "ratedDeflection": 0.005, "treadDepth": 0.001,
+    // Narrow: hard on the road, never as soft as a car's.
+    "pressure": { "min": 3, "sand": 3.5, "rock": 4, "mud": 4.5, "gravel": 5, "road": 6.5, "max": 8 },
+    "deflateRate": 2, "inflateRate": 0.8 }
 }

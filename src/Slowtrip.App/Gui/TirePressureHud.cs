@@ -6,8 +6,8 @@ using Slowtrip.Vehicles.Simulation;
 namespace Slowtrip.App.Gui;
 
 /// <summary>
-/// Tire pressure, left column under the driveline: the pressure now (in the warning colour while the
-/// inflation system works towards the target), a slider for the target, and one button per preset.
+/// Tire pressure, left column under the driveline: the pressure now (in the warning colour while it
+/// works towards the target), a slider for the target, and one button per preset.
 /// Allocation-free.
 /// </summary>
 public static class TirePressureHud
@@ -19,6 +19,7 @@ public static class TirePressureHud
     public static bool Draw(Vehicle vehicle, out float target)
     {
         target = vehicle.TirePressureTarget;
+        var range = vehicle.Definition.Tire.Pressure;
         var picked = false;
         if (HudPanel.Begin("hud-tires"u8, TextId.HudTires))
         {
@@ -32,7 +33,7 @@ public static class TirePressureHud
             ImGui.PopFont();
 
             var value = target;
-            if ((UiWidgets.Slider("##tire-pressure"u8, ref value, TirePressure.Min, TirePressure.Max, "F1") & SliderResult.Changed) != 0)
+            if ((UiWidgets.Slider("##tire-pressure"u8, ref value, range.Min, range.Max, "F1") & SliderResult.Changed) != 0)
             {
                 target = MathF.Round(value * 10f) / 10f; // 0.1 bar steps.
                 picked = true;
@@ -41,7 +42,7 @@ public static class TirePressureHud
             // Two rows of three equal columns: road, gravel, mud; rock, sand.
             for (var i = 0; i < PresetNames.Length; i++)
             {
-                var pressure = TirePressure.PresetValue((TirePressurePreset)i);
+                var pressure = range.Of((TirePressurePreset)i);
                 var active = MathF.Abs(vehicle.TirePressureTarget - pressure) < 0.01f;
                 if (UiWidgets.Segment(UiText.Label(PresetNames[i]), active, i % 3, 3))
                 {

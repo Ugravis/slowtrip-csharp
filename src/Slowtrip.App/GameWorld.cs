@@ -844,21 +844,20 @@ public sealed unsafe partial class GameWorld : IDisposable
     {
         HudPanel.BeginColumn(_overlay.LeftColumnBottom, hidden);
         VehicleTelemetryHud.Draw(vehicle);
-        if (vehicle.IsCycle)
+        var cycle = vehicle.IsCycle; // Of the panels below, only the tires.
+        var driveline = cycle ? default : DrivelineHud.Draw(vehicle);
+        var pressurePicked = TirePressureHud.Draw(vehicle, out var pressure);
+        if (!cycle)
         {
-            HudPanel.EndColumn(); // Neither driveline, tire inflation, fuel, goods nor trailer.
-            return;
+            ConditionHud.Draw(vehicle);
         }
 
-        var driveline = DrivelineHud.Draw(vehicle);
-        var pressurePicked = TirePressureHud.Draw(vehicle, out var pressure);
-        ConditionHud.Draw(vehicle);
         if (vehicle.Definition.HasCargo)
         {
             CargoHud.Draw(vehicle.Cargo, vehicle.BedTaken);
         }
 
-        var trailerClicked = TrailerHud.Draw(_active.Fleet, vehicle, _catalog);
+        var trailerClicked = cycle ? default : TrailerHud.Draw(_active.Fleet, vehicle, _catalog);
         HudPanel.EndColumn();
         if (vehicle != ActiveVehicle || hidden)
         {

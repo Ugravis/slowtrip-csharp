@@ -526,7 +526,10 @@ public sealed record TireDefinition
     /// <summary>Rolling resistance coefficient.</summary>
     public float RollingResistance { get; set; } = 0.015f;
 
-    // Everything above is at the reference (road) pressure, TirePressure.Reference.
+    // Everything above is at the reference (road) pressure, PressureDefinition.Road.
+
+    /// <summary>Pressures it can be set to.</summary>
+    public PressureDefinition Pressure { get; set; } = new();
 
     /// <summary>Dev visual: depth of the tread blocks, m; a few mm for a slick.</summary>
     public float TreadDepth { get; set; } = 0.025f;
@@ -566,7 +569,7 @@ public sealed record TireDefinition
 
     public float HighPressureRolling { get; set; } = -0.15f;
 
-    /// <summary>Central tire inflation rates, bar/s.</summary>
+    /// <summary>Inflation rates, bar/s: a central system, or the pump of a bicycle.</summary>
     public float DeflateRate { get; set; } = 0.6f;
 
     public float InflateRate { get; set; } = 0.3f;

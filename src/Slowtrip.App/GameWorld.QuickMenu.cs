@@ -253,15 +253,11 @@ public sealed unsafe partial class GameWorld
         content.Add(QuickAction.Fly);
         content.Add(QuickAction.NextVehicle);
 
-        if (vehicle.IsCycle)
-        {
-            return; // No central inflation.
-        }
-
-        content.SetTires(vehicle.TirePressure, vehicle.TirePressureTarget);
+        var pressures = vehicle.Definition.Tire.Pressure;
+        content.SetTires(pressures, vehicle.TirePressure, vehicle.TirePressureTarget);
         for (var i = 0; i < QuickActions.PresetCount; i++)
         {
-            var active = MathF.Abs(vehicle.TirePressureTarget - TirePressure.PresetValue((TirePressurePreset)i)) < 0.01f;
+            var active = MathF.Abs(vehicle.TirePressureTarget - pressures.Of((TirePressurePreset)i)) < 0.01f;
             content.Add(QuickActions.FirstPreset + i, active);
         }
     }
@@ -273,7 +269,7 @@ public sealed unsafe partial class GameWorld
         {
             if (_active.Fleet.Driving)
             {
-                ActiveVehicle.TirePressureTarget = TirePressure.PresetValue((TirePressurePreset)(action - QuickActions.FirstPreset));
+                ActiveVehicle.TirePressureTarget = ActiveVehicle.Definition.Tire.Pressure.Of((TirePressurePreset)(action - QuickActions.FirstPreset));
             }
         }
         else if (action == QuickAction.Winch)

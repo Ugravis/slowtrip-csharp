@@ -38,7 +38,7 @@ public class TirePressureTests
         {
             Assert.Equal(1f, TirePressure.GripFactor(Tire, TirePressure.Reference, surface), precision: 4);
             Assert.Equal(1f, TirePressure.RollingFactor(Tire, TirePressure.Reference, surface), precision: 4);
-            var soft = TirePressure.GripFactor(Tire, TirePressure.PresetValue(TirePressurePreset.Sand), surface);
+            var soft = TirePressure.GripFactor(Tire, Tire.Pressure.Of(TirePressurePreset.Sand), surface);
             Assert.True(surface == SurfaceKind.Hard ? soft < 1f : soft > 1.1f, $"Grip on {surface} at sand pressure: x{soft:F2}.");
         }
 
@@ -48,11 +48,11 @@ public class TirePressureTests
     [Fact]
     public void Presets_MatchTheGroundTheyAreFor()
     {
-        Assert.Equal(2.4f, TirePressure.PresetValue(TirePressurePreset.Road));
-        Assert.Equal(1.8f, TirePressure.PresetValue(TirePressurePreset.Gravel));
-        Assert.Equal(1.3f, TirePressure.PresetValue(TirePressurePreset.Mud));
-        Assert.Equal(1.1f, TirePressure.PresetValue(TirePressurePreset.Rock));
-        Assert.Equal(0.9f, TirePressure.PresetValue(TirePressurePreset.Sand));
+        Assert.Equal(2.4f, Tire.Pressure.Of(TirePressurePreset.Road));
+        Assert.Equal(1.8f, Tire.Pressure.Of(TirePressurePreset.Gravel));
+        Assert.Equal(1.3f, Tire.Pressure.Of(TirePressurePreset.Mud));
+        Assert.Equal(1.1f, Tire.Pressure.Of(TirePressurePreset.Rock));
+        Assert.Equal(0.9f, Tire.Pressure.Of(TirePressurePreset.Sand));
     }
 
     [Fact]

@@ -254,7 +254,7 @@ public sealed partial class Vehicle
     /// <summary>The engine is still coming down to idle, or to a stop: a sleeping vehicle would freeze its speed there.</summary>
     private bool EngineSettling => _powertrain.EngineRpm > (EngineRunning ? Definition.Powertrain.IdleRpm + 1f : 0f);
 
-    /// <summary>Central inflation: the pressure follows the driver's target, and the grip follows the pressure.</summary>
+    /// <summary>Inflation: the pressure follows the driver's target, and the grip follows the pressure.</summary>
     private void UpdatePressure(float dt)
     {
         if (TirePressure != _tirePressureTarget)

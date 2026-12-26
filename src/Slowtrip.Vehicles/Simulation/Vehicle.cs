@@ -63,7 +63,7 @@ public sealed partial class Vehicle
     private readonly (int Door, int Leaf, PhysicsBody Proxy)[] _doorProxies = [];
     private Vector3 _doorVelocity; // Of the body at the last step, for its doors.
     private const float MostJolt = 60f; // m/s² its doors feel, at most.
-    private float _tirePressureTarget = Simulation.TirePressure.Reference;
+    private float _tirePressureTarget;
     private readonly TireContact[] _tires; // Per wheel, this step: what its tire meets.
     private readonly TireGrip[] _grip = new TireGrip[Enum.GetValues<SurfaceKind>().Length]; // At the current pressure, per SurfaceKind.
 
@@ -98,7 +98,7 @@ public sealed partial class Vehicle
         _spinOmega = new float[definition.WheelCount];
         _spinTorque = new float[definition.WheelCount];
         _wheelShapes = new WheelShape[definition.Axles.Length];
-        TirePressure = Simulation.TirePressure.Reference;
+        _tirePressureTarget = TirePressure = definition.Tire.Pressure.Road;
         UpdateGrip();
         Mass = definition.RunningMass;
         CenterOfMass = definition.Chassis.CenterOfMass;
@@ -425,16 +425,16 @@ public sealed partial class Vehicle
         roll = MathF.Asin(Math.Clamp(-right.Y, -1f, 1f));
     }
 
-    /// <summary>Inflation pressure of every tire, bar: follows <see cref="TirePressureTarget"/> at the inflation system's rates.</summary>
+    /// <summary>Inflation pressure of every tire, bar: follows <see cref="TirePressureTarget"/> at the rates of its <see cref="TireDefinition"/>.</summary>
     public float TirePressure { get; private set; }
 
-    /// <summary>Pressure the driver asked for, bar, within <see cref="Simulation.TirePressure.Min"/>..<see cref="Simulation.TirePressure.Max"/>.</summary>
+    /// <summary>Pressure the driver asked for, bar, within its <see cref="PressureDefinition"/>.</summary>
     public float TirePressureTarget
     {
         get => _tirePressureTarget;
         set
         {
-            var target = Math.Clamp(value, Simulation.TirePressure.Min, Simulation.TirePressure.Max);
+            var target = Math.Clamp(value, Definition.Tire.Pressure.Min, Definition.Tire.Pressure.Max);
             if (target != _tirePressureTarget)
             {
                 _tirePressureTarget = target;
@@ -552,7 +552,7 @@ public sealed partial class Vehicle
         _rangeShiftBlend = 0f;
         _emergencyBlend = 0f;
         ResetCoast();
-        _tirePressureTarget = TirePressure = Simulation.TirePressure.Reference;
+        _tirePressureTarget = TirePressure = Definition.Tire.Pressure.Road;
         UpdateGrip();
         Frozen = true;
         _steer = 0f;
