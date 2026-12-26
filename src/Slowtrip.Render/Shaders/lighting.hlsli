@@ -1,6 +1,6 @@
 // Dynamic lights shared by the terrain and prop fragment shaders: fragment uniform buffer slot 1.
 // Layout must match SceneLights (Lighting/SceneLights.cs).
-#define MAX_SPOTS 8
+#define MAX_SPOTS 9
 
 [[vk::binding(1, 3)]]
 cbuffer Lights : register(b1, space3)

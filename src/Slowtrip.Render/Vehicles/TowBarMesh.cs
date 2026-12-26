@@ -30,11 +30,13 @@ internal static class TowBarMesh
         + PropMeshBuilder.TubeVertexCount(RingPoints, RingSides);
 
     /// <param name="alpha">Between the last two simulation steps.</param>
-    public static void Add(ref PropMeshBuilder solid, TowBar bar, float alpha)
+    public static void Add(ref PropMeshBuilder solid, TowBar bar, float alpha) =>
+        Add(ref solid, bar.Tip(alpha), bar.Foot(-1, alpha), bar.Foot(1, alpha));
+
+    /// <summary>A bar between three points, its arms at least <see cref="TowBarFit.MinLength"/> long.</summary>
+    /// <param name="hook">The tow point its tip goes to.</param>
+    public static void Add(ref PropMeshBuilder solid, Vector3 hook, Vector3 left, Vector3 right)
     {
-        var hook = bar.Tip(alpha);
-        var left = bar.Foot(-1, alpha);
-        var right = bar.Foot(1, alpha);
         var back = Vector3.Normalize(((left + right) * 0.5f) - hook);
         var across = right - left;
         across = Vector3.Normalize(across - (back * Vector3.Dot(across, back)));

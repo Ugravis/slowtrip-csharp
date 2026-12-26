@@ -6,7 +6,7 @@ using namespace metal;
 struct Lights
 {
     float4 LightInfo;
-    float4 Spots[24];
+    float4 Spots[27];
 };
 
 struct Lighting
