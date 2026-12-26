@@ -41,7 +41,8 @@ public static class FloorHologram
     /// <param name="origin">Where two lines of the grid cross, for good.</param>
     /// <param name="middle">Of the ring.</param>
     /// <param name="opacity">0 to 1.</param>
-    public static void Place(Vector3 origin, Vector3 middle, float radius, Vector3 color, float opacity, Span<HologramPart> parts)
+    /// <param name="squares">Same, of the squares in the ring: they give way to a <see cref="GridHologram"/>.</param>
+    public static void Place(Vector3 origin, Vector3 middle, float radius, Vector3 color, float opacity, float squares, Span<HologramPart> parts)
     {
         Set(ref parts[Ring], Matrix4x4.CreateScale(radius) * Matrix4x4.CreateTranslation(middle), 1f);
         Set(ref parts[Graduated], Matrix4x4.CreateScale(radius + Graduations) * Matrix4x4.CreateTranslation(middle), 1f);
@@ -49,7 +50,7 @@ public static class FloorHologram
         for (var i = 0; i < LineCount; i++)
         {
             var step = i - Half;
-            var bright = step == 0 ? 0.45f : 0.2f;
+            var bright = squares * (step == 0 ? 0.45f : 0.2f);
             var x = origin.X + step;
             var z = origin.Z + step;
             Set(ref parts[Lines + i], Matrix4x4.CreateScale(1f, 1f, Reach(x - middle.X)) * Matrix4x4.CreateTranslation(x, middle.Y, middle.Z), bright);

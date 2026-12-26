@@ -9,7 +9,8 @@ namespace Slowtrip.App.Gui;
 /// <summary>One vehicle on show: its hologram, the part of the window it stands in, what is pointed at. Allocates only when another vehicle comes on.</summary>
 /// <param name="smoke">For its exhausts when it is shown running; null for none.</param>
 /// <param name="floor">Of the projector it stands on; null for none.</param>
-internal sealed class BlueprintStage(Hologram hologram, Hologram? smoke = null, Hologram? floor = null)
+/// <param name="grid">Graph paper behind it in a plan, along with its dimensions; null for none.</param>
+internal sealed class BlueprintStage(Hologram hologram, Hologram? smoke = null, Hologram? floor = null, Hologram? grid = null)
 {
     private const float FormingSpeed = 1.5f; // Heights of the vehicle per second.
     private const float EaseRate = 9f; // Per second.
@@ -27,6 +28,7 @@ internal sealed class BlueprintStage(Hologram hologram, Hologram? smoke = null, 
     private readonly float[] _pointed = new float[HologramRenderer.MaxParts]; // ...and whether it is pointed at.
     private readonly RidePuff[] _puffs = new RidePuff[RideSmoke.MaxPuffs];
     private HologramMesh? _floorMesh; // The same for every vehicle.
+    private HologramMesh? _gridMesh;
     private RideSmoke? _smoke; // Null for a trailer.
     private HologramMesh? _smokeMesh; // The same for every vehicle.
     private float _smokeClock; // s.
@@ -86,6 +88,18 @@ internal sealed class BlueprintStage(Hologram hologram, Hologram? smoke = null, 
         part.Kind == BlueprintPartKind.CenterOfMass ? CenterOfMass : Vector3.Transform(part.Center, Blueprint.Move(part, Motion)) + (part.Explode * explode),
         Placement);
 
+    /// <summary>How much its graph paper shows, 0 to 1...</summary>
+    public float GridShown { get; private set; }
+
+    /// <summary>...and the smallest squares of it...</summary>
+    public float GridFine { get; private set; }
+
+    /// <summary>...what it covers...</summary>
+    public GridSize Grid { get; private set; }
+
+    /// <summary>...from there.</summary>
+    public Vector3 GridOrigin { get; private set; }
+
     public bool Formed => _formed >= Blueprint.Size.Y;
 
     public bool Visible
@@ -102,6 +116,11 @@ internal sealed class BlueprintStage(Hologram hologram, Hologram? smoke = null, 
             if (floor != null && !value)
             {
                 floor.Visible = false;
+            }
+
+            if (grid != null && !value)
+            {
+                grid.Visible = false;
             }
         }
     }
@@ -181,6 +200,7 @@ internal sealed class BlueprintStage(Hologram hologram, Hologram? smoke = null, 
         hologram.Clip = alone ? new Vector4(0f, 0f, 1f, 1f) : Region / new Vector4(window.X, window.Y, window.X, window.Y);
         PlaceParts(1f - MathF.Exp(-EaseRate * dt), options, pose, highlight, alone ? 1f : ShortBeams, aside, ride);
         PlaceSmoke(dt, options, pose.Explode, ride == null);
+        PlaceGrid(ride == null && _leads ? pose.Room * BlueprintOverlay.Assembled(pose.Explode) : 0f);
         PlaceFloor(ride == null && _leads);
     }
 
@@ -207,7 +227,48 @@ internal sealed class BlueprintStage(Hologram hologram, Hologram? smoke = null, 
         var radius = FloorHologram.RadiusFor((_rig?.Size ?? Blueprint.Size).Z) + (Reach * 0.5f);
         floor.Frame = hologram.Frame;
         floor.Clip = hologram.Clip;
-        FloorHologram.Place(middle, middle + new Vector3(0f, 0f, Reach * 0.5f), radius, BlueprintColors.Floor, 1f - (MathF.Min(View.Flatness, 1f) * 0.6f), floor.Parts);
+        FloorHologram.Place(middle, middle + new Vector3(0f, 0f, Reach * 0.5f), radius, BlueprintColors.Floor, 1f - (MathF.Min(View.Flatness, 1f) * 0.6f), 1f - GridShown, floor.Parts);
+    }
+
+    private void PlaceGrid(float opacity)
+    {
+        GridShown = 0f;
+        if (grid == null)
+        {
+            return;
+        }
+
+        opacity *= Math.Clamp((View.Flatness - 0.7f) / 0.3f, 0f, 1f); // Only in a plan can it be read.
+        grid.Visible = opacity > 0.01f;
+        if (!grid.Visible)
+        {
+            return;
+        }
+
+        var (size, middle) = (_rig?.Size ?? Blueprint.Size, _rig?.Middle ?? Blueprint.Middle);
+        var covers = GridSize.Around(size, BlueprintOverlay.Far, Reach);
+        if (_gridMesh == null || covers != Grid)
+        {
+            Grid = covers;
+            GridHologram.Build(_gridMesh ??= new HologramMesh(), covers);
+            grid.SetMesh(_gridMesh);
+        }
+
+        GridShown = opacity;
+        GridOrigin = middle + new Vector3(size.X * 0.5f, 0f, size.Z * -0.5f);
+        GridFine = Math.Clamp(((PerMetre(middle) * GridHologram.Fine) - 3f) / 3f, 0f, 1f); // Too close together, they would make a veil.
+        grid.Frame = hologram.Frame;
+        grid.Clip = hologram.Clip;
+        GridHologram.Place(GridOrigin, Vector3.Normalize(View.Eye - middle), BlueprintColors.Floor, opacity, GridFine, grid.Parts);
+    }
+
+    /// <summary>Points of the window in a metre, in a plan.</summary>
+    private float PerMetre(Vector3 at)
+    {
+        View.Project(at, out var from);
+        View.Project(at + Vector3.UnitX, out var x);
+        View.Project(at + Vector3.UnitZ, out var z);
+        return MathF.Max(Vector2.Distance(from, x), Vector2.Distance(from, z));
     }
 
     /// <summary>Out of the exhausts while it is shown running; the film has its own.</summary>

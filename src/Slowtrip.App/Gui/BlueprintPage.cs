@@ -61,10 +61,10 @@ public sealed class BlueprintPage : IDisposable
     public BlueprintPage(GpuContext gpu)
     {
         _filter = new BlueprintFilter(_catalog);
-        _holograms = new HologramRenderer(gpu, count: 9);
+        _holograms = new HologramRenderer(gpu, count: 11);
         _film = new BlueprintFilm(_holograms[2], _holograms[3]);
-        _main = new BlueprintStage(_holograms[0], _holograms[5], _holograms[7]);
-        _beside = new BlueprintStage(_holograms[1], _holograms[6], _holograms[8]);
+        _main = new BlueprintStage(_holograms[0], _holograms[5], _holograms[7], _holograms[9]);
+        _beside = new BlueprintStage(_holograms[1], _holograms[6], _holograms[8], _holograms[10]);
         _loaded = new BlueprintStage(_holograms[4]) { Secondary = true };
         _blueprints = new VehicleBlueprint?[_catalog.All.Length];
         _partners = new int[_catalog.All.Length];
