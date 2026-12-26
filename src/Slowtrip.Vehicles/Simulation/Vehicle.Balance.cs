@@ -36,7 +36,7 @@ public sealed partial class Vehicle
     private const float SquatFrom = 3.2f; // m/s: from there, more than a hop, a landing bends the legs...
     private const float DeepestAt = 9f; // ...and all the way from here.
     private const float SquatRate = 1.8f; // 1/s: how fast they stretch again.
-    private const float LowThrowingHit = 14f; // The same against something low, a rock, a log.
+    private const float LowThrowingHit = 22f; // The same against something low, a rock, a log.
     private const float HeavyHit = 0.5f; // Of its mass: what is lighter does not stop it.
     private const float SaveTime = 0.25f; // s
     private const float FallTurning = 2.5f; // rad/s it keeps of its tumbling...
