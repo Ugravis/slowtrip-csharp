@@ -55,6 +55,8 @@ public static unsafe class ControlsList
                 Row("Shift"u8, TextId.ControlDrift);
                 Row(Key(keys, SDL_Scancode.SDL_SCANCODE_I), TextId.ControlEngine);
                 Row(Key(keys, SDL_Scancode.SDL_SCANCODE_P), TextId.ControlHandbrake);
+                Row(Join(keys, "Shift"u8, "|&|"u8, SDL_Scancode.SDL_SCANCODE_P), TextId.ControlOtherHandbrake);
+                Row(Key(keys, SDL_Scancode.SDL_SCANCODE_U), TextId.QuickTowBar);
                 Row(Key(keys, SDL_Scancode.SDL_SCANCODE_L), TextId.ControlHeadlights);
                 Group(TextId.HudDriveline);
                 Row("1"u8, TextId.HudFourWheelDrive);
@@ -96,6 +98,8 @@ public static unsafe class ControlsList
                 Row("Tab"u8, TextId.ControlVehicle);
                 Row(Key(keys, SDL_Scancode.SDL_SCANCODE_K), TextId.ControlRamps);
                 Row(Key(keys, SDL_Scancode.SDL_SCANCODE_J), TextId.ControlStraps);
+                Row(Join(keys, "Shift"u8, "|&|"u8, SDL_Scancode.SDL_SCANCODE_P), TextId.ControlOtherHandbrake);
+                Row(Key(keys, SDL_Scancode.SDL_SCANCODE_U), TextId.QuickTowBar);
                 Group(TextId.GroupCamera);
                 Row(Key(keys, SDL_Scancode.SDL_SCANCODE_F), TextId.CameraFly);
                 break;

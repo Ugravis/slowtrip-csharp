@@ -361,7 +361,7 @@ public sealed unsafe class QuickMenu
             return name;
         }
 
-        return action is QuickAction.BackToPlayer or QuickAction.ToRear
+        return action is QuickAction.BackToPlayer or QuickAction.ToRear or QuickAction.OtherHandbrake
             ? ControlsList.Join(buffer, "Shift"u8, "|&|"u8, scancode)
             : ControlsList.Key(buffer, scancode);
     }

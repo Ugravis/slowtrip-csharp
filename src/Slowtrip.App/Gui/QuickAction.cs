@@ -22,6 +22,8 @@ public enum QuickAction
     Handbrake,
     Headlights,
     Winch,
+    TowBar,
+    OtherHandbrake,
     View,
     Recover,
     Exit,
@@ -94,7 +96,7 @@ internal static class QuickActions
 
     /// <summary>A state the player flips back and forth: may be run by dragging across it. Others change the view or the vehicle.</summary>
     public static bool IsToggle(QuickAction action) => action < QuickAction.Trailer
-        || action is QuickAction.Engine or QuickAction.Handbrake or QuickAction.Headlights or QuickAction.Winch;
+        || action is QuickAction.Engine or QuickAction.Handbrake or QuickAction.Headlights or QuickAction.Winch or QuickAction.TowBar or QuickAction.OtherHandbrake;
 
     public static TextId Label(QuickAction action, bool on) => action switch
     {
@@ -115,6 +117,8 @@ internal static class QuickActions
         QuickAction.Handbrake => TextId.ControlHandbrake,
         QuickAction.Headlights => TextId.ControlHeadlights,
         QuickAction.Winch => TextId.QuickWinch,
+        QuickAction.TowBar => TextId.QuickTowBar,
+        QuickAction.OtherHandbrake => TextId.QuickOtherHandbrake,
         QuickAction.View => TextId.ControlView,
         QuickAction.Recover => TextId.QuickRecover,
         QuickAction.Exit => TextId.QuickExit,
@@ -149,6 +153,8 @@ internal static class QuickActions
         QuickAction.Handbrake => LucideIcons.ParkingSquare,
         QuickAction.Headlights => LucideIcons.Lightbulb,
         QuickAction.Winch => LucideIcons.Anchor,
+        QuickAction.TowBar => LucideIcons.Triangle,
+        QuickAction.OtherHandbrake => LucideIcons.ParkingSquare,
         QuickAction.View => LucideIcons.SwitchCamera,
         QuickAction.Recover => LucideIcons.RotateCcw,
         QuickAction.Exit => LucideIcons.LogOut,
@@ -183,9 +189,10 @@ internal static class QuickActions
             QuickAction.Use or QuickAction.GetIn or QuickAction.Refuel or QuickAction.Repair or QuickAction.Cargo => SDL_Scancode.SDL_SCANCODE_E,
             QuickAction.ToRear => SDL_Scancode.SDL_SCANCODE_C,
             QuickAction.Engine => SDL_Scancode.SDL_SCANCODE_I,
-            QuickAction.Handbrake => SDL_Scancode.SDL_SCANCODE_P,
+            QuickAction.Handbrake or QuickAction.OtherHandbrake => SDL_Scancode.SDL_SCANCODE_P,
             QuickAction.Headlights => SDL_Scancode.SDL_SCANCODE_L,
             QuickAction.Winch => SDL_Scancode.SDL_SCANCODE_T,
+            QuickAction.TowBar => SDL_Scancode.SDL_SCANCODE_U,
             QuickAction.View => SDL_Scancode.SDL_SCANCODE_V,
             QuickAction.Recover => SDL_Scancode.SDL_SCANCODE_R,
             QuickAction.Exit => SDL_Scancode.SDL_SCANCODE_C,

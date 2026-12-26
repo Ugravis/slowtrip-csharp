@@ -5,13 +5,15 @@ using Slowtrip.Render.Lighting;
 using Slowtrip.Render.Props;
 using Slowtrip.Render.Terrain;
 using Slowtrip.Vehicles.Display;
+using Slowtrip.Vehicles;
 using Slowtrip.Vehicles.Simulation;
+using Slowtrip.Vehicles.Towing;
 using Slowtrip.Vehicles.Winching;
 
 namespace Slowtrip.Render.Vehicles;
 
 /// <summary>
-/// Hooked winch cables, rebuilt every frame between the last two steps. A ring ties those on a vehicle's tow point to it,
+/// Hooked winch cables and tow bars, rebuilt every frame between the last two steps. A ring ties those on a vehicle's tow point to it,
 /// or each to a strap around a fixed anchor. Nothing is built or drawn while there is none. Fixed capacity, no allocation
 /// after construction.
 /// </summary>
@@ -43,13 +45,13 @@ public sealed unsafe class CableRenderer : IDisposable
     /// <param name="maxWinches">Fitted on the vehicles drawn; cables of those past it are not drawn.</param>
     public CableRenderer(GpuContext gpu, int maxWinches = 16)
     {
-        _cables = new PropRenderer(gpu, maxWinches * VerticesPerCable);
+        _cables = new PropRenderer(gpu, (maxWinches * VerticesPerCable) + (VehicleFleet.MaxTowBars * TowBarMesh.VertexCount));
         _strapped = new WinchTarget[maxWinches];
         _straps = [.. Enumerable.Range(0, maxWinches).Select(_ => new StrapShape())];
     }
 
     /// <param name="alpha">Between the last two simulation steps.</param>
-    public void Build(ReadOnlySpan<Vehicle> vehicles, PhysicsWorld world, float alpha)
+    public void Build(ReadOnlySpan<Vehicle> vehicles, ReadOnlySpan<TowBar> bars, PhysicsWorld world, float alpha)
     {
         var cables = _cables.BeginMesh();
         Span<Vector3> points = stackalloc Vector3[Points];
@@ -80,6 +82,11 @@ public sealed unsafe class CableRenderer : IDisposable
                     cables.AddTube(points[..count], radius, Sides, CableColor);
                 }
             }
+        }
+
+        foreach (var bar in bars)
+        {
+            TowBarMesh.Add(ref cables, bar, alpha);
         }
 
         if (cables.Count > 0 || _cables.Count > 0)
