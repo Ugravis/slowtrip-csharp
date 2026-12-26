@@ -259,6 +259,7 @@
   "DeckNotWhole": "Every wheel must be on the floor",
   "StrappedNoStart": "Strapped vehicle: it cannot start",
   "StrappedHandbrake": "Strapped vehicle: the handbrake stays on",
+  "NoticeRescued": "Vehicle brought back onto the map",
   "HitchBall": "Ball",
   "HitchHook": "Hook",
   "HitchCombined": "Ball + hook",

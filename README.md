@@ -35,7 +35,7 @@ standstill), left/right steer, Shift (held) drifts. I starts or stops the engine
 Shift+Tab switch to the next / previous vehicle, also on foot. The camera follows behind; drag to orbit, wheel to
 zoom. V switches between this chase view and the driver's eyes (first person: look around the cab
 with the mouse, the view rolls with the vehicle and swings back to the road while driving; looking back leans out of the
-window on the left, over the shoulder on the right) and, for long vehicles (the 10x10), a third one centred on the last axle, left when changing vehicle or getting out. Getting in, out or into another vehicle always captures the mouse again. R puts the vehicle back on its wheels, dropped from 1.5 m: the driving keys shift it by up to about a metre as it falls. C gets out, at any speed: the vehicle freezes
+window on the left, over the shoulder on the right) and, for long vehicles (the 10x10), a third one centred on the last axle, left when changing vehicle or getting out. Getting in, out or into another vehicle always captures the mouse again. R puts the vehicle back on its wheels, dropped from 1.5 m: the driving keys shift it by up to about a metre as it falls. A vehicle that falls off the map comes back by itself (R does it at once), with its trailer and loads, where it last stood safely, else inside the nearest edge (`VehicleFleet.Rescue`); on foot, you stop at the edge. C gets out, at any speed: the vehicle freezes
 (engine off, parking brake on).
 
 A mannequin sits at the wheel of the driven vehicle, hands on a steering wheel that turns with the front wheels; the hands turn with it, one going back for a new grip while the other holds, and rest at nine and three o'clock with no steering key held. `driver`

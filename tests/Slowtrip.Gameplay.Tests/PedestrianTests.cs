@@ -39,6 +39,17 @@ public class PedestrianTests
     }
 
     [Fact]
+    public void Walking_StopsAtTheEdgeOfTheArea()
+    {
+        var p = OnGround(Vector3.Zero);
+        p.Area = (new Vector2(-1f), new Vector2(1f));
+        p.Input = new PedestrianInput(new Vector2(0f, 1f), 0f, Run: true, Crouch: false);
+        Run(p, 2f, Flat);
+        Assert.Equal(-1f, p.Position.Z, precision: 4);
+        Assert.True(p.Grounded);
+    }
+
+    [Fact]
     public void Carried_MovesByJustThat_AndTheEyeFollowsSmoothly()
     {
         var p = OnGround(Vector3.Zero);

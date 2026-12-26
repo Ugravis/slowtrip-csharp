@@ -259,6 +259,7 @@
   "DeckNotWhole": "Toutes les roues doivent être sur le plateau",
   "StrappedNoStart": "Véhicule sanglé : démarrage impossible",
   "StrappedHandbrake": "Véhicule sanglé : frein à main bloqué",
+  "NoticeRescued": "Véhicule ramené sur la map",
   "HitchBall": "Boule",
   "HitchHook": "Crochet",
   "HitchCombined": "Boule + crochet",

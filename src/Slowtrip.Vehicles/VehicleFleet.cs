@@ -12,7 +12,7 @@ namespace Slowtrip.Vehicles;
 /// Every vehicle of a map, in parking order (lightest first), the one the player drives, and the trailers.
 /// Owns the physics stepping: vehicle forces, one Jolt step, pose snapshots.
 /// </summary>
-public sealed class VehicleFleet
+public sealed partial class VehicleFleet
 {
     /// <summary>Vehicles face +Z when parked: half a turn from vehicle space's -Z forward.</summary>
     public static readonly Quaternion ParkedRotation = Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI);
@@ -52,6 +52,7 @@ public sealed class VehicleFleet
             _all[i] = new Vehicle(definition, world, ParkedPosition(i, definition), ParkedRotation);
         }
 
+        _safePoses = new SafePose[_all.Length];
         _decks = Array.FindAll(_all, v => v.HasDeck);
     }
 
@@ -314,9 +315,10 @@ public sealed class VehicleFleet
     /// <summary>Feet of whoever walks about, world space: doors do not close on them. Null for nobody.</summary>
     public Vector3? Walker { get; set; }
 
-    /// <summary>One fixed step: cables, vehicle forces, physics, pose snapshots.</summary>
+    /// <summary>One fixed step: rescues, cables, vehicle forces, physics, pose snapshots.</summary>
     public void Tick(float dt)
     {
+        WatchFalls(dt);
         PrepareDecks(dt);
         WinchSystem.Step(_world, _all, Driving ? Active : null, dt);
         _coupler.Step(_world, dt);
@@ -492,12 +494,18 @@ public sealed class VehicleFleet
         }
     }
 
-    /// <summary>Recovery: puts a vehicle, with its trailer, back on its wheels, <see cref="RecoverHeight"/> above the ground where it is, same heading. The driver can shift it while it falls (<see cref="Vehicle.Drop"/>).</summary>
+    /// <summary>Recovery: puts a vehicle, with its trailer, back on its wheels, <see cref="RecoverHeight"/> above the ground where it is, same heading; off the map, it comes back onto it. The driver can shift it while it falls (<see cref="Vehicle.Drop"/>).</summary>
     public void Recover(Vehicle vehicle)
     {
         var bearer = vehicle.Bearer; // Strapped, it stays so: what carries it is put back on its wheels.
         vehicle = bearer.TowedBy ?? bearer;
         var position = vehicle.Body.Position;
+        if (Bounds is { } bounds && !bounds.Contains(new Vector2(position.X, position.Z)))
+        {
+            Rescue(vehicle, bounds);
+            return;
+        }
+
         var forward = Vector3.Transform(-Vector3.UnitZ, vehicle.Body.Rotation);
         var yaw = MathF.Atan2(-forward.X, -forward.Z); // About +Y, 0 facing -Z.
         position.Y = GroundHeight(position.X, position.Z) + RecoverHeight;
@@ -519,6 +527,7 @@ public sealed class VehicleFleet
     public void ResetToParking()
     {
         DetachAll();
+        ForgetSafePoses();
         for (var i = 0; i < _all.Length; i++)
         {
             ReleaseCables(_all[i]);
@@ -533,6 +542,7 @@ public sealed class VehicleFleet
     public void Reset(int activeIndex)
     {
         DetachAll();
+        ForgetSafePoses();
         for (var i = 0; i < _all.Length; i++)
         {
             ReleaseCables(_all[i]);
