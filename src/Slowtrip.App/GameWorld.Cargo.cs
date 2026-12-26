@@ -8,7 +8,7 @@ using Slowtrip.Vehicles.Simulation;
 
 namespace Slowtrip.App;
 
-/// <summary>Loading and unloading the driven vehicle at a cargo site (E): the panel, and the cursor it needs.</summary>
+/// <summary>Loading and unloading the driven vehicle, or its trailer, at a cargo site (E): the panel, and the cursor it needs.</summary>
 public sealed unsafe partial class GameWorld
 {
     private const float LoadingSpeed = 1f; // m/s. Goods change hands only in a vehicle about stopped.
@@ -16,6 +16,7 @@ public sealed unsafe partial class GameWorld
     private readonly CargoExchange _exchange = new();
     private CargoTab _cargoTab;
     private Vehicle? _cargoVehicle; // The panel is about this one, at that place: closed otherwise.
+    private Vehicle? _cargoTrailer;
     private int _cargoPlace;
     private bool _cargoFreedCursor; // The panel took the cursor from the camera: given back when it closes.
 
@@ -31,16 +32,18 @@ public sealed unsafe partial class GameWorld
             return true;
         }
 
-        var place = AtTheWheel ? _active.UsableInteractable() : -1;
+        var place = AtTheWheel ? _active.InteractableFor(VehicleAction.LoadCargo) : -1;
         if (place < 0 || _active.CargoSiteOf(place) is not { } site || !SlowEnoughToLoad)
         {
             return false;
         }
 
-        _exchange.Open(ActiveVehicle.Cargo, site);
+        var trailer = ActiveVehicle.Trailer;
+        _exchange.Open(ActiveVehicle.TakesGoods ? ActiveVehicle.Cargo : null, trailer is { TakesGoods: true } ? trailer.Cargo : null, site);
         CargoPanel.Reset();
         _cargoTab = _exchange.HasDelivery ? CargoTab.Vehicle : CargoTab.Site;
         _cargoVehicle = ActiveVehicle;
+        _cargoTrailer = trailer;
         _cargoPlace = place;
         _cargoFreedCursor = _player.Captured;
         _player.ReleaseCursor();
@@ -62,7 +65,7 @@ public sealed unsafe partial class GameWorld
 
     private void LeaveCargo()
     {
-        _cargoVehicle = null;
+        _cargoVehicle = _cargoTrailer = null;
         if (_cargoFreedCursor && _cameraMode == CameraMode.Player)
         {
             _player.Capture();
@@ -71,10 +74,10 @@ public sealed unsafe partial class GameWorld
         _cargoFreedCursor = false;
     }
 
-    /// <summary>The panel does not outlive what it is about: the vehicle, the place, the driver at the wheel, the free cursor.</summary>
+    /// <summary>The panel does not outlive what it is about: the vehicle, its trailer, the place, the driver at the wheel, the free cursor.</summary>
     private void SyncCargo()
     {
-        if (_exchange.IsOpen && (!AtTheWheel || ActiveVehicle != _cargoVehicle || _player.Captured || _active.UsableInteractable() != _cargoPlace))
+        if (_exchange.IsOpen && (!AtTheWheel || ActiveVehicle != _cargoVehicle || ActiveVehicle.Trailer != _cargoTrailer || _active.Fleet.AttachingTrailer || _player.Captured || !_active.IsUsable(_cargoPlace)))
         {
             CloseCargo();
         }
@@ -118,7 +121,7 @@ public sealed unsafe partial class GameWorld
             {
                 var bay = site.ToWorld(new Vector3(0f, 0f, -CargoBay.Middle));
                 _active.Fleet.Place(ActiveVehicle, new Vector2(bay.X, bay.Z), new Vector2(-site.Heading.Y, site.Heading.X));
-                ActiveVehicle.Cargo.FillTo(0.5f);
+                ActiveVehicle.Cargo.FillTo(ActiveVehicle.TakesGoods ? 0.5f : 0f);
                 _player.OnVehicleChanged();
                 _cargoStarts = true;
                 return;

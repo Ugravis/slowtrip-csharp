@@ -28,6 +28,9 @@ public sealed class TerrainMap
     /// <summary>Lowest stored height, updated by the generator.</summary>
     public float MinHeight { get; private set; }
 
+    /// <summary>Where the ground ends, as last generated.</summary>
+    public MapBounds Bounds => new(Vector2.Zero, new Vector2(Settings.WorldSizeX, Settings.WorldSizeZ), MinHeight);
+
     /// <summary>Highest stored height, updated by the generator.</summary>
     public float MaxHeight { get; private set; }
 

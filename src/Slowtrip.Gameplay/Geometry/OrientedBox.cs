@@ -5,6 +5,9 @@ namespace Slowtrip.Gameplay.Geometry;
 /// <summary>Box with any orientation, in world space. Allocation-free queries.</summary>
 public readonly record struct OrientedBox(Vector3 Center, Vector3 HalfExtents, Quaternion Rotation)
 {
+    /// <summary>People walk up its top face and stand on it, however steep.</summary>
+    public bool Stairs { get; init; }
+
     /// <summary>Box given in a body's space (<paramref name="localCenter"/>), placed at the body's pose.</summary>
     public static OrientedBox FromBody(Vector3 position, Quaternion rotation, Vector3 localCenter, Vector3 halfExtents) =>
         new(position + Vector3.Transform(localCenter, rotation), halfExtents, rotation);

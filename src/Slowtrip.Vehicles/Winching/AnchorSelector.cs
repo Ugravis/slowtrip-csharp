@@ -12,7 +12,7 @@ public enum AnchorVerdict : byte
     /// <summary>Farther than the cable reaches.</summary>
     TooFar,
 
-    /// <summary>On the winch's own vehicle.</summary>
+    /// <summary>On the winch's own vehicle, or the one attached to it.</summary>
     OwnVehicle,
 
     /// <summary>Left out when the map was built: next to a better one.</summary>
@@ -47,9 +47,14 @@ public sealed class AnchorSelector
         var reach = winch.Definition.CableLength;
         foreach (var vehicle in vehicles)
         {
+            if (vehicle.StrappedTo != null)
+            {
+                continue; // Nothing pulls it from there.
+            }
+
             for (var i = 0; i < vehicle.Definition.TowPoints.Length; i++)
             {
-                Add(WinchTarget.On(vehicle, i), from, reach, vehicle == winch.Vehicle ? AnchorVerdict.OwnVehicle : AnchorVerdict.Offered);
+                Add(WinchTarget.On(vehicle, i), from, reach, vehicle == winch.Vehicle || vehicle == winch.Vehicle.Trailer || vehicle == winch.Vehicle.TowedBy ? AnchorVerdict.OwnVehicle : AnchorVerdict.Offered);
             }
         }
 

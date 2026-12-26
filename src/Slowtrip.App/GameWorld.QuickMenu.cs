@@ -3,6 +3,8 @@ using Hexa.NET.ImGui;
 using SDL;
 using Slowtrip.App.Gui;
 using Slowtrip.App.Input;
+using Slowtrip.Render.Props;
+using Slowtrip.Vehicles.Interiors;
 using Slowtrip.Vehicles.Simulation;
 using static SDL.SDL3;
 
@@ -96,7 +98,7 @@ public sealed unsafe partial class GameWorld
         _quickMenu.Draw(QuickMenuOptions(), backdrop, CursorCaptured);
     }
 
-    /// <summary>At the wheel: the vehicle's own options. On foot or flying: getting in, flying, changing vehicle.</summary>
+    /// <summary>At the wheel: the vehicle's own options. On foot or flying: the hotbar's items, getting in, flying, changing vehicle.</summary>
     private QuickMenuContent QuickMenuOptions()
     {
         var content = default(QuickMenuContent);
@@ -106,11 +108,20 @@ public sealed unsafe partial class GameWorld
             return content;
         }
 
-        if (_player.InteractionTarget >= 0)
+        var use = _cameraMode == CameraMode.Player ? _player.Use : default;
+        if (use.Kind is InteriorUseKind.Door or InteriorUseKind.Furniture)
+        {
+            content.Add(QuickAction.Use);
+            content.UseLabel = UseText(_player.UseVehicle!, use);
+        }
+
+        if (_player.InteractionTarget >= 0 || use.Kind == InteriorUseKind.Wheel)
         {
             content.Add(QuickAction.GetIn);
         }
 
+        content.Add(QuickAction.Flashlight, Held == HeldItem.Flashlight);
+        AddTowBarOptions(ref content);
         if (_cameraMode == CameraMode.Fly)
         {
             content.Add(QuickAction.DropHere);
@@ -122,11 +133,64 @@ public sealed unsafe partial class GameWorld
         }
         else
         {
+            AddDeckOptions(ref content);
             content.Add(QuickAction.Fly);
             content.Add(QuickAction.NextVehicle);
         }
 
         return content;
+    }
+
+    private void AddTowBarOptions(ref QuickMenuContent content)
+    {
+        var bar = _towBarAiming ? null : TowBarInCharge;
+        content.Add(QuickAction.TowBar, _towBarAiming || bar != null);
+        if (AtTheWheel && OthersBraked is { } braked) // On foot, Shift+P only.
+        {
+            content.Add(QuickAction.OtherHandbrake, braked);
+        }
+    }
+
+    private void AddDeckOptions(ref QuickMenuContent content)
+    {
+        if (DeckInReach is not { } deck)
+        {
+            return;
+        }
+
+        if (_active.Fleet.CanMoveRamps(deck))
+        {
+            content.Add(QuickAction.Ramps, RampsAreDown(deck));
+        }
+
+        if (_active.Fleet.CanMoveNeckRamps(deck))
+        {
+            content.Add(QuickAction.NeckRamps, deck.NeckRampsFolded);
+        }
+
+        if (_active.Fleet.CanToggleStraps(deck))
+        {
+            content.Add(QuickAction.Straps, WouldUnstrap(deck));
+        }
+    }
+
+    /// <summary>What E could do here: every action a prompt offers is in the menu too.</summary>
+    private void AddStationOptions(ref QuickMenuContent content)
+    {
+        if (_active.InteractableFor(VehicleAction.Refuel) >= 0)
+        {
+            content.Add(QuickAction.Refuel, _active.Refuelling);
+        }
+
+        if (_active.InteractableFor(VehicleAction.Repair) >= 0)
+        {
+            content.Add(QuickAction.Repair);
+        }
+
+        if (_active.InteractableFor(VehicleAction.LoadCargo) >= 0 && SlowEnoughToLoad)
+        {
+            content.Add(QuickAction.Cargo);
+        }
     }
 
     private void AddVehicleOptions(ref QuickMenuContent content)
@@ -153,12 +217,34 @@ public sealed unsafe partial class GameWorld
             content.Add(QuickAction.RearSteer, vehicle.RearSteer);
         }
 
-        content.Add(QuickAction.Engine, vehicle.EngineRunning || vehicle.Cranking);
+        var fleet = _active.Fleet;
+        if (fleet.CanDetachTrailer || fleet.TrailerInReach != null)
+        {
+            content.Add(QuickAction.Trailer, vehicle.Trailer != null);
+        }
+
+        AddDeckOptions(ref content);
+        AddStationOptions(ref content);
+        if (vehicle.Interior != null)
+        {
+            content.Add(QuickAction.ToRear);
+        }
+
+        if (vehicle.Definition.HasEngine)
+        {
+            content.Add(QuickAction.Engine, vehicle.EngineRunning || vehicle.Cranking);
+        }
+
         content.Add(QuickAction.Handbrake, vehicle.HandbrakeEngaged);
         content.Add(QuickAction.Headlights, vehicle.HeadlightsOn);
-        if (vehicle.Winches.Length > 0)
+        if (OwnWinches.Length > 0)
         {
             content.Add(QuickAction.Winch, _winchPanel.IsOpen);
+        }
+
+        if (!vehicle.IsCycle)
+        {
+            AddTowBarOptions(ref content);
         }
 
         content.Add(QuickAction.View);
@@ -167,10 +253,11 @@ public sealed unsafe partial class GameWorld
         content.Add(QuickAction.Fly);
         content.Add(QuickAction.NextVehicle);
 
-        content.SetTires(vehicle.TirePressure, vehicle.TirePressureTarget);
+        var pressures = vehicle.Definition.Tire.Pressure;
+        content.SetTires(pressures, vehicle.TirePressure, vehicle.TirePressureTarget);
         for (var i = 0; i < QuickActions.PresetCount; i++)
         {
-            var active = MathF.Abs(vehicle.TirePressureTarget - TirePressure.PresetValue((TirePressurePreset)i)) < 0.01f;
+            var active = MathF.Abs(vehicle.TirePressureTarget - pressures.Of((TirePressurePreset)i)) < 0.01f;
             content.Add(QuickActions.FirstPreset + i, active);
         }
     }
@@ -182,16 +269,47 @@ public sealed unsafe partial class GameWorld
         {
             if (_active.Fleet.Driving)
             {
-                ActiveVehicle.TirePressureTarget = TirePressure.PresetValue((TirePressurePreset)(action - QuickActions.FirstPreset));
+                ActiveVehicle.TirePressureTarget = ActiveVehicle.Definition.Tire.Pressure.Of((TirePressurePreset)(action - QuickActions.FirstPreset));
             }
         }
         else if (action == QuickAction.Winch)
         {
             ToggleWinches();
         }
+        else if (action == QuickAction.TowBar)
+        {
+            ToggleTowBar();
+        }
+        else if (action == QuickAction.OtherHandbrake)
+        {
+            ToggleOtherHandbrakes();
+        }
+        else if (action == QuickAction.GetIn && _cameraMode == CameraMode.Player)
+        {
+            if (_player.TryEnterTarget()) // Not E, that a door faced would take.
+            {
+                _player.Capture();
+            }
+        }
+        else if (action == QuickAction.Refuel)
+        {
+            _active.StartRefuelling();
+        }
+        else if (action == QuickAction.Repair)
+        {
+            _active.RepairNow();
+        }
+        else if (action == QuickAction.Cargo)
+        {
+            ToggleCargo();
+        }
+        else if (action == QuickAction.NeckRamps)
+        {
+            ToggleNeckRamps();
+        }
         else
         {
-            HandleGameKey(QuickActions.Key(action, out _), action == QuickAction.BackToPlayer ? SDL_Keymod.SDL_KMOD_LSHIFT : SDL_Keymod.SDL_KMOD_NONE);
+            HandleGameKey(QuickActions.Key(action, out _), action is QuickAction.BackToPlayer or QuickAction.ToRear ? SDL_Keymod.SDL_KMOD_LSHIFT : SDL_Keymod.SDL_KMOD_NONE);
         }
     }
 }

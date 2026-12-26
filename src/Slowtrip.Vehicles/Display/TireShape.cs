@@ -57,7 +57,7 @@ public static class TireShape
         var axle = Vector3.Transform(Vector3.UnitX, knuckle);
         var down = Vector3.Transform(-Vector3.UnitY, knuckle);
         var forward = Vector3.Transform(-Vector3.UnitZ, knuckle);
-        var rays = world != null;
+        var rays = world != null && vehicle.StrappedTo == null; // On a floor, even.
         var reach = walled ? Middle : GroundSamples;
         for (var line = 0; line < Lines; line++)
         {
@@ -69,7 +69,7 @@ public static class TireShape
                 float distance;
                 if (rays)
                 {
-                    distance = far * world!.CastDistanceStatic(origin, direction * far);
+                    distance = far * world!.CastDistance(vehicle.Scope, origin, direction * far);
                 }
                 else
                 {

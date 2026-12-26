@@ -1,5 +1,6 @@
 using SDL;
 using Slowtrip.App.Localization;
+using Slowtrip.Vehicles.Definitions;
 
 namespace Slowtrip.App.Gui;
 
@@ -11,13 +12,20 @@ public enum QuickAction
     DiffLock,
     LowRange,
     RearSteer,
+    Trailer,
+    Ramps,
+    NeckRamps,
+    Straps,
 
     // General.
     GetIn,
     Engine,
     Handbrake,
     Headlights,
+    Flashlight,
     Winch,
+    TowBar,
+    OtherHandbrake,
     View,
     Recover,
     Exit,
@@ -25,6 +33,13 @@ public enum QuickAction
     DropHere,
     BackToPlayer,
     NextVehicle,
+
+    // What only some places and vehicles offer: after the above.
+    ToRear,
+    Use,
+    Refuel,
+    Repair,
+    Cargo,
 
     // Tire pressure presets, in TirePressurePreset order.
     PressureRoad,
@@ -49,11 +64,17 @@ public struct QuickMenuContent
     /// <summary>Shows the tire pressure slider and presets.</summary>
     public bool Tires { get; private set; }
 
+    /// <summary>What the tires take. Set along with <see cref="Tires"/>.</summary>
+    public PressureDefinition? Pressures { get; private set; }
+
     /// <summary>Pressure now, bar.</summary>
     public float Pressure { get; private set; }
 
     /// <summary>Pressure asked for, bar.</summary>
     public float PressureTarget { get; private set; }
+
+    /// <summary>What <see cref="QuickAction.Use"/> does now.</summary>
+    public TextId UseLabel { get; set; }
 
     public void Add(QuickAction action, bool on = false, bool pending = false)
     {
@@ -63,9 +84,10 @@ public struct QuickMenuContent
         Pending |= pending ? bit : 0;
     }
 
-    public void SetTires(float pressure, float target)
+    public void SetTires(PressureDefinition pressures, float pressure, float target)
     {
         Tires = true;
+        Pressures = pressures;
         Pressure = pressure;
         PressureTarget = target;
     }
@@ -79,8 +101,8 @@ internal static class QuickActions
     public const int PresetCount = 5;
 
     /// <summary>A state the player flips back and forth: may be run by dragging across it. Others change the view or the vehicle.</summary>
-    public static bool IsToggle(QuickAction action) => action < FirstGeneral
-        || action is QuickAction.Engine or QuickAction.Handbrake or QuickAction.Headlights or QuickAction.Winch;
+    public static bool IsToggle(QuickAction action) => action < QuickAction.Trailer
+        || action is QuickAction.Engine or QuickAction.Handbrake or QuickAction.Headlights or QuickAction.Flashlight or QuickAction.Winch or QuickAction.TowBar or QuickAction.OtherHandbrake;
 
     public static TextId Label(QuickAction action, bool on) => action switch
     {
@@ -88,11 +110,22 @@ internal static class QuickActions
         QuickAction.DiffLock => TextId.HudDiffLock,
         QuickAction.LowRange => TextId.HudLowRange,
         QuickAction.RearSteer => TextId.HudRearSteer,
+        QuickAction.Trailer => on ? TextId.TrailerDetach : TextId.TrailerAttach,
+        QuickAction.Ramps => on ? TextId.DeckStowRamps : TextId.DeckDeployRamps,
+        QuickAction.NeckRamps => on ? TextId.DeckLowerNeckRamps : TextId.DeckFoldNeckRamps,
+        QuickAction.Straps => on ? TextId.DeckUnstrap : TextId.DeckStrap,
         QuickAction.GetIn => TextId.InteractDrive,
+        QuickAction.Refuel => TextId.QuickRefuel,
+        QuickAction.Repair => TextId.RepairVehicle,
+        QuickAction.Cargo => TextId.CargoOpen,
+        QuickAction.ToRear => TextId.ControlToRear,
         QuickAction.Engine => on ? TextId.QuickEngineStop : TextId.QuickEngineStart,
         QuickAction.Handbrake => TextId.ControlHandbrake,
         QuickAction.Headlights => TextId.ControlHeadlights,
+        QuickAction.Flashlight => TextId.ControlFlashlight,
         QuickAction.Winch => TextId.QuickWinch,
+        QuickAction.TowBar => TextId.QuickTowBar,
+        QuickAction.OtherHandbrake => TextId.QuickOtherHandbrake,
         QuickAction.View => TextId.ControlView,
         QuickAction.Recover => TextId.QuickRecover,
         QuickAction.Exit => TextId.QuickExit,
@@ -113,11 +146,23 @@ internal static class QuickActions
         QuickAction.DiffLock => LucideIcons.Lock,
         QuickAction.LowRange => LucideIcons.Turtle,
         QuickAction.RearSteer => LucideIcons.ShipWheel,
+        QuickAction.Trailer => LucideIcons.Link,
+        QuickAction.Ramps => LucideIcons.Ramp,
+        QuickAction.NeckRamps => LucideIcons.Ramp,
+        QuickAction.Straps => LucideIcons.Lasso,
+        QuickAction.Use => LucideIcons.Settings,
         QuickAction.GetIn => LucideIcons.LogIn,
+        QuickAction.Refuel => LucideIcons.Gauge,
+        QuickAction.Repair => LucideIcons.Wrench,
+        QuickAction.Cargo => LucideIcons.Container,
+        QuickAction.ToRear => LucideIcons.LogIn,
         QuickAction.Engine => LucideIcons.Power,
         QuickAction.Handbrake => LucideIcons.ParkingSquare,
         QuickAction.Headlights => LucideIcons.Lightbulb,
+        QuickAction.Flashlight => LucideIcons.Flashlight,
         QuickAction.Winch => LucideIcons.Anchor,
+        QuickAction.TowBar => LucideIcons.Triangle,
+        QuickAction.OtherHandbrake => LucideIcons.ParkingSquare,
         QuickAction.View => LucideIcons.SwitchCamera,
         QuickAction.Recover => LucideIcons.RotateCcw,
         QuickAction.Exit => LucideIcons.LogOut,
@@ -145,11 +190,17 @@ internal static class QuickActions
             QuickAction.DiffLock => SDL_Scancode.SDL_SCANCODE_2,
             QuickAction.LowRange => SDL_Scancode.SDL_SCANCODE_3,
             QuickAction.RearSteer => SDL_Scancode.SDL_SCANCODE_4,
-            QuickAction.GetIn => SDL_Scancode.SDL_SCANCODE_E,
+            QuickAction.Trailer => SDL_Scancode.SDL_SCANCODE_G,
+            QuickAction.Ramps => SDL_Scancode.SDL_SCANCODE_K,
+            QuickAction.NeckRamps => SDL_Scancode.SDL_SCANCODE_UNKNOWN, // None: from the menu and the panel only.
+            QuickAction.Straps => SDL_Scancode.SDL_SCANCODE_J,
+            QuickAction.Use or QuickAction.GetIn or QuickAction.Refuel or QuickAction.Repair or QuickAction.Cargo => SDL_Scancode.SDL_SCANCODE_E,
+            QuickAction.ToRear => SDL_Scancode.SDL_SCANCODE_C,
             QuickAction.Engine => SDL_Scancode.SDL_SCANCODE_I,
-            QuickAction.Handbrake => SDL_Scancode.SDL_SCANCODE_P,
-            QuickAction.Headlights => SDL_Scancode.SDL_SCANCODE_L,
+            QuickAction.Handbrake or QuickAction.OtherHandbrake => SDL_Scancode.SDL_SCANCODE_P,
+            QuickAction.Headlights or QuickAction.Flashlight => SDL_Scancode.SDL_SCANCODE_L,
             QuickAction.Winch => SDL_Scancode.SDL_SCANCODE_T,
+            QuickAction.TowBar => SDL_Scancode.SDL_SCANCODE_U,
             QuickAction.View => SDL_Scancode.SDL_SCANCODE_V,
             QuickAction.Recover => SDL_Scancode.SDL_SCANCODE_R,
             QuickAction.Exit => SDL_Scancode.SDL_SCANCODE_C,

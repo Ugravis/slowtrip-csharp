@@ -1,3 +1,4 @@
+using Slowtrip.Render.Props;
 using Slowtrip.Render.Terrain;
 using Slowtrip.Sim.Terrain;
 
@@ -21,6 +22,9 @@ public sealed record GameOptions(MapKind Map, ulong Seed)
     /// <summary>Opens the blueprints first, over the start menu or the game (benchmarks, dev).</summary>
     public bool ShowBlueprints { get; init; }
 
+    /// <summary>Moment of the blueprint film to hold, s; null for no film. Opens the blueprints, over the start menu on the trailer or the vehicle asked for (benchmarks, dev).</summary>
+    public float? FilmMoment { get; init; }
+
     /// <summary>Winch anchors with their verdicts (same as F8).</summary>
     public bool ShowAnchors { get; init; }
 
@@ -29,6 +33,30 @@ public sealed record GameOptions(MapKind Map, ulong Seed)
 
     /// <summary>Starts at the Lab's supply depot, half loaded, with the cargo panel open (benchmarks, dev).</summary>
     public bool StartAtCargo { get; init; }
+
+    /// <summary>Id of the vehicle to start in, instead of the usual one (benchmarks, dev).</summary>
+    public string? StartVehicle { get; init; }
+
+    /// <summary>Id of a trailer to start with, attached to that vehicle or to the first that can tow it (benchmarks, dev).</summary>
+    public string? StartWithTrailer { get; init; }
+
+    /// <summary>Id of a vehicle to start with behind that one, on a tow bar (benchmarks, dev).</summary>
+    public string? StartWithTowBar { get; init; }
+
+    /// <summary>Ids of vehicles strapped on that trailer, from its front (benchmarks, dev).</summary>
+    public string[] StartLoaded { get; init; } = [];
+
+    /// <summary>Starts with the ramps of that trailer coming down (benchmarks, dev).</summary>
+    public bool StartWithRamps { get; init; }
+
+    /// <summary>Starts on foot in the interior of that vehicle, its doors open and everything on (benchmarks, dev).</summary>
+    public bool StartInside { get; init; }
+
+    /// <summary>Starts on foot, beside the vehicle unless inside it, with that in hand (benchmarks, dev).</summary>
+    public HeldItem StartHolding { get; init; }
+
+    /// <summary>Starts with the fly camera (benchmarks, dev).</summary>
+    public bool StartFlying { get; init; }
 
     /// <summary>Starts with the ignition on (benchmarks, dev).</summary>
     public bool StartEngine { get; init; }

@@ -38,7 +38,7 @@ public class TirePressureTests
         {
             Assert.Equal(1f, TirePressure.GripFactor(Tire, TirePressure.Reference, surface), precision: 4);
             Assert.Equal(1f, TirePressure.RollingFactor(Tire, TirePressure.Reference, surface), precision: 4);
-            var soft = TirePressure.GripFactor(Tire, TirePressure.PresetValue(TirePressurePreset.Sand), surface);
+            var soft = TirePressure.GripFactor(Tire, Tire.Pressure.Of(TirePressurePreset.Sand), surface);
             Assert.True(surface == SurfaceKind.Hard ? soft < 1f : soft > 1.1f, $"Grip on {surface} at sand pressure: x{soft:F2}.");
         }
 
@@ -48,11 +48,11 @@ public class TirePressureTests
     [Fact]
     public void Presets_MatchTheGroundTheyAreFor()
     {
-        Assert.Equal(2.4f, TirePressure.PresetValue(TirePressurePreset.Road));
-        Assert.Equal(1.8f, TirePressure.PresetValue(TirePressurePreset.Gravel));
-        Assert.Equal(1.3f, TirePressure.PresetValue(TirePressurePreset.Mud));
-        Assert.Equal(1.1f, TirePressure.PresetValue(TirePressurePreset.Rock));
-        Assert.Equal(0.9f, TirePressure.PresetValue(TirePressurePreset.Sand));
+        Assert.Equal(2.4f, Tire.Pressure.Of(TirePressurePreset.Road));
+        Assert.Equal(1.8f, Tire.Pressure.Of(TirePressurePreset.Gravel));
+        Assert.Equal(1.3f, Tire.Pressure.Of(TirePressurePreset.Mud));
+        Assert.Equal(1.1f, Tire.Pressure.Of(TirePressurePreset.Rock));
+        Assert.Equal(0.9f, Tire.Pressure.Of(TirePressurePreset.Sand));
     }
 
     [Fact]
@@ -82,19 +82,20 @@ public class TirePressureTests
         var vehicle = world.Spawn(TestWorld.Load(id));
         world.Run(vehicle, 3f);
         var roadHeight = vehicle.Body.Position.Y;
-        var rated = vehicle.Definition.Tire.RatedDeflection;
-        foreach (var w in vehicle.Wheels)
+        var expected = new float[vehicle.Wheels.Length]; // The rated deflection, less where the tires are made for a far heavier load.
+        for (var i = 0; i < expected.Length; i++)
         {
-            Assert.InRange(w.TireDeflection, 0.7f * rated, 1.3f * rated);
+            expected[i] = vehicle.Layout[i].StaticLoad / vehicle.Layout[i].TireRate;
+            Assert.InRange(vehicle.Wheels[i].TireDeflection, 0.7f * expected[i], 1.3f * expected[i]);
         }
 
         vehicle.TirePressureTarget = TirePressure.Min;
         world.Run(vehicle, 6f);
-        Assert.True(roadHeight - vehicle.Body.Position.Y > rated, $"Lowered by {roadHeight - vehicle.Body.Position.Y:F3} m.");
+        Assert.True(roadHeight - vehicle.Body.Position.Y > expected.Average(), $"Lowered by {roadHeight - vehicle.Body.Position.Y:F3} m.");
         for (var i = 0; i < vehicle.Wheels.Length; i++)
         {
             var w = vehicle.Wheels[i];
-            Assert.True(w.TireDeflection > 1.7f * rated, $"Wheel {i} squashed {w.TireDeflection:F3} m.");
+            Assert.True(w.TireDeflection > 1.7f * expected[i], $"Wheel {i} squashed {w.TireDeflection:F3} m.");
             Assert.True(w.TireDeflection <= vehicle.Layout[i].RimDeflection, "Past the rim.");
             Assert.True(w.InContact);
         }

@@ -23,6 +23,9 @@ public static class BlueprintColors
     /// <summary>Out of the exhausts, in the film.</summary>
     public static readonly Vector3 Smoke = new(0.62f, 0.74f, 0.88f);
 
+    /// <summary>A vehicle only there to show how another one is used.</summary>
+    public static readonly Vector3 Secondary = new(0.45f, 0.55f, 0.68f);
+
     /// <summary>Broken engine, locked differential.</summary>
     public static readonly Vector3 Alert = new(1f, 0.22f, 0.18f);
 
@@ -35,6 +38,7 @@ public static class BlueprintColors
         BlueprintLayer.RunningGear => new(0.62f, 0.56f, 1f),
         BlueprintLayer.Storage => new(1f, 0.72f, 0.20f),
         BlueprintLayer.Balance => MannequinMesh.DefaultColor, // As in the game.
+        BlueprintLayer.Furnishing => new(0.98f, 0.62f, 0.90f),
         _ => new(1f, 0.42f, 0.42f),
     };
 
@@ -46,12 +50,21 @@ public static class BlueprintColors
         BlueprintPartKind.Exhaust => new(0.42f, 0.47f, 0.52f),
         BlueprintPartKind.TransferCase or BlueprintPartKind.Differential => new(0.25f, 0.60f, 1f),
         BlueprintPartKind.FuelTank or BlueprintPartKind.FuelFiller => new(1f, 0.52f, 0.20f),
+        BlueprintPartKind.Hitch or BlueprintPartKind.Coupler => new(1f, 0.58f, 0.36f),
+        BlueprintPartKind.Drawbar => new(0.62f, 0.70f, 0.82f),
+        BlueprintPartKind.LandingLegs => new(0.95f, 0.50f, 0.55f),
+        BlueprintPartKind.Ramp => new(1f, 0.82f, 0.45f),
+        BlueprintPartKind.Chain => new(0.25f, 0.60f, 1f),
         BlueprintPartKind.AxleBeam => new(0.74f, 0.70f, 1f),
         BlueprintPartKind.Headlamps => new(1f, 0.95f, 0.75f),
         BlueprintPartKind.Seat => new(1f, 0.50f, 0.66f),
-        BlueprintPartKind.SteeringWheel => new(1f, 0.66f, 0.78f),
+        BlueprintPartKind.Handlebar or BlueprintPartKind.SteeringWheel => new(1f, 0.66f, 0.78f),
         _ => Of(BlueprintPart.LayerOf(kind)),
     };
+
+    /// <summary>Holds other parts: never hides them.</summary>
+    public static bool IsShell(BlueprintPartKind kind) =>
+        kind is BlueprintPartKind.Body or BlueprintPartKind.Cab or BlueprintPartKind.Door or BlueprintPartKind.EngineBay or BlueprintPartKind.Cargo;
 
     /// <summary>Large boxes stay clear, so that what is inside shows.</summary>
     public static float FaceOpacity(BlueprintPartKind kind) => kind switch
@@ -59,9 +72,13 @@ public static class BlueprintColors
         BlueprintPartKind.Body or BlueprintPartKind.Cab => 0.035f,
         BlueprintPartKind.EngineBay or BlueprintPartKind.Cargo => 0.02f,
         BlueprintPartKind.Wheel or BlueprintPartKind.Tire => 0.05f,
-        BlueprintPartKind.Frame => 0.10f,
+        BlueprintPartKind.Frame or BlueprintPartKind.Drawbar or BlueprintPartKind.Fork or BlueprintPartKind.Handlebar or BlueprintPartKind.Cranks or BlueprintPartKind.Chain => 0.10f,
+        BlueprintPartKind.Deck => 0.04f,
+        BlueprintPartKind.Ramp => 0.10f,
         BlueprintPartKind.CenterOfMass => 0.45f,
-        BlueprintPartKind.Suspension => 0.05f, // Stacked leaves add up.
+        BlueprintPartKind.Suspension => 0.12f, // Stacked leaves add up.
+        BlueprintPartKind.Door => 0.05f,
+        >= BlueprintPartKind.Bed => 0.09f,
         BlueprintPartKind.AxleBeam or BlueprintPartKind.Seat => 0.12f,
         BlueprintPartKind.FuelTank or BlueprintPartKind.Radiator => 0.16f,
         _ => 0.26f,

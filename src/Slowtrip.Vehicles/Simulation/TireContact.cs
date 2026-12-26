@@ -1,4 +1,5 @@
 using System.Numerics;
+using Slowtrip.Physics;
 using Slowtrip.Sim.Terrain;
 using Slowtrip.Vehicles.Definitions;
 
@@ -21,6 +22,9 @@ public struct TireContact
     public Vector3 Normal;
 
     public SurfaceKind Surface;
+
+    /// <summary>What it belongs to, null for the static world.</summary>
+    public Platform? Platform;
 
     /// <summary>Upward part of <see cref="Normal"/>: the tire squashes along the normal, the hub moves along the suspension.</summary>
     public float Up;

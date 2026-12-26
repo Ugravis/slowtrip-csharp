@@ -38,11 +38,16 @@ public sealed partial class Vehicle
     public bool IgnitionStuck => Cranking && !CanRun && _crankTime >= GiveUpAt * IgnitionDuration;
 
     /// <summary>The engine can run: neither broken nor out of fuel.</summary>
-    public bool CanRun => !FuelEmpty && !EngineBroken;
+    public bool CanRun => Definition.HasEngine && !FuelEmpty && !EngineBroken;
 
     /// <summary>The driver's switch: engages the starter, or stops the engine or the starter. Pressing a pedal engages it too.</summary>
     public void ToggleIgnition()
     {
+        if (!Definition.HasEngine)
+        {
+            return;
+        }
+
         if (EngineRunning || Cranking)
         {
             Cranking = false;
@@ -51,7 +56,10 @@ public sealed partial class Vehicle
             return;
         }
 
-        Crank();
+        if (StrappedTo == null)
+        {
+            Crank();
+        }
     }
 
     private void Crank()

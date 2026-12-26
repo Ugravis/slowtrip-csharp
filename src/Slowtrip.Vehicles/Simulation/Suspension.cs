@@ -8,7 +8,7 @@ public static class Suspension
     public const float BumpStopStart = 0.9f; // Fraction of travel where the bump stop engages.
     private const float BumpStopFactor = 15f; // Bump-stop rate, in spring rates.
     private const float BogieDroopStop = 0.25f; // Fraction of travel a bogie's axle hangs below its unloaded height, the other one up.
-    private const float LeafFrictionVelocity = 0.03f; // m/s over which leaf friction builds up.
+    private const float FrictionVelocity = 0.03f; // m/s over which a spring's own friction builds up.
 
     /// <summary>
     /// Force pushing the body up at the spring seat, never pulling. <paramref name="compression"/> may
@@ -23,14 +23,33 @@ public static class Suspension
     /// </summary>
     public static float SpringForce(SuspensionDefinition s, float compression, float compressionRate, float flex)
     {
-        var spring = s.Stiffness * MathF.Max(flex, 0f);
-        var force = spring + (s.Damping * compressionRate);
-        if (s.Spring == SpringKind.Leaf)
+        var spring = StaticForce(s, flex);
+        var force = spring + (s.Damping * compressionRate) + (s.Friction * spring * Math.Clamp(compressionRate / FrictionVelocity, -1f, 1f));
+        return MathF.Max(force + BumpStopForce(s, compression), 0f);
+    }
+
+    /// <summary>What the spring alone holds when bent by <paramref name="flex"/>, still.</summary>
+    public static float StaticForce(SuspensionDefinition s, float flex)
+    {
+        var bent = MathF.Max(flex, 0f);
+        var share = bent / s.Travel;
+        return s.Stiffness * bent * (1f + (s.Progression * share * share));
+    }
+
+    /// <summary>How much the spring bends under <paramref name="load"/>: the inverse of <see cref="StaticForce"/>.</summary>
+    public static float StaticFlex(SuspensionDefinition s, float load)
+    {
+        var flex = load / s.Stiffness;
+        if (s.Progression > 0f)
         {
-            force += s.LeafFriction * spring * Math.Clamp(compressionRate / LeafFrictionVelocity, -1f, 1f);
+            for (var i = 0; i < 8; i++) // Newton, from above on a convex curve: it converges without overshooting.
+            {
+                var share = flex / s.Travel;
+                flex -= (StaticForce(s, flex) - load) / (s.Stiffness * (1f + (3f * s.Progression * share * share)));
+            }
         }
 
-        return MathF.Max(force + BumpStopForce(s, compression), 0f);
+        return flex;
     }
 
     /// <summary>Part of <see cref="SpringForce(SuspensionDefinition, float, float)"/> that comes from the bump stop.</summary>
@@ -68,6 +87,21 @@ public static class Suspension
     /// <summary>Beam axle: compression of a hanging wheel whose seat hangs at <paramref name="seat"/>, the other wheel at <paramref name="other"/>.</summary>
     public static float BeamDroop(float other, float springRatio, float seat) =>
         SolidAxleDroop(other, springRatio) + (2f * seat / (1f + springRatio));
+
+    /// <summary>
+    /// Beam axle: what its anti-roll bar pushes up at the left seat and pulls down at the right one. Clamped to the beam, it
+    /// does pull, unlike the springs: it holds the body until the axle itself lifts a wheel, all the load on the other.
+    /// </summary>
+    /// <param name="asked">What the bar's twist gives.</param>
+    /// <param name="total">Load on the axle, N.</param>
+    /// <param name="difference">Load of the left wheel less the right one's without the bar.</param>
+    /// <param name="springRatio">Spring track / wheel track.</param>
+    public static float BeamAntiRoll(float asked, float total, float difference, float springRatio)
+    {
+        var most = MathF.Max(total - difference, 0f) / (2f * springRatio);
+        var least = MathF.Min(-total - difference, 0f) / (2f * springRatio);
+        return Math.Clamp(asked, least, most);
+    }
 
     /// <summary>Solid axle: spring compressions at the two seats from the two wheel compressions.</summary>
     public static void SolidAxleSprings(float left, float right, float springRatio, out float springLeft, out float springRight)

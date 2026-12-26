@@ -12,8 +12,8 @@ namespace Slowtrip.Render.Lighting;
 [StructLayout(LayoutKind.Sequential)]
 public struct SceneLights
 {
-    /// <summary>Spot budget; MAX_SPOTS in lighting.hlsli. Every lit spot costs each shaded pixel a few ALU ops.</summary>
-    public const int MaxSpots = 8;
+    /// <summary>Spot budget: four vehicles' headlamps and a <see cref="Flashlight"/>; MAX_SPOTS in lighting.hlsli. Every lit spot costs each shaded pixel a few ALU ops.</summary>
+    public const int MaxSpots = 9;
 
     private Vector4 _info; // x: spot count.
     private SpotData _spots;

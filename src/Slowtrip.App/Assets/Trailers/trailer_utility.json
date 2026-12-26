@@ -1,0 +1,34 @@
+// Heavy tandem drawbar trailer with high sides, for a pintle hook.
+{
+  "id": "trailer_utility",
+  "nameKey": "TrailerUtility",
+  "mass": 1900,
+  "chassis": {
+    "length": 4.6, "width": 2.2, "collisionBottom": 0.95, "bodyForward": 0.2,
+    "centerOfMassHeight": 0.95, "centerOfMassForward": 0.3,
+    // The sides, and how high goods are stacked over them.
+    "beltHeight": 1.75, "height": 2.2,
+    "ladderFrame": true, "dragArea": 1.6
+  },
+  "trailer": {
+    "coupling": "Hook", "couplerHeight": 0.75, "couplerForward": 4.2, "body": "Tray",
+    "legs": { "forward": 3.5, "raisedHeight": 0.5, "top": 1.0 }
+  },
+  "lights": { "tail": { "offset": 0.92, "height": 1.1, "forward": -2.105, "width": 0.26 } },
+  "towPoints": [{ "side": "Rear", "height": 1.2, "forward": -2.1 }],
+  "axles": [
+    {
+      "forward": 0.5, "track": 1.78, "brakeTorque": 4200, "handbrakeTorque": 3500, "ratedLoad": 3300,
+      "suspension": { "kind": "SolidAxle", "spring": "Leaf", "stiffness": 60000, "damping": 4800, "travel": 0.22, "rollCenterHeight": 0.6, "springTrack": 1.1, "leafLength": 1.1, "leafWidth": 0.08, "antiRoll": 60000 },
+      "wheel": { "radius": 0.42, "width": 0.28, "inertia": 4, "rimRadius": 0.22 }
+    },
+    {
+      "forward": -0.5, "track": 1.78, "brakeTorque": 4200, "handbrakeTorque": 3500, "ratedLoad": 3300,
+      "suspension": { "kind": "SolidAxle", "spring": "Leaf", "stiffness": 60000, "damping": 4800, "travel": 0.22, "rollCenterHeight": 0.6, "springTrack": 1.1, "leafLength": 1.1, "leafWidth": 0.08, "antiRoll": 60000 },
+      "wheel": { "radius": 0.42, "width": 0.28, "inertia": 4, "rimRadius": 0.22 }
+    }
+  ],
+  "cargo": { "maxWeight": 4500, "length": 4.4, "width": 2.05, "bottom": 1.0, "top": 2.2, "forward": 0.2 },
+  "handling": { "rollAssist": 0.35 },
+  "tire": { "lateralStiffness": 14, "ratedDeflection": 0.03, "treadDepth": 0.02 }
+}

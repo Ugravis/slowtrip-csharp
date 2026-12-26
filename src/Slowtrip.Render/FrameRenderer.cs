@@ -74,8 +74,11 @@ public sealed unsafe class FrameRenderer : IDisposable
     /// <summary>Dynamic lights of the next frame; refill every frame (e.g. <see cref="VehicleDevRenderer.Build"/>).</summary>
     public ref SceneLights Lights => ref _lights;
 
-    /// <summary>Winch cables, drawn with the vehicles; null for none.</summary>
+    /// <summary>Winch cables and tow bars, drawn with the vehicles; null for none.</summary>
     public CableRenderer? Cables { get; set; }
+
+    /// <summary>What the player holds, in front of the scene; null for none.</summary>
+    public HeldItemRenderer? HeldItem { get; set; }
 
     /// <summary>Sun and sky light of the next frames.</summary>
     public SunSettings Sun { get; } = new();
@@ -131,6 +134,7 @@ public sealed unsafe class FrameRenderer : IDisposable
             _shells?.Upload(copy);
             _vehicles?.Upload(copy);
             Cables?.Upload(copy);
+            HeldItem?.Upload(copy);
             foreach (var lines in _debugLines)
             {
                 lines.Upload(copy);
@@ -246,6 +250,7 @@ public sealed unsafe class FrameRenderer : IDisposable
         _course?.Draw(cmd, pass, viewProjection, lighting, _lights);
         _vehicles?.DrawOpaque(cmd, pass, viewProjection, lighting, _lights);
         Cables?.Draw(cmd, pass, viewProjection, lighting, _lights);
+        HeldItem?.Draw(cmd, pass, width, height, viewProjection, lighting, _lights);
         _groundText?.Draw(cmd, pass, viewProjection); // On the ground, under the translucent parts: after every opaque draw.
         DrawLines(cmd, pass, viewProjection, overlay: false);
         _shells?.Draw(cmd, pass, viewProjection, lighting, _lights);

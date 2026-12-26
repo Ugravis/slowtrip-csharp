@@ -76,7 +76,7 @@ public sealed class ColliderDebugView
 
         _bodiesCleared = false;
         _lines.Clear();
-        foreach (var vehicle in session.Fleet.Vehicles)
+        foreach (var vehicle in session.Fleet.All)
         {
             AddVehicle(vehicle, alpha);
         }
@@ -213,8 +213,19 @@ public sealed class ColliderDebugView
     {
         vehicle.InterpolateBody(alpha, out var position, out var rotation);
         AddBoxes(vehicle.Colliders, position, rotation, BoxColor);
+        if (vehicle.Interior != null)
+        {
+            AddBoxes(vehicle.WalkColliders, position, rotation, PedestrianColor);
+        }
+
         AddBoxes(vehicle.WheelColliders, position, rotation, WheelColor);
         AddBoxes(vehicle.UnderbodyColliders, position, rotation, WheelColor);
+
+        for (var i = 0; i < vehicle.WalkwayCount; i++)
+        {
+            var walkway = vehicle.Walkway(i);
+            AddBox(position + Vector3.Transform(walkway.Center, rotation), walkway.HalfExtents, rotation * walkway.Rotation, WheelColor);
+        }
 
         var down = Vector3.Transform(-Vector3.UnitY, rotation);
         var layout = vehicle.Layout;
@@ -234,7 +245,7 @@ public sealed class ColliderDebugView
     {
         foreach (var box in boxes)
         {
-            AddBox(position + Vector3.Transform(box.Center, rotation), box.HalfExtents, rotation, color);
+            AddBox(position + Vector3.Transform(box.Center, rotation), box.HalfExtents, rotation * box.Rotation, color);
         }
     }
 

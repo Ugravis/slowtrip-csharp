@@ -1,0 +1,131 @@
+// The same van raised 8 cm and fitted out to live in, 4x4: solid axles, on coils in front and on leaves behind, locks and low range.
+{
+  "id": "van_camper_4x4",
+  "nameKey": "VehicleVanCamper",
+  "mass": 3100,
+  "durability": 1000,
+  "chassis": {
+    "length": 6.97,
+    "width": 2.02,
+    "height": 2.9,
+    "collisionBottom": 0.45,
+    "bodyForward": -0.32,
+    "centerOfMassHeight": 0.98,
+    "centerOfMassForward": 0.1,
+    // The upper body, from the windscreen to the rear end.
+    "cabLength": 6.155,
+    "cabForward": -0.4075,
+    "cabInset": 0,
+    "beltHeight": 1.3,
+    "ladderFrame": false,
+    "dragArea": 2.0
+  },
+  // Left-hand drive, upright, behind a flat wheel. Eyes at 1.95 m.
+  "driver": {
+    "offset": 0.45, "seatHeight": 1.24, "seatForward": 1.2, "recline": 15, "floorHeight": 0.88, "pedalForward": 1.88,
+    "wheel": { "height": 1.58, "forward": 1.58, "radius": 0.2, "thickness": 0.036, "tilt": 36, "lockAngle": 300 }
+  },
+  // From the front: seats, table and bench on the left facing the side door, shower on the left and kitchen on the right, bed across the rear over the hold.
+  "interior": {
+    "floor": 0.88, "ceiling": 2.8, "front": 1.9, "rear": -3.74, "halfWidth": 0.93,
+    "standing": { "offset": 0.15, "forward": 0.1 },
+    "doors": [
+      { "kind": "Sliding", "side": "Right", "forward": -0.2, "width": 1.24, "top": 2.74, "walkUp": true, "window": { "bottom": 1.85, "top": 2.5, "margin": 0.16 } },
+      { "kind": "HingedPair", "side": "Rear", "width": 1.56, "top": 2.74, "window": { "bottom": 2.0, "top": 2.55 } },
+      { "kind": "Hinged", "offset": -0.22, "forward": -1.48, "width": 0.66, "top": 2.78 }
+    ],
+    "windows": [
+      { "side": "Left", "forward": -0.1, "width": 0.9, "bottom": 1.75, "top": 2.3 }
+    ],
+    "furniture": [
+      { "kind": "Table", "offset": -0.62, "forward": -0.05, "length": 0.6, "width": 0.62, "bottom": 0.88, "top": 1.6 },
+      { "kind": "Bench", "offset": -0.6, "forward": -0.72, "length": 0.52, "width": 0.66, "bottom": 0.88, "top": 1.8 },
+      { "kind": "Shower", "offset": -0.57, "forward": -1.42, "length": 0.84, "width": 0.72, "bottom": 0.88, "top": 2.78 },
+      { "kind": "Partition", "offset": -0.225, "forward": -1.09, "length": 0.12, "width": 0.03, "bottom": 0.88, "top": 2.78 },
+      { "kind": "Sink", "offset": 0.705, "forward": -1.1, "length": 0.46, "width": 0.45, "bottom": 0.88, "top": 1.78 },
+      { "kind": "Hob", "offset": 0.705, "forward": -1.59, "length": 0.52, "width": 0.45, "bottom": 0.88, "top": 1.78 },
+      { "kind": "Cabinet", "offset": 0.78, "forward": -1.36, "length": 0.98, "width": 0.3, "bottom": 2.4, "top": 2.79 },
+      { "kind": "Cabinet", "offset": -0.78, "forward": -0.35, "length": 1.2, "width": 0.3, "bottom": 2.4, "top": 2.79 },
+      { "kind": "Bed", "forward": -2.79, "length": 1.86, "width": 1.86, "bottom": 1.68, "top": 1.88 },
+      { "kind": "Lamp", "offset": 0.1, "forward": -0.7, "length": 0.6, "width": 0.12, "bottom": 2.775, "top": 2.795 }
+    ]
+  },
+  "lights": {
+    // Front and rear faces of the body: bodyForward -0.32 +/- length 6.97 / 2.
+    "head": { "offset": 0.76, "height": 1.03, "forward": 3.165, "width": 0.3, "faceHeight": 0.18 },
+    "tail": { "offset": 0.9, "height": 1.08, "forward": -3.805, "width": 0.14, "faceHeight": 0.34 }
+  },
+  "hitches": [{ "kind": "Combined", "height": 0.6, "forward": -3.93 }],
+  "towPoints": [
+    { "side": "Front", "height": 0.6, "forward": 3.165 },
+    { "side": "Rear", "height": 0.82, "forward": -3.805 },
+    { "side": "Left", "offset": -1.01, "height": 0.6, "forward": 1.2 },
+    { "side": "Right", "offset": 1.01, "height": 0.6, "forward": 1.2 }
+  ],
+  "axles": [
+    {
+      "forward": 2.1625,
+      "track": 1.74,
+      "maxSteer": 36,
+      "driven": false,
+      "brakeTorque": 4100,
+      "suspension": { "kind": "SolidAxle", "spring": "Coil", "stiffness": 72000, "damping": 9000, "travel": 0.26, "rollCenterHeight": 0.62, "springTrack": 1.1, "antiRoll": 18000 },
+      "wheel": { "radius": 0.385, "width": 0.245, "inertia": 2.4 }
+    },
+    {
+      "forward": -2.1625,
+      "track": 1.74,
+      "driven": true,
+      "brakeTorque": 3200,
+      "handbrakeTorque": 3200,
+      "suspension": { "kind": "SolidAxle", "spring": "Leaf", "stiffness": 70000, "damping": 9000, "travel": 0.26, "rollCenterHeight": 0.62, "springTrack": 1.1, "antiRoll": 18000, "leafFriction": 0.03, "leafLength": 1.4, "leafWidth": 0.07 },
+      "wheel": { "radius": 0.385, "width": 0.245, "inertia": 2.4 }
+    }
+  ],
+  // 2 L diesel, 190 hp, shorter final drive.
+  "powertrain": {
+    "maxTorque": 480,
+    "peakTorqueRpm": 1900,
+    "idleRpm": 750,
+    "maxRpm": 4200,
+    "gears": [4.5, 2.6, 1.7, 1.25, 0.95, 0.75],
+    "reverseGear": 4.0,
+    "finalDrive": 4.4
+  },
+  // Lengthwise, high enough to clear the front differential.
+  "engine": {
+    "layout": "Longitudinal",
+    "block": { "height": 0.88, "forward": 2.35, "length": 0.7, "width": 0.55, "thickness": 0.46 },
+    "bay": { "height": 0.88, "forward": 2.5, "length": 1.1, "width": 1.45, "thickness": 0.8 },
+    "radiator": { "height": 0.86, "forward": 2.95, "length": 0.05, "width": 0.75, "thickness": 0.5 },
+    "battery": { "offset": 0.5, "height": 1.08, "forward": 2.6, "length": 0.18, "width": 0.27, "thickness": 0.2 },
+    "transferDrop": 0.31,
+    // Under the floor on the right, out ahead of the rear wheel.
+    "exhaust": {
+      "radius": 0.03, "soot": 0.4, "mufflerAfter": 2, "mufflerLength": 0.6, "mufflerRadius": 0.08,
+      "path": [
+        { "offset": 0.29, "height": 0.8, "forward": 2.15 },
+        { "offset": 0.31, "height": 0.56, "forward": 1.85 },
+        { "offset": 0.29, "height": 0.47, "forward": 1.5 },
+        { "offset": 0.29, "height": 0.47, "forward": -0.9 },
+        { "offset": 0.46, "height": 0.47, "forward": -1.2 },
+        { "offset": 0.97, "height": 0.48, "forward": -1.5 }
+      ]
+    }
+  },
+  // Diesel. Under the floor on the left, behind the driver's door.
+  "fuel": {
+    "capacity": 90,
+    "idleRate": 0.8,
+    "perKilowattHour": 0.25,
+    "filler": { "offset": -1.01, "height": 1.06, "forward": 0.5 },
+    "tanks": [
+      { "offset": -0.21, "height": 0.7, "forward": 0.2, "length": 1.3, "width": 0.3, "thickness": 0.24 }
+    ]
+  },
+  // Under the whole bed, from the rear doors.
+  "cargo": { "maxWeight": 400, "length": 1.84, "width": 1.84, "bottom": 0.9, "top": 1.66, "forward": -2.79 },
+  "driveline": { "fourWheelDrive": true, "diffLocks": true, "lowRangeRatio": 2.72, "lowRangeMaxGear": 3 },
+  "handling": { "rollAssist": 0.15, "steerTipShare": 0.7, "driftAngle": 24 },
+  "tire": { "friction": 1.05, "lateralStiffness": 28 }
+}

@@ -45,15 +45,35 @@ public sealed partial class Vehicle
     public void Step(PhysicsWorld world, float dt)
     {
         WeighCargo();
+        if (StrappedTo != null)
+        {
+            return;
+        }
+
         UpdatePressure(dt);
-        UpdateIgnition(dt);
-        BurnFuel(dt);
-        WearEngine(dt);
+        if (IsTrailer)
+        {
+            FollowTow();
+        }
+        else if (IsCycle)
+        {
+            WatchBalance(dt);
+        }
+
+        if (Definition.HasEngine)
+        {
+            UpdateIgnition(dt);
+            BurnFuel(dt);
+            WearEngine(dt);
+        }
+
+        StepPlate(dt);
         if (!Body.IsActive)
         {
             if (!WantsToMove())
             {
                 StopWheelProxy(dt);
+                PressGround();
                 ExpectVelocity(world, dt); // Another vehicle may run into it.
                 return;
             }
@@ -74,11 +94,23 @@ public sealed partial class Vehicle
         _parkHold = ParkHold(forward, up);
         UpdateDrift(velocity, forward, right, dt);
         UpdateSteering(dt);
-        var settling = false;
+        var settling = IsTrailer && StepLegs(world, position, rotation, up, dt);
+        settling |= _deck != null && StepDeck(world, position, rotation, up, dt);
         for (var i = 0; i < _wheels.Length; i++)
         {
             settling |= ProbeTire(world, i, position, rotation, up, dt);
+            if (_fallen)
+            {
+                _tires[i].Height = float.NegativeInfinity;
+            }
+
             settling |= BalanceTire(i, dt);
+            if (IsCycle)
+            {
+                i++; // The other half of the same wheel: no cast of its own.
+                _tires[i] = _tires[i - 1];
+                _wheels[i] = _wheels[i - 1];
+            }
         }
 
         for (var a = 0; a < _bogiePartner.Length; a++)
@@ -123,11 +155,26 @@ public sealed partial class Vehicle
         }
 
         meanOmega /= Math.Max(drivenWheels, 1);
-        UpdateLaunch(dt);
-        var torque = Powertrain.Step(ref _powertrain, Definition.Powertrain, Throttle, meanOmega, ForwardSpeed / _driveRadius, Mass * _driveRadius * _driveRadius, TransferRatio, TopGear, HandbrakeEngaged, dt, out var reflected);
+        var torque = 0f;
+        var reflected = 0f;
+        if (Definition.Cycle?.Pedals is { } pedals)
+        {
+            torque = PedalDrive.Step(ref _pedals, pedals, Throttle, Sprinting, meanOmega, dt) - PushBack(meanOmega);
+        }
+        else if (!IsTrailer)
+        {
+            UpdateLaunch(dt);
+            UpdateBoost(dt);
+            torque = Powertrain.Step(ref _powertrain, Definition.Powertrain, Throttle, meanOmega, ForwardSpeed / _driveRadius, TotalMass * _driveRadius * _driveRadius, TransferRatio, TopGear, HandbrakeEngaged, dt, out reflected);
+            if (IsCycle)
+            {
+                torque = HoldTraction(torque) - PushBack(meanOmega);
+            }
+        }
+
         for (var i = 0; i < _wheels.Length; i++)
         {
-            PrepareTire(i, forward, right, contacts);
+            PrepareTire(i, forward, right, contacts, dt);
         }
 
         var walls = 0;
@@ -140,17 +187,23 @@ public sealed partial class Vehicle
         Driveline.Solve(_spins, _axleDriven, locked, locked || _driveline.FourWheelDrive, torque, reflected, meanOmega, dt, _spinOmega, _spinTorque);
         for (var i = 0; i < _wheels.Length; i++)
         {
-            ApplyTire(i, right, dt);
+            ApplyTire(i, up, right, dt);
             ApplyEdgeStop(i, position, rotation, up, contacts, walls, dt);
         }
 
         ApplyUnderbody(dt);
         AssistRoll(world.Gravity, forward, right, contacts);
         AssistDrift(velocity, up, contacts);
+        if (IsCycle)
+        {
+            Balance(world.Gravity, forward, right, up, contacts);
+            AbsorbLanding(dt);
+        }
+
         var speed = velocity.Length();
         if (speed > 0.1f)
         {
-            Body.AddForce(-0.5f * AirDensity * Definition.Chassis.DragArea * speed * velocity);
+            Body.AddForce(-0.5f * AirDensity * DragArea * speed * velocity);
         }
 
         if (Definition.Chassis.DownforceArea > 0f)
@@ -180,11 +233,12 @@ public sealed partial class Vehicle
 
     /// <summary>
     /// Takes <see cref="HandlingDefinition.RollAssist"/> of the overturning moment off the body. Only of what
-    /// turns the vehicle: the side force that merely holds it on a bank does not count.
+    /// turns the vehicle: the side force that merely holds it on a bank does not count. Whole down to half of the wheels
+    /// on the ground: lifting those inside the turn is when it is needed most.
     /// </summary>
     private void AssistRoll(Vector3 gravity, Vector3 forward, Vector3 right, int contacts)
     {
-        var share = Definition.Handling.RollAssist * contacts / _wheels.Length;
+        var share = Definition.Handling.RollAssist * MathF.Min(2f * contacts / _wheels.Length, 1f);
         if (share <= 0f)
         {
             return;
@@ -201,12 +255,13 @@ public sealed partial class Vehicle
 
     private bool WantsToMove() =>
         Controls.Drive != 0f || (Assist.Active ? _steer != SteerTarget : Controls.Steer != 0f || _steer != 0f) || (EngineRunning && !HandbrakeEngaged)
-        || TirePressure != _tirePressureTarget || EngineSettling;
+        || TirePressure != _tirePressureTarget || EngineSettling || Trailer is { Body.IsActive: true } || TowedBy is { Body.IsActive: true }
+        || TowBar?.Other(this) is { Body.IsActive: true };
 
     /// <summary>The engine is still coming down to idle, or to a stop: a sleeping vehicle would freeze its speed there.</summary>
     private bool EngineSettling => _powertrain.EngineRpm > (EngineRunning ? Definition.Powertrain.IdleRpm + 1f : 0f);
 
-    /// <summary>Central inflation: the pressure follows the driver's target, and the grip follows the pressure.</summary>
+    /// <summary>Inflation: the pressure follows the driver's target, and the grip follows the pressure.</summary>
     private void UpdatePressure(float dt)
     {
         if (TirePressure != _tirePressureTarget)
@@ -284,6 +339,18 @@ public sealed partial class Vehicle
         float throttle = 0f, brake = 0f;
         var emergency = HandbrakeEngaged && MathF.Abs(ForwardSpeed) > EmergencyFrom;
         _emergencyBlend = Approach(_emergencyBlend, emergency ? 1f : 0f, dt / EmergencyRise);
+        if (IsTrailer)
+        {
+            Brake = TowedBy?.Brake ?? Approach(Brake, Assist.Brake, BrakeRate * dt);
+            return;
+        }
+
+        if (IsCycle)
+        {
+            UpdateRider(drive, dt);
+            return;
+        }
+
         if (drive != 0f || !EngineRunning || HandbrakeEngaged || WinchPulling)
         {
             ResetCoast();
@@ -449,9 +516,12 @@ public sealed partial class Vehicle
 
         var tire = Definition.Tire;
         var downforce = Downforce / (Mass * Gravity);
-        var lateral = MathF.Min(tire.Friction * (1f + downforce), Definition.Handling.SteerTipShare * _tipThreshold); // In g.
+        var tip = MathF.Min(_tipThreshold, Trailer?._tipThreshold ?? float.MaxValue);
+        var lateral = MathF.Min(tire.Friction * (1f + downforce), Definition.Handling.SteerTipShare * tip); // In g.
+        lateral *= IsMotorcycle ? CorneringAtSpeed : 1f;
         var turn = MathF.Atan((front.Forward - SteerPivot) * lateral * Gravity / MathF.Max(ForwardSpeed * ForwardSpeed, 1f));
-        return MathF.Min((turn + (lateral / tire.LateralStiffness)) / (front.MaxSteer * (MathF.PI / 180f)), 1f);
+        var slip = IsCycle ? 0f : lateral / tire.LateralStiffness; // Leaning, a tire pushes sideways without any.
+        return MathF.Min((turn + slip) / (front.MaxSteer * (MathF.PI / 180f)), 1f);
     }
 
     /// <summary>Resolves an axle's kinematics, applies its spring forces, sets wheel loads. Returns wheels in contact.</summary>
@@ -488,8 +558,16 @@ public sealed partial class Vehicle
             var antiRoll = s.AntiRoll * (left.Compression - right.Compression);
             var flexLeft = bogie ? Suspension.BogieFlex(springLeft, endLeft) : springLeft;
             var flexRight = bogie ? Suspension.BogieFlex(springRight, endRight) : springRight;
-            var forceLeft = MathF.Max(SpringStep(ref left, s, springLeft, flexLeft, dt) + antiRoll, 0f);
-            var forceRight = MathF.Max(SpringStep(ref right, s, springRight, flexRight, dt) - antiRoll, 0f);
+            var forceLeft = SpringStep(ref left, s, springLeft, flexLeft, dt);
+            var forceRight = SpringStep(ref right, s, springRight, flexRight, dt);
+            var sideLoad = 2f * axle.Wheel.Radius / axle.Track * _axleSideForce[axleIndex];
+            if (left.InContact || right.InContact)
+            {
+                antiRoll = Suspension.BeamAntiRoll(antiRoll, forceLeft + forceRight, (ratio * (forceLeft - forceRight)) + sideLoad, ratio);
+                forceLeft += antiRoll;
+                forceRight -= antiRoll;
+            }
+
             if (bogie && !left.InContact && !right.InContact && !lifted)
             {
                 forceLeft = forceRight = 0f; // Hanging on its stops: the pack pushes on nothing.
@@ -503,7 +581,7 @@ public sealed partial class Vehicle
             // Side forces act at the ground, a wheel radius below it: they shift load across the whole
             // track, which is what keeps a beam-axle vehicle on its wheels in a turn.
             var total = forceLeft + forceRight;
-            var difference = (ratio * (forceLeft - forceRight)) + (2f * axle.Wheel.Radius / axle.Track * _axleSideForce[axleIndex]);
+            var difference = (ratio * (forceLeft - forceRight)) + sideLoad;
             var loadLeft = left.InContact ? (right.InContact ? (total + difference) * 0.5f : total) : 0f;
             left.Load = Math.Clamp(loadLeft, 0f, total);
             right.Load = right.InContact ? total - left.Load : 0f;
@@ -528,6 +606,11 @@ public sealed partial class Vehicle
             var antiRoll = s.AntiRoll * (left.Compression - right.Compression);
             forceLeft = left.InContact || lifted ? MathF.Max(forceLeft + antiRoll, 0f) : 0f;
             forceRight = right.InContact || lifted ? MathF.Max(forceRight - antiRoll, 0f) : 0f;
+            if (IsCycle)
+            {
+                forceLeft = forceRight = MathF.Min(forceLeft, MostWheelLoad * _layout[axleIndex * 2].StaticLoad);
+            }
+
 
             ApplyUp(position, rotation, up, WheelCenter(axleIndex * 2, left.Compression), forceLeft);
             ApplyUp(position, rotation, up, WheelCenter((axleIndex * 2) + 1, right.Compression), forceRight);
@@ -574,14 +657,14 @@ public sealed partial class Vehicle
 
     private void ApplyUp(Vector3 position, Quaternion rotation, Vector3 up, Vector3 localPoint, float force)
     {
-        if (force > 0f)
+        if (force != 0f)
         {
             Body.AddForce(up * force, position + Vector3.Transform(localPoint, rotation));
         }
     }
 
     /// <summary>Contact frame and tire inputs of wheel <paramref name="i"/>, and its spin terms for the driveline.</summary>
-    private void PrepareTire(int i, Vector3 forward, Vector3 right, int contacts)
+    private void PrepareTire(int i, Vector3 forward, Vector3 right, int contacts, float dt)
     {
         ref readonly var w = ref _wheels[i];
         var axle = Definition.Axles[_layout[i].Axle];
@@ -601,9 +684,13 @@ public sealed partial class Vehicle
         var heading = (forward * cos) + (right * sin);
         var fx = Vector3.Normalize(heading - (n * Vector3.Dot(heading, n)));
         var fy = Vector3.Cross(fx, n);
-        var v = Body.PointVelocity(w.ContactPoint);
+        var v = VelocityOver(w.Platform, w.ContactPoint);
         _contactX[i] = fx;
         _contactY[i] = fy;
+
+        // A floor and what rides on it push on each other from both sides: each takes half of what would stop them in a step.
+        var shared = w.Platform != null || HasDeck;
+        var sideMass = MassAgainst(w.Platform, w.ContactPoint, fy) / Math.Max(contacts, 1) * (shared ? 0.5f : 1f);
         _tireInputs[i] = new TireInput
         {
             Load = w.Load,
@@ -612,13 +699,14 @@ public sealed partial class Vehicle
             BrakeTorque = brake,
             Inertia = inertia,
             Radius = axle.Wheel.Radius - w.TireDeflection, // Rolls on its squashed radius.
-            SideMass = Body.EffectiveMass(w.ContactPoint, fy) / Math.Max(contacts, 1),
+            SideMass = sideMass,
+            MostPatchDamping = shared ? sideMass / dt : 0f,
         };
         _spins[i] = TireModel.GroundSpin(w, _tireInputs[i], Grip(i));
     }
 
     /// <summary>Wheel <paramref name="i"/> takes the spin the driveline solved; on the ground, its tire pushes the body.</summary>
-    private void ApplyTire(int i, Vector3 right, float dt)
+    private void ApplyTire(int i, Vector3 up, Vector3 right, float dt)
     {
         ref var w = ref _wheels[i];
         var omega = _spinOmega[i];
@@ -626,6 +714,7 @@ public sealed partial class Vehicle
         {
             TireModel.SpinFree(ref w, omega);
             _tireForce[i] = Vector3.Zero;
+            _ridePush[i] = Vector3.Zero;
         }
         else
         {
@@ -633,12 +722,19 @@ public sealed partial class Vehicle
             input.DriveTorque = _spinTorque[i];
             TireModel.Solve(ref w, input, Grip(i), omega, _spins[i].Force(omega), dt, out var forceX, out var forceY);
             var n = w.ContactNormal;
+            if (IsMotorcycle)
+            {
+                n = Vector3.Normalize(n - (right * Vector3.Dot(n, right))); // In the plane of the bike, where its centre of mass is: it leans too far to do without.
+            }
+
             var force = (_contactX[i] * forceX) + (_contactY[i] * forceY);
             // Side forces reach the body at the roll centre; drive and brake forces much lower, so the body
             // squats and dives.
             Body.AddForce(_contactX[i] * forceX, w.ContactPoint + (n * _pitchCenterHeight[_layout[i].Axle]));
             Body.AddForce(_contactY[i] * forceY, w.ContactPoint + (n * _rollCenterHeight[_layout[i].Axle]));
             _tireForce[i] = force;
+            _ridePush[i] = w.Platform == null ? Vector3.Zero : (-w.Load * up) - force;
+            PushPlatform(w.Platform, _ridePush[i], w.ContactPoint);
             _axleSideForce[_layout[i].Axle] += Vector3.Dot(force, right);
         }
 

@@ -15,6 +15,43 @@ public class CargoTests
     private readonly CargoExchange _exchange = new();
 
     [Fact]
+    public void VehicleAndTrailer_AreSeparateContainers()
+    {
+        var trailer = new CargoHold(5000, 3000);
+        var site = _depot;
+        _exchange.Open(_hold, trailer, site);
+        Assert.True(_exchange.HasChoice);
+        Assert.Equal(0, _exchange.Selected);
+        _exchange.SetOnBoard(CargoKind.Tent, 1);
+
+        _exchange.Select(1);
+        Assert.Same(trailer, _exchange.Hold);
+        _exchange.SetOnBoard(CargoKind.Tent, 3);
+        Assert.Equal((1, 3), (_hold.Contents[CargoKind.Tent], trailer.Contents[CargoKind.Tent]));
+
+        _exchange.DropAll(); // Of the one selected only.
+        Assert.Equal((1, 0), (_hold.Contents[CargoKind.Tent], trailer.Contents[CargoKind.Tent]));
+
+        _exchange.SetOnBoard(CargoKind.Tent, 2);
+        _exchange.Cancel(); // Both.
+        Assert.Equal((0, 0), (_hold.Contents[CargoKind.Tent], trailer.Contents[CargoKind.Tent]));
+    }
+
+    [Fact]
+    public void TheExchange_OpensOnTheContainer_WithADelivery()
+    {
+        var trailer = new CargoHold(5000, 3000);
+        trailer.Contents[CargoKind.FoodCrate] = 2;
+        _exchange.Open(_hold, trailer, _camp);
+        Assert.Equal(1, _exchange.Selected);
+
+        _exchange.Open(_hold, null, _camp); // A trailer without storage.
+        Assert.False(_exchange.HasChoice);
+        _exchange.Select(1);
+        Assert.Same(_hold, _exchange.Hold);
+    }
+
+    [Fact]
     public void Catalog_DescribesEveryKind()
     {
         Assert.Equal(Enum.GetValues<CargoKind>().Length, CargoCatalog.Count);
@@ -205,5 +242,18 @@ public class CargoTests
                 Assert.Equal(-1, course.Locate(center + (new Vector2(cos, sin) * radius)));
             }
         }
+    }
+
+    [Fact]
+    public void Tank_TakesItsLiquidOnly_AndOtherHoldsRefuseIt()
+    {
+        var tank = new CargoHold(38000, 24000, CargoKind.Fuel);
+        Assert.Equal(0, tank.Room(CargoKind.WaterCan));
+        Assert.Equal(285, tank.Room(CargoKind.Fuel)); // 24 t before 38 000 L.
+        Assert.Equal(0, _hold.Room(CargoKind.Fuel));
+        tank.FillTo(1f);
+        Assert.Equal((285, 285), (tank.Contents.Units, tank.Contents[CargoKind.Fuel]));
+        Assert.True(tank.WeightFull);
+        Assert.False(tank.VolumeFull);
     }
 }

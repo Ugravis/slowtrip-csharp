@@ -4,6 +4,7 @@ using Slowtrip.Sim.Anchors;
 using Slowtrip.Sim.Cargo;
 using Slowtrip.Sim.Courses;
 using Slowtrip.Sim.Terrain;
+using Slowtrip.Vehicles.Definitions;
 using Slowtrip.Vehicles.Display;
 using LayerKind = Slowtrip.Vehicles.Display.BlueprintLayer;
 
@@ -38,7 +39,41 @@ public static class UiNames
         CargoKind.Generator => TextId.CargoGenerator,
         CargoKind.SupplyPallet => TextId.CargoSupplyPallet,
         CargoKind.SpareParts => TextId.CargoSpareParts,
-        _ => TextId.CargoRockSamples,
+        CargoKind.RockSamples => TextId.CargoRockSamples,
+        _ => TextId.CargoFuel,
+    };
+
+    public static TextId Hitch(HitchKind hitch) => hitch switch
+    {
+        HitchKind.Ball => TextId.HitchBall,
+        HitchKind.Hook => TextId.HitchHook,
+        HitchKind.Combined => TextId.HitchCombined,
+        HitchKind.UnderslungHook => TextId.HitchUnderslungHook,
+        HitchKind.Gooseneck => TextId.HitchGooseneck,
+        HitchKind.LowFifthWheel => TextId.HitchLowFifthWheel,
+        HitchKind.HighFifthWheel => TextId.HitchHighFifthWheel,
+        HitchKind.StandardFifthWheel => TextId.HitchStandardFifthWheel,
+        HitchKind.LowStandardFifthWheel => TextId.HitchLowStandardFifthWheel,
+        _ => TextId.HitchStandardHighFifthWheel,
+    };
+
+    /// <summary>Named after the hitch made for it.</summary>
+    public static TextId Coupling(CouplingKind coupling) => coupling switch
+    {
+        CouplingKind.Ball => TextId.HitchBall,
+        CouplingKind.Hook or CouplingKind.LowDrawbar => TextId.HitchHook,
+        CouplingKind.Gooseneck => TextId.HitchGooseneck,
+        CouplingKind.LowKingpin => TextId.HitchLowFifthWheel,
+        CouplingKind.StandardKingpin => TextId.HitchStandardFifthWheel,
+        _ => TextId.HitchHighFifthWheel,
+    };
+
+    public static TextId Spring(SpringKind spring) => spring switch
+    {
+        SpringKind.Leaf => TextId.BlueprintLeaf,
+        SpringKind.Air => TextId.BlueprintAir,
+        SpringKind.RubberTorsion => TextId.BlueprintRubber,
+        _ => TextId.BlueprintCoil,
     };
 
     public static TextId BlueprintLayer(LayerKind layer) => layer switch
@@ -50,6 +85,7 @@ public static class UiNames
         LayerKind.RunningGear => TextId.BlueprintLayerRunningGear,
         LayerKind.Storage => TextId.BlueprintLayerStorage,
         LayerKind.Balance => TextId.BlueprintCenterOfMass,
+        LayerKind.Furnishing => TextId.BlueprintFurnishing,
         _ => TextId.BlueprintLayerEquipment,
     };
 
@@ -83,6 +119,24 @@ public static class UiNames
         BlueprintPartKind.Seat => TextId.BlueprintPartSeat,
         BlueprintPartKind.SteeringWheel => TextId.BlueprintPartSteeringWheel,
         BlueprintPartKind.CenterOfMass => TextId.BlueprintCenterOfMass,
+        BlueprintPartKind.Door => TextId.BlueprintPartDoor,
+        BlueprintPartKind.Hitch => TextId.TrailerHitch,
+        BlueprintPartKind.Coupler => TextId.BlueprintPartCoupler,
+        BlueprintPartKind.Drawbar => TextId.BlueprintPartDrawbar,
+        BlueprintPartKind.LandingLegs => TextId.BlueprintPartLandingLegs,
+        BlueprintPartKind.Deck => TextId.BlueprintPartDeck,
+        BlueprintPartKind.Ramp => TextId.DeckRamps,
+        BlueprintPartKind.Fork => TextId.BlueprintPartFork,
+        BlueprintPartKind.Handlebar => TextId.BlueprintPartHandlebar,
+        BlueprintPartKind.Cranks => TextId.BlueprintPartCranks,
+        BlueprintPartKind.Chain => TextId.BlueprintPartChain,
+        BlueprintPartKind.Bed => TextId.BlueprintPartBed,
+        BlueprintPartKind.Kitchen => TextId.BlueprintPartKitchen,
+        BlueprintPartKind.Shower => TextId.BlueprintPartShower,
+        BlueprintPartKind.Table => TextId.BlueprintPartTable,
+        BlueprintPartKind.Bench => TextId.BlueprintPartBench,
+        BlueprintPartKind.Cabinet => TextId.BlueprintPartCabinet,
+        BlueprintPartKind.Lamp => TextId.BlueprintPartLamp,
         _ => TextId.BlueprintPartTowPoint,
     };
 
@@ -136,6 +190,13 @@ public static class UiNames
         BlueprintTraits.Ladder => TextId.BlueprintPartFrame,
         BlueprintTraits.Winch => TextId.BlueprintPartWinch,
         BlueprintTraits.RearSteer => TextId.HudRearSteer,
+        BlueprintTraits.Van => TextId.BlueprintVan,
+        BlueprintTraits.Tractor => TextId.BlueprintTractor,
+        BlueprintTraits.Cycle => TextId.BlueprintCycles,
+        BlueprintTraits.Trailer => TextId.HudTrailer,
+        BlueprintTraits.Hitch => TextId.TrailerHitch,
+        BlueprintTraits.Furnished => TextId.BlueprintFurnishing,
+        BlueprintTraits.Carrier => TextId.BlueprintCarrier,
         _ => throw new ArgumentOutOfRangeException(nameof(trait)),
     };
 }

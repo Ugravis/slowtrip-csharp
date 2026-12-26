@@ -13,7 +13,7 @@ using static SDL.SDL3;
 
 namespace Slowtrip.App;
 
-/// <summary>Winches of the driven vehicle (T): panel, choice of an anchor in the scene, commands.</summary>
+/// <summary>Winches of the driven vehicle and its trailer (T): panel, choice of an anchor in the scene, commands.</summary>
 public sealed unsafe partial class GameWorld
 {
     private const int MaxHooked = 4; // Cards that fit side by side.
@@ -32,6 +32,26 @@ public sealed unsafe partial class GameWorld
 
     private bool _winchWantsCursor; // Opened from the quick menu: takes the cursor once that one is closed.
 
+    private readonly Winch[] _ownWinches = new Winch[MaxHooked];
+
+    /// <summary>The driven vehicle's winches, then those of the trailer it tows: worked the same.</summary>
+    private ReadOnlySpan<Winch> OwnWinches
+    {
+        get
+        {
+            var own = ActiveVehicle.Winches;
+            var towed = ActiveVehicle.Trailer is { } trailer ? trailer.Winches : default;
+            if (towed.IsEmpty)
+            {
+                return own;
+            }
+
+            own.CopyTo(_ownWinches);
+            towed.CopyTo(_ownWinches.AsSpan(own.Length));
+            return _ownWinches.AsSpan(0, own.Length + towed.Length);
+        }
+    }
+
     private bool AtTheWheel => _cameraMode == CameraMode.Player && !_active.OnFoot;
 
     /// <summary>
@@ -41,7 +61,7 @@ public sealed unsafe partial class GameWorld
     private void HandleWinchKey(bool shift)
     {
         SyncWinchPanel();
-        if (AtTheWheel && ActiveVehicle.Winches.Length == 0)
+        if (AtTheWheel && OwnWinches.Length == 0)
         {
             HandleHookedToggle(shift);
             return;
@@ -96,11 +116,12 @@ public sealed unsafe partial class GameWorld
 
     private void DetachWinches(uint winches)
     {
-        for (var i = 0; i < ActiveVehicle.Winches.Length; i++)
+        var own = OwnWinches;
+        for (var i = 0; i < own.Length; i++)
         {
             if ((winches & (1u << i)) != 0)
             {
-                ActiveVehicle.Winches[i].Detach();
+                own[i].Detach();
             }
         }
     }
@@ -133,11 +154,11 @@ public sealed unsafe partial class GameWorld
         _hookedCount = 0;
         if (AtTheWheel)
         {
-            foreach (var vehicle in _active.Fleet.Vehicles)
+            foreach (var vehicle in _active.Fleet.All)
             {
                 foreach (var winch in vehicle.Winches)
                 {
-                    if (winch.Target.Vehicle == ActiveVehicle && _hookedCount < MaxHooked)
+                    if (winch.Target.Vehicle is { } hooked && (hooked == ActiveVehicle || hooked.TowedBy == ActiveVehicle) && _hookedCount < MaxHooked)
                     {
                         _hooked[_hookedCount++] = winch;
                     }
@@ -181,7 +202,7 @@ public sealed unsafe partial class GameWorld
     {
         SyncHookedPanel();
         var vehicle = AtTheWheel ? ActiveVehicle : null;
-        var winches = vehicle != null ? vehicle.Winches : default;
+        var winches = vehicle != null ? OwnWinches : default;
         var attached = 0u;
         for (var i = 0; i < winches.Length; i++)
         {
@@ -232,7 +253,7 @@ public sealed unsafe partial class GameWorld
                 : key;
         }
 
-        foreach (var vehicle in _active.Fleet.Vehicles)
+        foreach (var vehicle in _active.Fleet.All)
         {
             foreach (var winch in vehicle.Winches)
             {
@@ -243,7 +264,7 @@ public sealed unsafe partial class GameWorld
         var own = _winchPanel.IsOpen;
         if (own)
         {
-            Command(ActiveVehicle.Winches, _winchPanel, key != WinchCommand.Hold ? key : _winchHeld);
+            Command(OwnWinches, _winchPanel, key != WinchCommand.Hold ? key : _winchHeld);
         }
 
         Command(_hooked.AsSpan(0, _hookedCount), _hookedPanel, !own && key != WinchCommand.Hold ? key : _hookedHeld);
@@ -269,28 +290,29 @@ public sealed unsafe partial class GameWorld
             return false;
         }
 
-        if (_winchPanel.Aiming is >= 0 and var aiming && aiming < ActiveVehicle.Winches.Length)
+        if (_winchPanel.Aiming is >= 0 and var aiming && aiming < OwnWinches.Length)
         {
-            ActiveVehicle.Winches[aiming].Attach(_hoveredAnchor);
+            OwnWinches[aiming].Attach(_hoveredAnchor);
         }
 
         _hoveredAnchor = default;
         return true;
     }
 
-    private void PrepareCables(float alpha) => _cables.Build(_active.Fleet.Vehicles, _active.Physics, alpha);
+    private void PrepareCables(float alpha) => _cables.Build(_active.Fleet.All, _active.Fleet.TowBars, _active.Physics, alpha);
 
     /// <summary>Anchor marks, then the panel, whose buttons act like their keys, then the cables of other vehicles.</summary>
-    private void DrawWinchUi(in Camera camera)
+    /// <param name="bottom">Screen y the panels stand on.</param>
+    private void DrawWinchUi(in Camera camera, float bottom)
     {
         SyncWinchPanel();
-        var winches = ActiveVehicle.Winches;
+        var winches = OwnWinches;
         var aiming = _winchPanel.Aiming;
         _hoveredAnchor = default;
         if (winches.Length > 0 && (aiming >= 0 || _devPanel.ShowAnchors))
         {
             var winch = winches[aiming >= 0 ? aiming : BitOperations.TrailingZeroCount(_winchPanel.Selected)];
-            _anchorSelector.Update(winch, _active.Fleet.Vehicles, _active.Anchors);
+            _anchorSelector.Update(winch, _active.Fleet.All, _active.Anchors);
             var candidates = _anchorSelector.Candidates;
             if (_devPanel.ShowAnchors)
             {
@@ -312,7 +334,6 @@ public sealed unsafe partial class GameWorld
             }
         }
 
-        var bottom = VehicleHud.Top;
         var own = _winchPanel.IsOpen;
         if (own)
         {

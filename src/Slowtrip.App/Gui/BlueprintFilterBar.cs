@@ -12,14 +12,14 @@ internal static unsafe class BlueprintFilterBar
 
     private static readonly (TextId Title, BlueprintTraits[] Traits)[] Groups =
     [
-        (TextId.BlueprintCategory, [BlueprintTraits.Car, BlueprintTraits.OffRoad, BlueprintTraits.Truck]),
+        (TextId.BlueprintCategory, [BlueprintTraits.Car, BlueprintTraits.OffRoad, BlueprintTraits.Van, BlueprintTraits.Truck, BlueprintTraits.Tractor, BlueprintTraits.Cycle, BlueprintTraits.Trailer]),
         (TextId.BlueprintMass, [BlueprintTraits.Light, BlueprintTraits.Heavy]),
         (TextId.BlueprintLayerDrivetrain, [BlueprintTraits.TwoWheel, BlueprintTraits.FourWheel, BlueprintTraits.DiffLock, BlueprintTraits.LowRange]),
         (TextId.BlueprintPartSuspension, [BlueprintTraits.Independent, BlueprintTraits.SolidAxle, BlueprintTraits.Bogie]),
         (TextId.BlueprintLayerEngine, [BlueprintTraits.Longitudinal, BlueprintTraits.Transverse, BlueprintTraits.Mid]),
         (TextId.BlueprintStructure, [BlueprintTraits.Unibody, BlueprintTraits.Ladder]),
         (TextId.BlueprintAxles, [BlueprintTraits.TwoAxles, BlueprintTraits.ThreeAxles, BlueprintTraits.ManyAxles]),
-        (TextId.BlueprintLayerEquipment, [BlueprintTraits.Winch, BlueprintTraits.RearSteer]),
+        (TextId.BlueprintLayerEquipment, [BlueprintTraits.Winch, BlueprintTraits.Hitch, BlueprintTraits.RearSteer, BlueprintTraits.Furnished, BlueprintTraits.Carrier]),
     ];
 
     private static readonly (TextId Name, BlueprintSort Sort)[] Sorts =
@@ -93,6 +93,8 @@ internal static unsafe class BlueprintFilterBar
         Quick(filter, BlueprintTraits.Winch, 1);
         Quick(filter, BlueprintTraits.OffRoad, 0);
         Quick(filter, BlueprintTraits.Truck, 1);
+        Quick(filter, BlueprintTraits.Hitch, 0);
+        Quick(filter, BlueprintTraits.Trailer, 1);
 
         if (BeginPanel(Panel.Filters, "###blueprint-filters"u8, underFilters, FiltersWidth))
         {
@@ -178,36 +180,18 @@ internal static unsafe class BlueprintFilterBar
             return false;
         }
 
-        width = UiTheme.Scaled(width);
-        at.X = MathF.Max(MathF.Round(at.X - (width * 0.5f)), UiTheme.Scaled(8f));
-        ImGui.SetNextWindowPos(at);
-        ImGui.SetNextWindowSize(new Vector2(width, 0f));
-        if (_appearing)
-        {
-            ImGui.SetNextWindowFocus(); // Over the list.
-            _appearing = false;
-        }
-
-        ImGui.PushStyleColor(ImGuiCol.WindowBg, BlueprintColors.Panel with { W = 0.97f });
-        ImGui.PushStyleColor(ImGuiCol.Border, BlueprintColors.Line with { W = 0.45f }); // Told apart from the list under it.
-        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(UiTheme.Scaled(12f)));
-        ImGui.PushStyleVar(ImGuiStyleVar.WindowBorderSize, 1f);
-        ImGui.Begin(id, BlueprintList.PanelFlags | ImGuiWindowFlags.AlwaysAutoResize);
+        BlueprintDropdown.Begin(id, at, width, _appearing);
+        _appearing = false;
         return true;
     }
 
     /// <param name="onButtons">The mouse is on the buttons that open the panels.</param>
     private static void EndPanel(bool onButtons)
     {
-        var min = ImGui.GetWindowPos();
-        if (ImGui.IsMouseClicked(ImGuiMouseButton.Left) && !onButtons && !ImGui.IsMouseHoveringRect(min, min + ImGui.GetWindowSize(), false))
+        if (BlueprintDropdown.End(onButtons))
         {
             _panel = Panel.None;
         }
-
-        ImGui.End();
-        ImGui.PopStyleVar(2);
-        ImGui.PopStyleColor(2);
     }
 
     private static void Quick(BlueprintFilter filter, BlueprintTraits trait, int index)

@@ -37,6 +37,7 @@
     { "side": "Front", "height": 1.22, "forward": 4, "pull": 115000, "cableLength": 40, "reelSpeed": 0.9 },
     { "side": "Rear", "height": 1.22, "forward": -3.2, "pull": 115000, "cableLength": 40, "reelSpeed": 0.9 }
   ],
+  "hitches": [{ "kind": "Hook", "height": 0.76, "forward": -3.33 }],
   "towPoints": [
     { "side": "Front", "height": 0.98, "forward": 4 },
     { "side": "Rear", "height": 0.98, "forward": -3.2 },

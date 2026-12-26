@@ -5,6 +5,7 @@ using Slowtrip.App.Localization;
 using Slowtrip.App.Vehicles;
 using Slowtrip.Gameplay.Characters;
 using Slowtrip.Gameplay.Geometry;
+using Slowtrip.Gameplay.Interaction;
 using Slowtrip.Physics;
 using Slowtrip.Render;
 using Slowtrip.Render.Lighting;
@@ -19,11 +20,22 @@ using Slowtrip.Sim.Courses;
 using Slowtrip.Sim.Interactables;
 using Slowtrip.Sim.Terrain;
 using Slowtrip.Vehicles;
+using Slowtrip.Vehicles.Definitions;
+using Slowtrip.Vehicles.Interiors;
 using Slowtrip.Vehicles.Parking;
 using Slowtrip.Vehicles.Refueling;
 using Slowtrip.Vehicles.Simulation;
 
 namespace Slowtrip.App;
+
+/// <summary>What the use key (E) does at the wheel, by priority: the first possible one is selected.</summary>
+public enum VehicleAction
+{
+    AttachTrailer,
+    Refuel,
+    Repair,
+    LoadCargo,
+}
 
 /// <summary>
 /// One loaded map: its simulation state (terrain, physics, vehicles, the player on foot), its GPU resources and its
@@ -36,6 +48,8 @@ public sealed class MapSession : IDisposable
     private const float MannequinInset = 1f; // Meters behind the spawn's front edge.
     private const float SlotMargin = 0.5f; // Around the largest vehicle, per side.
     private const float SpawnBorder = 2f; // Flat ground around the parking row.
+    private const float TrailerRowGap = 15f; // From the vehicles' row back to the trailers': room to reverse to one.
+    private const float CycleRowGap = TrailerRowGap; // From the trailers' row back to the cycles'.
     private const float MannequinSpace = 4f; // Flat ground ahead of the parking row, for the mannequin.
     private const float LabelLift = 1.1f; // Sign centre above the tallest vehicle's roof.
     private const float LabelTextHeight = 0.2f;
@@ -71,13 +85,27 @@ public sealed class MapSession : IDisposable
     ];
 
     private readonly Vector2[] _footprints;
+    private readonly Vector2[] _trailerFootprints;
+    private readonly Vector2[] _cycleFootprints;
     private readonly Vector2 _parkingSize;
+    private readonly Vector2 _trailerParkingSize;
+    private readonly Vector2 _cycleParkingSize;
     private readonly VehicleCatalog _catalog;
-    private readonly Vector3[] _labelAnchors;
+    private readonly Vector3[] _labelAnchors; // The motor vehicles', the cycles', then the trailers'.
     private readonly float _labelLift;
-    private readonly OrientedBox[] _boxes; // The vehicles', then those of each interactable.
+    private readonly float _trailerLabelLift;
+    private readonly float _cycleLabelLift;
+    private readonly OrientedBox[] _boxes; // The vehicles', the trailers', then those of each interactable.
     private readonly int[] _boxOwners; // Fleet index, for each of the vehicles'.
     private readonly int _vehicleBoxCount;
+    private readonly ColliderBox[] _targets; // Of the interior last asked for.
+    private readonly OrientedBox[] _targetBoxes;
+    private readonly int[] _targetOwners;
+    private float _carriedYaw;
+    private bool _fell;
+    private Vector3 _roomPosition; // Of the vehicle the player is inside, at the last step.
+    private Quaternion _roomRotation = Quaternion.Identity;
+    private readonly int _movingBoxCount; // With the trailers'.
     private readonly Interactable[] _interactables = []; // Lab map only: the World holds nothing but the spawn.
     private readonly CargoSite?[] _cargoSites = []; // Per interactable: its goods, null for those without.
     private readonly CourseMesh? _roadPaint;
@@ -91,20 +119,19 @@ public sealed class MapSession : IDisposable
     public MapSession(GpuContext gpu, in TerrainSettings settings, VehicleCatalog catalog)
     {
         var definitions = catalog.Definitions;
-        _footprints = new Vector2[definitions.Length];
-        for (var i = 0; i < definitions.Length; i++)
-        {
-            _footprints[i] = new Vector2(definitions[i].Chassis.Width, definitions[i].Chassis.Length);
-        }
-
+        var trailers = catalog.Trailers;
+        var cycles = catalog.Cycles;
+        _footprints = Array.ConvertAll(definitions, Footprint);
+        _trailerFootprints = Array.ConvertAll(trailers, Footprint);
+        _cycleFootprints = Array.ConvertAll(cycles, Footprint);
         _catalog = catalog;
-        _labelAnchors = new Vector3[definitions.Length];
-        foreach (var d in definitions)
-        {
-            _labelLift = MathF.Max(_labelLift, d.Chassis.OverallHeight + LabelLift);
-        }
-
+        _labelAnchors = new Vector3[definitions.Length + cycles.Length + trailers.Length];
+        _labelLift = definitions.Max(d => d.Chassis.OverallHeight) + LabelLift;
+        _trailerLabelLift = trailers.Max(d => d.Chassis.OverallHeight) + LabelLift;
+        _cycleLabelLift = cycles.Max(d => d.Chassis.OverallHeight) + LabelLift;
         _parkingSize = ParkingLayout.Measure(_footprints, SlotMargin);
+        _trailerParkingSize = ParkingLayout.Measure(_trailerFootprints, SlotMargin);
+        _cycleParkingSize = ParkingLayout.Measure(_cycleFootprints, SlotMargin);
         Map = new MapInstance(WithParking(settings));
         Physics = new PhysicsWorld();
         if (Map.Kind == MapKind.Lab)
@@ -135,18 +162,26 @@ public sealed class MapSession : IDisposable
 
         // Obstacles stand on the terrain: where there are some, the ground is found by a ray.
         _groundHeight = Course != null ? ProbeGround : Terrain.SampleHeight;
-        Fleet = new VehicleFleet(Physics, definitions, ParkingLayout.Create(_footprints, ParkingCenter(), SlotMargin), _groundHeight);
-        Fleet.MaxLitVehicles = SceneLights.MaxSpots / 2; // Two headlamps each.
+        Fleet = new VehicleFleet(Physics, definitions, ParkingLayout.Create(_footprints, ParkingCenter(), SlotMargin), _groundHeight,
+            trailers, ParkingLayout.Create(_trailerFootprints, TrailerParkingCenter(), SlotMargin),
+            cycles, ParkingLayout.Create(_cycleFootprints, CycleParkingCenter(), SlotMargin));
+        Fleet.MaxLitVehicles = (SceneLights.MaxSpots - 1) / 2; // Two headlamps each, and the flashlight.
         StartVehicleIndex = Math.Max(Fleet.IndexOf(VehicleCatalog.StartVehicleId), 0);
         Fleet.Select(StartVehicleIndex);
         var boxCount = 0;
         foreach (var vehicle in Fleet.Vehicles)
         {
-            boxCount += vehicle.Colliders.Length;
+            boxCount += vehicle.WalkColliders.Length;
         }
 
         _vehicleBoxCount = boxCount;
         _boxOwners = new int[boxCount];
+        foreach (var trailer in Fleet.Trailers)
+        {
+            boxCount += trailer.WalkColliders.Length + trailer.WalkwayCount;
+        }
+
+        _movingBoxCount = boxCount;
         for (var i = 0; i < _interactables.Length; i++)
         {
             _interactableBox[i] = boxCount;
@@ -156,17 +191,27 @@ public sealed class MapSession : IDisposable
         _boxes = new OrientedBox[boxCount];
         for (int v = 0, b = 0; v < Fleet.Vehicles.Length; v++)
         {
-            for (var c = 0; c < Fleet.Vehicles[v].Colliders.Length; c++)
+            for (var c = 0; c < Fleet.Vehicles[v].WalkColliders.Length; c++)
             {
                 _boxOwners[b++] = v;
             }
         }
 
+        var targets = 0;
+        foreach (var vehicle in Fleet.All)
+        {
+            targets = Math.Max(targets, vehicle.Interior?.MostTargets ?? 0);
+        }
+
+        _targets = new ColliderBox[targets];
+        _targetBoxes = new OrientedBox[targets];
+        _targetOwners = new int[targets];
         Pedestrian = new Pedestrian(new PedestrianSettings { Height = MannequinMesh.Height });
+        SetBounds();
 
         TerrainRenderer = new TerrainRenderer(gpu, Map.Terrain);
         var coneVertices = (Cones?.Bodies.Length ?? 0) * PropMeshBuilder.ConeVertexCount(ConeSegments);
-        PropRenderer = new PropRenderer(gpu, MannequinMesh.VertexCount + ((definitions.Length + 3) * PropMeshBuilder.BoxVertexCount) + _interactables.Sum(s => InteractableMesh.SolidVertices(s.Kind)) + _stationPaint.Sum(p => p.Indices.Length) + (_roadPaint?.Indices.Length ?? 0) + coneVertices);
+        PropRenderer = new PropRenderer(gpu, MannequinMesh.VertexCount + ((trailers.Length + cycles.Length + 6) * PropMeshBuilder.BoxVertexCount) + _interactables.Sum(s => InteractableMesh.SolidVertices(s.Kind)) + _stationPaint.Sum(p => p.Indices.Length) + (_roadPaint?.Indices.Length ?? 0) + coneVertices);
         if (_interactables.Length > 0)
         {
             ShellRenderer = new PropRenderer(gpu, _interactables.Sum(s => InteractableMesh.ShellVertices(s.Kind)), translucent: true);
@@ -196,14 +241,14 @@ public sealed class MapSession : IDisposable
     /// <summary>True while the player walks; false while they are at the wheel of <see cref="VehicleFleet.Active"/>.</summary>
     public bool OnFoot { get; private set; }
 
-    /// <summary>Collision boxes of every vehicle (<see cref="Vehicle.Colliders"/>), as of the last step on foot.</summary>
+    /// <summary>Boxes of every vehicle that stop people (<see cref="Vehicle.WalkColliders"/>), as of the last step on foot.</summary>
     public ReadOnlySpan<OrientedBox> VehicleBoxes => _boxes.AsSpan(0, _vehicleBoxCount);
 
     /// <summary>Fleet index of the vehicle each of <see cref="VehicleBoxes"/> belongs to.</summary>
     public ReadOnlySpan<int> VehicleBoxOwners => _boxOwners;
 
     /// <summary>Boxes of the <see cref="Interactables"/>, and of what stands with them.</summary>
-    public ReadOnlySpan<OrientedBox> InteractableBoxes => _boxes.AsSpan(_vehicleBoxCount);
+    public ReadOnlySpan<OrientedBox> InteractableBoxes => _boxes.AsSpan(_movingBoxCount);
 
     /// <summary>What the player can use on the map (Lab map only); empty elsewhere.</summary>
     public ReadOnlySpan<Interactable> Interactables => _interactables;
@@ -214,7 +259,7 @@ public sealed class MapSession : IDisposable
     /// <summary>Repairs made at a station so far.</summary>
     public int Repairs { get; private set; }
 
-    /// <summary>The player holds the use key: <see cref="UsableInteractable"/> works.</summary>
+    /// <summary>The player holds the use key: <see cref="SelectedInteractable"/> works.</summary>
     public bool UseHeld { get; set; }
 
     /// <summary>
@@ -264,22 +309,129 @@ public sealed class MapSession : IDisposable
     {
         Map.Tick(dt);
         UseInteractable(dt);
+        Fleet.Walker = OnFoot ? Pedestrian.Position : null;
         Fleet.Tick(dt);
+        if (Fleet.Driving && Fleet.Active.RiderFell)
+        {
+            ExitVehicle();
+            _fell = true;
+        }
+
         if (OnFoot)
         {
+            if (Inside >= 0)
+            {
+                CarryWith(Fleet.All[Inside].Body);
+            }
+
             UpdateVehicleBoxes();
             Pedestrian.Step(dt, _groundHeight, _boxes);
+            Inside = FindInside();
+            Pedestrian.KeepLow = Inside >= 0 && Fleet.All[Inside] is var around && around.Definition.Interior!.IsInAlcove(around.ToLocal(Pedestrian.Position));
+            NoteRoomPose();
         }
     }
 
-    /// <summary>Index of what the use key acts on now: the interactable in range of the driven vehicle (one with damage, for repairs), or -1. Nothing on foot.</summary>
-    public int UsableInteractable()
+    /// <summary>True once after a two-wheeler threw the player off: they are on foot beside it.</summary>
+    public bool TakeFall()
     {
-        for (var i = 0; i < _interactables.Length && !OnFoot && Fleet.Driving; i++)
+        var fell = _fell;
+        _fell = false;
+        return fell;
+    }
+
+    /// <summary>Index in <see cref="VehicleFleet.All"/> of the vehicle or trailer whose interior the player walks in, -1 for none.</summary>
+    public int Inside { get; private set; } = -1;
+
+    /// <summary>How far that vehicle has turned with the player in it since this was last read, radians: their view turns with it.</summary>
+    public float TakeCarriedYaw()
+    {
+        var yaw = _carriedYaw;
+        _carriedYaw = 0f;
+        return yaw;
+    }
+
+    /// <summary>
+    /// What the player on foot can point at on the doors and in the interior of <paramref name="index"/> in <see cref="VehicleFleet.All"/>, world space, as of
+    /// the last step; empty without an interior. Valid until the next call.
+    /// </summary>
+    /// <param name="owners">For each box, to give <see cref="Slowtrip.Vehicles.Interiors.VehicleInterior.UseOf"/>.</param>
+    /// <param name="background">First of those that only count when nothing before them is pointed at.</param>
+    public ReadOnlySpan<OrientedBox> InteriorTargets(int index, Vector3 eye, out ReadOnlySpan<int> owners, out int background)
+    {
+        owners = default;
+        background = 0;
+        if (index < 0 || Fleet.All[index] is not { Interior: { } interior } vehicle)
         {
-            ref readonly var station = ref _interactables[i];
-            var useful = station.Kind != InteractableKind.RepairStation || Fleet.Active.Damage > 0f;
-            if (useful && Fleet.Active.IsWithin(station.Range, station.Position))
+            return default;
+        }
+
+        var count = interior.Targets(index == Inside ? vehicle.ToLocal(eye) : null, _targets, _targetOwners, out background);
+        for (var i = 0; i < count; i++)
+        {
+            ref readonly var target = ref _targets[i];
+            _targetBoxes[i] = OrientedBox.FromBody(vehicle.Body.Position, vehicle.Body.Rotation, target.Center, target.HalfExtents) with { Rotation = vehicle.Body.Rotation * target.Rotation };
+        }
+
+        owners = _targetOwners.AsSpan(0, count);
+        return _targetBoxes.AsSpan(0, count);
+    }
+
+    /// <summary>The driver leaves the wheel for the room behind them; the vehicle freezes. False without an interior.</summary>
+    public bool GoToRear() => StandIn(Fleet.Active);
+
+    /// <summary>The player is on foot in the room of a vehicle or a trailer. False without an interior.</summary>
+    public bool StandIn(Vehicle vehicle)
+    {
+        if (vehicle.Definition.Interior is not { } room)
+        {
+            return false;
+        }
+
+        var index = Fleet.All.IndexOf(vehicle);
+        PlaceOnFoot(vehicle.Body.Position + Vector3.Transform(new Vector3(room.Standing.Offset, room.Floor, -room.Standing.Forward), vehicle.Body.Rotation));
+        Inside = index;
+        NoteRoomPose();
+        return true;
+    }
+
+    /// <summary>The player, in the room of a vehicle or a trailer, climbs into its raised bed. False when <paramref name="use"/> is not about one.</summary>
+    public bool ClimbIntoBed(Vehicle vehicle, InteriorUse use)
+    {
+        if (vehicle.Interior?.ClimbTo(use) is not { } bed)
+        {
+            return false;
+        }
+
+        Pedestrian.Place(vehicle.Body.Position + Vector3.Transform(bed, vehicle.Body.Rotation), low: true);
+        return true;
+    }
+
+    /// <summary>Index in <see cref="VehicleFleet.All"/> of a trailer people walk in, within <paramref name="range"/> of a point; -1 for none.</summary>
+    public int RoomyTrailerNear(Vector3 point, float range)
+    {
+        var trailers = Fleet.Trailers;
+        for (var i = 0; i < trailers.Length; i++)
+        {
+            if (trailers[i].Interior != null && trailers[i].IsWithin(range, point))
+            {
+                return Fleet.Vehicles.Length + i;
+            }
+        }
+
+        return -1;
+    }
+
+    private int FindInside()
+    {
+        if (Inside >= 0 && Fleet.All[Inside].Holds(Pedestrian.Position))
+        {
+            return Inside;
+        }
+
+        for (var i = 0; i < Fleet.All.Length; i++)
+        {
+            if (Fleet.All[i].Holds(Pedestrian.Position))
             {
                 return i;
             }
@@ -288,9 +440,140 @@ public sealed class MapSession : IDisposable
         return -1;
     }
 
+    private void NoteRoomPose()
+    {
+        if (Inside >= 0)
+        {
+            var room = Fleet.All[Inside].Body;
+            (_roomPosition, _roomRotation) = (room.Position, room.Rotation);
+        }
+    }
+
+    /// <summary>The vehicle the player stands in may have moved since the last step, or been put back on its wheels: they go along, and turn with it.</summary>
+    private void CarryWith(PhysicsBody room)
+    {
+        const float Farthest = 5f; // m: farther, it was put elsewhere. They stay.
+        var (position, rotation) = (_roomPosition, _roomRotation);
+        if (room.Position == position && room.Rotation == rotation)
+        {
+            return;
+        }
+
+        var turn = room.Rotation * Quaternion.Conjugate(rotation);
+        var feet = Pedestrian.Position;
+        var moved = room.Position + Vector3.Transform(feet - position, turn) - feet;
+        if (moved.LengthSquared() > Farthest * Farthest)
+        {
+            return;
+        }
+
+        Pedestrian.Carry(moved);
+        var ahead = Vector3.Transform(-Vector3.UnitZ, turn);
+        _carriedYaw += MathF.Atan2(-ahead.X, -ahead.Z);
+    }
+
+    /// <summary>What the use key can do for the driver now, bits of <see cref="VehicleAction"/>, and which it does.</summary>
+    public ActionSelector Actions { get; } = new();
+
+    /// <summary>What the use key does now; null for nothing.</summary>
+    public VehicleAction? SelectedAction => Actions.Current >= 0 ? (VehicleAction)Actions.Current : null;
+
+    /// <summary>Looks for what the driver can use where they are. Once a frame, before the steps. Nothing on foot.</summary>
+    public void UpdateActions()
+    {
+        if (OnFoot || !Fleet.Driving)
+        {
+            Actions.Clear();
+            return;
+        }
+
+        var possible = Fleet.TrailerNearby != null ? 1u << (int)VehicleAction.AttachTrailer : 0u;
+        for (var i = 0; i < _interactables.Length; i++)
+        {
+            possible |= IsUsable(i) ? 1u << (int)ActionOf(_interactables[i].Kind) : 0u;
+        }
+
+        Actions.Update(possible, UseHeld);
+    }
+
+    /// <summary>
+    /// Index of the interactable the selected action (<see cref="SelectedAction"/>) is for, or -1.
+    /// </summary>
+    public int SelectedInteractable() => SelectedAction is { } action ? InteractableFor(action) : -1;
+
+    /// <summary>Index of an interactable in range that <paramref name="action"/> is for, or -1.</summary>
+    public int InteractableFor(VehicleAction action)
+    {
+        if (Fleet.Active.IsPedalled)
+        {
+            return -1; // No tank, damage nor goods.
+        }
+
+        for (var i = 0; i < _interactables.Length; i++)
+        {
+            if (ActionOf(_interactables[i].Kind) == action && IsUsable(i))
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+
+    /// <summary>In range of the driven vehicle, with damage for repairs; for goods, in range of its trailer will do.</summary>
+    public bool IsUsable(int interactable)
+    {
+        if (OnFoot || !Fleet.Driving)
+        {
+            return false;
+        }
+
+        ref readonly var station = ref _interactables[interactable];
+        var vehicle = Fleet.Active;
+        var useful = station.Kind != InteractableKind.RepairStation || vehicle.Damage > 0f;
+        var within = vehicle.IsWithin(station.Range, station.Position);
+        if (_cargoSites[interactable] == null)
+        {
+            return useful && within;
+        }
+
+        return (within && vehicle.TakesGoods)
+            || (vehicle.Trailer is { } trailer && trailer.TakesGoods && (within || trailer.IsWithin(station.Range, station.Position)));
+    }
+
+    private static VehicleAction ActionOf(InteractableKind kind) => kind switch
+    {
+        InteractableKind.FuelPump => VehicleAction.Refuel,
+        InteractableKind.RepairStation => VehicleAction.Repair,
+        _ => VehicleAction.LoadCargo,
+    };
+
+    /// <summary>The pump runs by itself, asked for once (<see cref="StartRefuelling"/>), until the tank is full or the vehicle leaves.</summary>
+    public bool Refuelling { get; private set; }
+
+    /// <summary>Fills up without the use key held.</summary>
+    public void StartRefuelling() => Refuelling = InteractableFor(VehicleAction.Refuel) >= 0;
+
+    /// <summary>At a repair station in range.</summary>
+    public void RepairNow()
+    {
+        if (InteractableFor(VehicleAction.Repair) >= 0)
+        {
+            Fleet.Active.Repair();
+            Repairs++;
+        }
+    }
+
     private void UseInteractable(float dt)
     {
-        if (!UseHeld || UsableInteractable() is not (>= 0 and var index))
+        Refuelling &= InteractableFor(VehicleAction.Refuel) >= 0 && Fleet.Active.Fuel < Fleet.Active.Definition.Fuel.Capacity;
+        if (Refuelling)
+        {
+            FuelPump.Fill(Fleet.Active, dt);
+            return;
+        }
+
+        if (!UseHeld || SelectedInteractable() is not (>= 0 and var index))
         {
             return;
         }
@@ -301,8 +584,7 @@ public sealed class MapSession : IDisposable
                 FuelPump.Fill(Fleet.Active, dt);
                 break;
             case InteractableKind.RepairStation:
-                Fleet.Active.Repair();
-                Repairs++;
+                RepairNow();
                 break;
         }
     }
@@ -315,7 +597,15 @@ public sealed class MapSession : IDisposable
     {
         var vehicle = Fleet.Active;
         Fleet.Leave();
-        var feet = vehicle.Body.Position + Vector3.Transform(vehicle.Definition.DriverExitPoint(ExitClearance), vehicle.Body.Rotation);
+        var rotation = vehicle.Body.Rotation;
+        if (vehicle.IsCycle)
+        {
+            var ahead = Vector3.Transform(-Vector3.UnitZ, rotation);
+            rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.Atan2(-ahead.X, -ahead.Z)); // Lying down, its left side may be the sky.
+        }
+
+        var feet = vehicle.Body.Position + Vector3.Transform(vehicle.Definition.DriverExitPoint(ExitClearance), rotation);
+        feet = Pedestrian.KeepIn(feet);
         feet.Y = _groundHeight(feet.X, feet.Z);
         PlaceOnFoot(feet);
     }
@@ -326,6 +616,7 @@ public sealed class MapSession : IDisposable
         Fleet.Select(index);
         Fleet.Enter();
         OnFoot = false;
+        Inside = -1;
     }
 
     /// <summary>The player stands at <paramref name="feet"/>, falling from there if in the air; any driven vehicle freezes.</summary>
@@ -334,6 +625,8 @@ public sealed class MapSession : IDisposable
         Fleet.Leave();
         Pedestrian.Place(feet);
         OnFoot = true;
+        Inside = -1;
+        _carriedYaw = 0f;
         UpdateVehicleBoxes();
     }
 
@@ -346,6 +639,7 @@ public sealed class MapSession : IDisposable
         Map.Regenerate(WithParking(settings));
         Physics.ClearStatic();
         BuildStatics();
+        SetBounds();
         Fleet.ResetToParking();
         ResetCones();
         if (OnFoot)
@@ -366,6 +660,8 @@ public sealed class MapSession : IDisposable
         Fleet.Reset(StartVehicleIndex);
         Fleet.Enter();
         OnFoot = false;
+        Pedestrian.FlashlightOn = false;
+        Inside = -1;
         foreach (var site in _cargoSites)
         {
             site?.Reset();
@@ -460,9 +756,17 @@ public sealed class MapSession : IDisposable
     {
         var vehicles = Fleet.Vehicles;
         var maxWidth = Fleet.Parking.SlotSize.X - (2f * LabelSideMargin);
+        var maxCycleWidth = Fleet.CycleParking!.SlotSize.X - (2f * LabelSideMargin);
         for (var i = 0; i < vehicles.Length; i++)
         {
-            labels.Add(_labelAnchors[i], UiText.Text(_catalog.NameOf(vehicles[i].Definition)), LabelTextHeight, maxWidth);
+            labels.Add(_labelAnchors[i], UiText.Text(_catalog.NameOf(vehicles[i].Definition)), LabelTextHeight, vehicles[i].IsCycle ? maxCycleWidth : maxWidth);
+        }
+
+        var trailers = Fleet.Trailers;
+        maxWidth = Fleet.TrailerParking!.SlotSize.X - (2f * LabelSideMargin);
+        for (var i = 0; i < trailers.Length; i++)
+        {
+            labels.Add(_labelAnchors[vehicles.Length + i], UiText.Text(_catalog.NameOf(trailers[i].Definition)), LabelTextHeight, maxWidth);
         }
     }
 
@@ -480,15 +784,30 @@ public sealed class MapSession : IDisposable
     public void UpdateVehicleBoxes()
     {
         var b = 0;
-        foreach (var v in Fleet.Vehicles)
+        foreach (var v in Fleet.All)
         {
             var position = v.Body.Position;
             var rotation = v.Body.Rotation;
-            foreach (var collider in v.Colliders)
+            foreach (var collider in v.WalkColliders)
             {
-                _boxes[b++] = OrientedBox.FromBody(position, rotation, collider.Center, collider.HalfExtents);
+                _boxes[b++] = OrientedBox.FromBody(position, rotation, collider.Center, collider.HalfExtents) with { Rotation = rotation * collider.Rotation, Stairs = collider.Stairs };
+            }
+
+            for (var i = 0; i < v.WalkwayCount; i++)
+            {
+                var walkway = v.Walkway(i);
+                _boxes[b++] = OrientedBox.FromBody(position, rotation, walkway.Center, walkway.HalfExtents) with { Rotation = rotation * walkway.Rotation };
             }
         }
+    }
+
+    /// <summary>Vehicles that fall off the terrain come back, and the player on foot stops at its edge.</summary>
+    private void SetBounds()
+    {
+        const float WalkMargin = 0.5f; // m
+        var bounds = Terrain.Bounds;
+        Fleet.Bounds = bounds;
+        Pedestrian.Area = (bounds.Min + new Vector2(WalkMargin), bounds.Max - new Vector2(WalkMargin));
     }
 
     /// <summary>Collision of the terrain, the course's obstacles and the interactables, which are placed on that ground.</summary>
@@ -506,21 +825,62 @@ public sealed class MapSession : IDisposable
         }
     }
 
-    /// <summary>Grows the flat spawn rectangle to hold the parking row and the mannequin ahead of it.</summary>
+    /// <summary>Width and length on the ground, a trailer's drawbar or neck included.</summary>
+    private static Vector2 Footprint(VehicleDefinition d) => new(d.OverallWidth, d.Trailer?.OverallLength(d.Chassis) ?? d.Chassis.Length);
+
+    /// <summary>Grows the flat spawn rectangle to hold the parking rows and the mannequin ahead of them.</summary>
     private TerrainSettings WithParking(in TerrainSettings settings)
     {
-        var needed = new Vector2(_parkingSize.X + (2f * SpawnBorder), _parkingSize.Y + SpawnBorder + MannequinSpace);
+        var needed = new Vector2(
+            MathF.Max(MathF.Max(_parkingSize.X, _trailerParkingSize.X), _cycleParkingSize.X) + (2f * SpawnBorder),
+            _cycleParkingSize.Y + CycleRowGap + _trailerParkingSize.Y + TrailerRowGap + _parkingSize.Y + SpawnBorder + MannequinSpace);
         return settings with { SpawnSize = Vector2.Max(settings.SpawnSize, needed) };
     }
 
     /// <summary>Point of the Lab's flat ground, from the spawn's centre.</summary>
     private Vector3 OnLab(Vector2 offset) => new(Map.Spawn.Center.X + offset.X, TerrainSettings.LabGroundHeight, Map.Spawn.Center.Y + offset.Y);
 
-    /// <summary>Row centred in X, against the back (-Z) of the spawn.</summary>
-    private Vector2 ParkingCenter()
+    /// <summary>The cycles' row, centred in X, against the back (-Z) of the spawn.</summary>
+    private Vector2 CycleParkingCenter()
     {
         var spawn = Map.Spawn;
-        return new Vector2(spawn.Center.X, spawn.Min.Y + SpawnBorder + (_parkingSize.Y * 0.5f));
+        return new Vector2(spawn.Center.X, spawn.Min.Y + SpawnBorder + (_cycleParkingSize.Y * 0.5f));
+    }
+
+    /// <summary>The trailers' row, <see cref="CycleRowGap"/> ahead of the cycles'.</summary>
+    private Vector2 TrailerParkingCenter() =>
+        CycleParkingCenter() + new Vector2(0f, ((_cycleParkingSize.Y + _trailerParkingSize.Y) * 0.5f) + CycleRowGap);
+
+    /// <summary>The vehicles' row, <see cref="TrailerRowGap"/> ahead of the trailers'.</summary>
+    private Vector2 ParkingCenter() =>
+        TrailerParkingCenter() + new Vector2(0f, ((_trailerParkingSize.Y + _parkingSize.Y) * 0.5f) + TrailerRowGap);
+
+    /// <summary>The row of the trailers or of the cycles, painted like the vehicles', whose lines the terrain shader draws: it knows one row only.</summary>
+    private CourseMesh PaintSlots(ParkingLayout parking)
+    {
+        var slots = parking.SlotCenters;
+        var half = parking.SlotSize * 0.5f;
+        var paint = new GroundPaint(Terrain.SampleHeight(slots[0].X, slots[0].Y));
+        var ends = new Vector2(half.X, 0f);
+        const float HalfLine = TerrainView.SpawnLineWidth * 0.5f;
+        const float Lift = 0.015f; // Clear of the generated terrain's facets.
+        for (var i = 0; i <= slots.Length; i++)
+        {
+            var x = i < slots.Length ? slots[i].X + half.X : slots[^1].X - half.X;
+            paint.Line(new Vector2(x, slots[0].Y - half.Y - HalfLine), new Vector2(x, slots[0].Y + half.Y + HalfLine), GroundPaint.White, TerrainView.SpawnLineWidth, Lift);
+            if (i == slots.Length)
+            {
+                break;
+            }
+
+            for (var side = -1f; side <= 1f; side += 2f)
+            {
+                var middle = slots[i] + new Vector2(0f, side * half.Y);
+                paint.Line(middle - ends + new Vector2(HalfLine, 0f), middle + ends - new Vector2(HalfLine, 0f), GroundPaint.White, TerrainView.SpawnLineWidth, Lift);
+            }
+        }
+
+        return paint.Mesh;
     }
 
     /// <summary>
@@ -531,10 +891,9 @@ public sealed class MapSession : IDisposable
     {
         var s = Terrain.Settings;
         var slots = Fleet.Parking.SlotCenters;
-        for (var i = 0; i < slots.Length; i++)
-        {
-            _labelAnchors[i] = new Vector3(slots[i].X, Terrain.SampleHeight(slots[i].X, slots[i].Y) + _labelLift, slots[i].Y);
-        }
+        PlaceLabels(slots, _labelLift, _labelAnchors);
+        PlaceLabels(Fleet.CycleParking!.SlotCenters, _cycleLabelLift, _labelAnchors.AsSpan(slots.Length));
+        PlaceLabels(Fleet.TrailerParking!.SlotCenters, _trailerLabelLift, _labelAnchors.AsSpan(Fleet.Vehicles.Length));
 
         TerrainRenderer.View = TerrainRenderer.View with
         {
@@ -549,6 +908,8 @@ public sealed class MapSession : IDisposable
         };
 
         var builder = PropRenderer.BeginMesh();
+        builder.AddCourseMesh(PaintSlots(Fleet.TrailerParking!));
+        builder.AddCourseMesh(PaintSlots(Fleet.CycleParking!));
         MannequinMesh.Build(ref builder, Map.SpawnFrontPoint(MannequinInset), MannequinMesh.DefaultColor);
         var shell = ShellRenderer != null ? ShellRenderer.BeginMesh() : default;
         for (var i = 0; i < _interactables.Length; i++)
@@ -572,6 +933,14 @@ public sealed class MapSession : IDisposable
         PropRenderer.EndMesh(builder);
         _fixedVertices = builder.Count;
         _conesMoved = true;
+    }
+
+    private void PlaceLabels(ReadOnlySpan<Vector2> slots, float lift, Span<Vector3> anchors)
+    {
+        for (var i = 0; i < slots.Length; i++)
+        {
+            anchors[i] = new Vector3(slots[i].X, Terrain.SampleHeight(slots[i].X, slots[i].Y) + lift, slots[i].Y);
+        }
     }
 
     /// <summary>ABGR of a painted text color.</summary>

@@ -18,10 +18,13 @@ public readonly record struct PedestrianInput(Vector2 Move, float Yaw, bool Run,
 public sealed class Pedestrian
 {
     private const float VerticalEpsilon = 0.01f;
+    private const float OnTop = 0.9f; // Cosine: a contact on the top face of stairs, not on their edges.
+    private const float SteepestStairs = 0.35f; // Upright share of their normal.
 
     private Vector3 _previousPosition;
     private float _previousHeight;
     private bool _jumpRequested;
+    private Vector3 _carried;
 
     public Pedestrian(PedestrianSettings settings)
     {
@@ -47,15 +50,29 @@ public sealed class Pedestrian
 
     public float EyeHeight => Height - Settings.EyeBelowTop;
 
-    /// <summary>Puts the feet at <paramref name="feet"/>, at rest and standing; falls from there if in the air.</summary>
-    public void Place(Vector3 feet)
+    /// <summary>Their flashlight is in hand, switched on. Kept while they drive, when it lights nothing.</summary>
+    public bool FlashlightOn { get; set; }
+
+    /// <summary>No height to stand up where they are: crouched whatever the <see cref="Input"/>.</summary>
+    public bool KeepLow { get; set; }
+
+    /// <summary>World XZ rectangle they cannot leave, corner to corner; null for none.</summary>
+    public (Vector2 Min, Vector2 Max)? Area { get; set; }
+
+    /// <summary>Puts the feet at <paramref name="feet"/>, at rest and standing, or <see cref="KeepLow"/>; falls from there if in the air.</summary>
+    public void Place(Vector3 feet, bool low = false)
     {
-        Position = _previousPosition = feet;
+        KeepLow = low;
+        Position = _previousPosition = KeepIn(feet);
         Velocity = Vector3.Zero;
-        Height = _previousHeight = Settings.Height;
+        Height = _previousHeight = low ? Settings.CrouchHeight : Settings.Height;
         Grounded = false;
         _jumpRequested = false;
+        _carried = Vector3.Zero;
     }
+
+    /// <summary>What they stand in moved by <paramref name="displacement"/>: the next step takes them along.</summary>
+    public void Carry(Vector3 displacement) => _carried += displacement;
 
     /// <summary>Jumps on the next step, if standing on something then.</summary>
     public void RequestJump() => _jumpRequested = true;
@@ -76,7 +93,10 @@ public sealed class Pedestrian
         var s = Settings;
         _previousPosition = Position;
         _previousHeight = Height;
+        Position += _carried;
+        _carried = Vector3.Zero;
         var input = Input;
+        input = input with { Crouch = input.Crouch || KeepLow };
 
         Height = MoveTowards(Height, input.Crouch ? s.CrouchHeight : s.Height, s.CrouchRate * dt);
 
@@ -134,6 +154,8 @@ public sealed class Pedestrian
         var velocity3 = new Vector3(horizontal.X, vertical, horizontal.Y);
         var grounded = PushOut(ref feet, ref velocity3, obstacles);
 
+        feet = KeepIn(feet);
+
         // Terrain last: it always wins. Feet stay glued to it walking downhill.
         var terrain = groundHeight(feet.X, feet.Z);
         var snaps = wasGrounded && !grounded && velocity3.Y <= 0f && feet.Y - terrain <= s.StepHeight;
@@ -148,6 +170,10 @@ public sealed class Pedestrian
         Position = feet;
         Velocity = velocity3;
     }
+
+    /// <summary>The nearest point of <see cref="Area"/>, at the same height.</summary>
+    public Vector3 KeepIn(Vector3 feet) => Area is not { } area ? feet
+        : new Vector3(Math.Clamp(feet.X, area.Min.X, area.Max.X), feet.Y, Math.Clamp(feet.Z, area.Min.Y, area.Max.Y));
 
     /// <summary>
     /// Moves the body (a vertical capsule) out of every box it overlaps, and removes the velocity into
@@ -177,14 +203,21 @@ public sealed class Pedestrian
                     continue;
                 }
 
-                feet += normal * depth;
                 var into = Vector3.Dot(velocity, normal);
+                if (normal.Y >= (box.Stairs && Vector3.Dot(normal, box.Axis(1)) > OnTop ? SteepestStairs : minUp))
+                {
+                    // Something to stand on: it holds them up, and never makes them slide.
+                    feet.Y += depth / normal.Y;
+                    velocity.Y = into < 0f ? MathF.Min(velocity.Y - (into / normal.Y), 0f) : velocity.Y;
+                    supported = true;
+                    continue;
+                }
+
+                feet += normal * depth;
                 if (into < 0f)
                 {
                     velocity -= normal * into;
                 }
-
-                supported |= normal.Y >= minUp;
             }
         }
 

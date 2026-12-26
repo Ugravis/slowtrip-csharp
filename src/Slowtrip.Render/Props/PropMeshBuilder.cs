@@ -127,20 +127,27 @@ public ref struct PropMeshBuilder
     public static int RodVertexCount(int sides) => sides * 12;
 
     /// <summary>
-    /// Smooth, open tube of radius <paramref name="radius"/> swept along <paramref name="path"/>
+    /// Smooth tube of radius <paramref name="radius"/> swept along <paramref name="path"/>
     /// (at least two points). Rings follow the path with parallel transport, so a helix does not twist.
+    /// <paramref name="closed"/>: the path is flat and ends where it starts, a ring without a seam.
+    /// Open unless <paramref name="capped"/>: two flat ends more, <paramref name="sides"/> * 6 vertices.
     /// </summary>
-    public void AddTube(scoped ReadOnlySpan<Vector3> path, float radius, int sides, Vector3 color)
+    public void AddTube(scoped ReadOnlySpan<Vector3> path, float radius, int sides, Vector3 color, bool capped = false, bool closed = false)
     {
         var col = VertexPacking.PackUnorm(color, Alpha);
-        var tangent = Vector3.Normalize(path[1] - path[0]);
+        var tangent = Vector3.Normalize(path[1] - (closed ? path[^2] : path[0]));
         var u = Perpendicular(tangent);
         Span<Vector3> previous = stackalloc Vector3[sides];
         Span<Vector3> current = stackalloc Vector3[sides];
         Ring(path[0], tangent, u, radius, previous);
+        if (capped)
+        {
+            Cap(path[0], previous, path[1], color);
+        }
+
         for (var i = 1; i < path.Length; i++)
         {
-            var next = i + 1 < path.Length ? path[i + 1] : path[i];
+            var next = i + 1 < path.Length ? path[i + 1] : closed ? path[1] : path[i];
             var t = Vector3.Normalize(next - path[i - 1]);
             u = Vector3.Normalize(u - (t * Vector3.Dot(u, t))); // Parallel transport.
             Ring(path[i], t, u, radius, current);
@@ -151,6 +158,19 @@ public ref struct PropMeshBuilder
             }
 
             current.CopyTo(previous);
+        }
+
+        if (capped)
+        {
+            Cap(path[^1], previous, path[^2], color);
+        }
+    }
+
+    private void Cap(Vector3 center, scoped ReadOnlySpan<Vector3> ring, Vector3 inside, Vector3 color)
+    {
+        for (var k = 0; k < ring.Length; k++)
+        {
+            AddTriangle(center, ring[k], ring[(k + 1) % ring.Length], inside, color);
         }
     }
 
@@ -164,21 +184,7 @@ public ref struct PropMeshBuilder
         }
 
         ReadOnlySpan<Vector3> path = [a, b];
-        AddTube(path, radius, sides, color);
-        var t = Vector3.Normalize(axis);
-        var u = Perpendicular(t);
-        Span<Vector3> ring = stackalloc Vector3[sides];
-        Ring(a, t, u, radius, ring);
-        for (var k = 0; k < sides; k++)
-        {
-            AddTriangle(a, ring[k], ring[(k + 1) % sides], b, color);
-        }
-
-        Ring(b, t, u, radius, ring);
-        for (var k = 0; k < sides; k++)
-        {
-            AddTriangle(b, ring[(k + 1) % sides], ring[k], a, color);
-        }
+        AddTube(path, radius, sides, color, capped: true);
     }
 
     /// <summary>

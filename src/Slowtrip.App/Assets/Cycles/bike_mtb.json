@@ -1,0 +1,66 @@
+// Full-suspension trail bike: 29-inch wheels, 150 mm fork, 140 mm swingarm, wide flat bar, one chainring.
+{
+  "id": "bike_mtb",
+  "nameKey": "VehicleBikeMtb",
+  "mass": 14,
+  "chassis": {
+    "length": 1.95,
+    "width": 0.76,
+    "height": 1.08,
+    "collisionBottom": 0.34,
+    "centerOfMassHeight": 1.02,
+    "centerOfMassForward": -0.05,
+    "cabLength": 0.3,
+    "cabInset": 0,
+    "beltHeight": 0.8,
+    "ladderFrame": false,
+    "dragArea": 0.5
+  },
+  "cycle": {
+    "cornering": 0.68,
+    "maxLean": 23,
+    "hopHeight": 0.42,
+    "pedals": {
+      "power": 390,
+      "sprintPower": 1050,
+      "crankTorque": 110,
+      // 32-tooth ring, 7 sprockets.
+      "gears": [0.63, 0.83, 1.09, 1.43, 1.87, 2.45, 3.2],
+      "crank": { "height": 0.335, "forward": -0.165, "length": 0.17, "ringRadius": 0.068, "pedalOffset": 0.15 }
+    },
+    "frame": {
+      "headTop": { "height": 0.96, "forward": 0.29 },
+      "headBottom": { "height": 0.85, "forward": 0.341 },
+      "seatTop": { "height": 0.74, "forward": -0.28 },
+      "saddle": { "height": 0.98, "forward": -0.38 },
+      "tubeRadius": 0.03,
+      "suspensionFork": true,
+      "rearShock": true
+    },
+    "handlebar": { "height": 1.04, "forward": 0.29, "halfWidth": 0.38 }
+  },
+  "driver": {
+    "offset": 0, "seatHeight": 1.04, "seatForward": -0.34, "recline": -30, "floorHeight": 0.165, "pedalForward": 0.05,
+    "wheel": { "lockAngle": 42 }
+  },
+  "lights": {
+    "head": { "offset": 0, "height": 1.01, "forward": 0.32, "width": 0.06, "faceHeight": 0.035 },
+    "tail": { "offset": 0, "height": 0.88, "forward": -0.36, "width": 0.03, "faceHeight": 0.05 },
+    "headRange": 35, "headIntensity": 1.4
+  },
+  "axles": [
+    {
+      "forward": 0.605, "track": 0, "maxSteer": 42, "brakeTorque": 78,
+      "suspension": { "kind": "Independent", "spring": "Coil", "stiffness": 6000, "damping": 380, "travel": 0.15 },
+      "wheel": { "radius": 0.37, "width": 0.06, "inertia": 0.1, "rimRadius": 0.314 }
+    },
+    {
+      "forward": -0.605, "track": 0, "driven": true, "brakeTorque": 50, "handbrakeTorque": 70,
+      "suspension": { "kind": "Independent", "spring": "Coil", "stiffness": 7000, "damping": 420, "travel": 0.14 },
+      "wheel": { "radius": 0.37, "width": 0.06, "inertia": 0.11, "rimRadius": 0.314 }
+    }
+  ],
+  "handling": { "driftAngle": 24, "driftGrip": 0.5, "steerRate": 2.6, "steerReturnRate": 4, "steerTipShare": 0.95 },
+  "tire": { "friction": 1.05, "lateralStiffness": 11, "longitudinalStiffness": 11, "rollingResistance": 0.012, "ratedDeflection": 0.012, "treadDepth": 0.005,
+    "pressure": { "min": 0.9, "sand": 1.1, "rock": 1.4, "mud": 1.5, "gravel": 1.8, "road": 2.2, "max": 3 } }
+}

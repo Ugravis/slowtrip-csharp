@@ -26,6 +26,12 @@ public struct TireInput
 
     /// <summary>Share of the body's effective mass sideways at this contact, kg.</summary>
     public float SideMass;
+
+    /// <summary>
+    /// Most the contact patch damps at rest, N·s/m; 0 for no limit. A light trailer under a heavy load: damping made for the load
+    /// alone would throw the trailer from side to side at each step.
+    /// </summary>
+    public float MostPatchDamping;
 }
 
 /// <summary>A tire's grip coefficients at its current pressure on one kind of ground (see <see cref="TirePressure"/>).</summary>
@@ -108,6 +114,7 @@ public static class TireModel
         var limit = tire.Friction * load;
         var patchK = PatchStiffnessPerNewton * load;
         var patchC = 2f * PatchDampingRatio * MathF.Sqrt(patchK * load / Gravity);
+        patchC = input.MostPatchDamping > 0f ? MathF.Min(patchC, input.MostPatchDamping) : patchC;
         var speed = MathF.Sqrt((vx * vx) + (vy * vy));
         var blend = Math.Clamp((speed - StaticBelow) / (SlipAbove - StaticBelow), 0f, 1f);
         var fx = longitudinalForce;

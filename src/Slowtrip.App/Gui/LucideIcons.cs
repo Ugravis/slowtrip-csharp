@@ -93,6 +93,9 @@ public static unsafe class LucideIcons
     /// <summary>Light bulb: headlights.</summary>
     public static ReadOnlySpan<byte> Lightbulb => "\uE1C2"u8;
 
+    /// <summary>Hand torch: flashlight.</summary>
+    public static ReadOnlySpan<byte> Flashlight => "\uE0D3"u8;
+
     /// <summary>Camera with turning arrows: change view.</summary>
     public static ReadOnlySpan<byte> SwitchCamera => "\uE17C"u8;
 
@@ -110,6 +113,9 @@ public static unsafe class LucideIcons
 
     /// <summary>Gauge: tire pressure.</summary>
     public static ReadOnlySpan<byte> Gauge => "\uE1BF"u8;
+
+    /// <summary>Equilateral triangle (triangle): tow bar.</summary>
+    public static ReadOnlySpan<byte> Triangle => "\uE192"u8;
 
     /// <summary>Exclamation mark in a triangle (triangle-alert): damage.</summary>
     public static ReadOnlySpan<byte> TriangleAlert => "\uE193"u8;
@@ -132,8 +138,26 @@ public static unsafe class LucideIcons
     /// <summary>Infinity: a stock without limit.</summary>
     public static ReadOnlySpan<byte> Infinity => "\uE1E7"u8;
 
+    /// <summary>Two links of a chain (link-2): attach a trailer.</summary>
+    public static ReadOnlySpan<byte> Link => "\uE103"u8;
+
+    /// <summary>The same, crossed out (link-2-off): detach it.</summary>
+    public static ReadOnlySpan<byte> Unlink => "\uE104"u8;
+
+    /// <summary>Right-angled triangle (triangle-right): loading ramps.</summary>
+    public static ReadOnlySpan<byte> Ramp => "\uE4ED"u8;
+
+    /// <summary>Lasso: straps.</summary>
+    public static ReadOnlySpan<byte> Lasso => "\uE1CE"u8;
+
+    /// <summary>Shipping container: goods of a trailer.</summary>
+    public static ReadOnlySpan<byte> Container => "\uE4D5"u8;
+
     /// <summary>Drafting compass: blueprints.</summary>
     public static ReadOnlySpan<byte> DraftingCompass => "\uE527"u8;
+
+    /// <summary>Painter's palette: the themes of the blueprints.</summary>
+    public static ReadOnlySpan<byte> Palette => "\uE1DD"u8;
 
     /// <summary>Corners of a frame (maximize): full screen.</summary>
     public static ReadOnlySpan<byte> Maximize => "\uE112"u8;

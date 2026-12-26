@@ -1,0 +1,117 @@
+// Litre superbike: four cylinders across the frame, upside-down fork, single shock on a long swingarm, wide slicks, clip-on bars.
+{
+  "id": "moto_road",
+  "nameKey": "VehicleMotoRoad",
+  "mass": 200,
+  "chassis": {
+    "length": 2.1,
+    "width": 0.72,
+    "height": 1.14,
+    "collisionBottom": 0.2,
+    "centerOfMassHeight": 0.66,
+    "centerOfMassForward": 0.02,
+    "cabLength": 0.3,
+    "cabInset": 0,
+    "beltHeight": 0.76,
+    "ladderFrame": false,
+    "dragArea": 0.37
+  },
+  "cycle": {
+    "cornering": 1.5,
+    "maxLean": 45,
+    "restLean": 9,
+    "motor": {
+      "stance": "Tuck",
+      "pivot": { "height": 0.42, "forward": -0.26 },
+      "pegs": { "height": 0.38, "forward": -0.34 },
+      "pegOffset": 0.2,
+      "castWheels": true,
+      "discRadius": 0.16,
+      "panels": [
+        // Nose and screen, the two sides, tail.
+        { "height": 0.86, "forward": 0.6, "length": 0.3, "width": 0.34, "thickness": 0.24 },
+        { "height": 1.04, "forward": 0.55, "length": 0.18, "width": 0.24, "thickness": 0.12 },
+        { "offset": -0.24, "height": 0.56, "forward": 0.22, "length": 0.56, "width": 0.03, "thickness": 0.46 },
+        { "offset": 0.24, "height": 0.56, "forward": 0.22, "length": 0.56, "width": 0.03, "thickness": 0.46 },
+        { "height": 0.87, "forward": -0.66, "length": 0.4, "width": 0.18, "thickness": 0.1 }
+      ]
+    },
+    "frame": {
+      "headTop": { "height": 0.95, "forward": 0.413 },
+      "headBottom": { "height": 0.8, "forward": 0.48 },
+      "seatTop": { "height": 0.74, "forward": -0.3 },
+      "saddle": { "height": 0.83, "forward": -0.32 },
+      "tubeRadius": 0.045,
+      "suspensionFork": true,
+      "rearShock": true
+    },
+    "handlebar": { "height": 0.93, "forward": 0.44, "halfWidth": 0.34 }
+  },
+  "driver": {
+    "offset": 0, "seatHeight": 0.88, "seatForward": -0.3, "recline": -34, "floorHeight": 0.3, "pedalForward": 0,
+    "wheel": { "lockAngle": 34 }
+  },
+  "lights": {
+    "head": { "offset": 0, "height": 0.84, "forward": 0.76, "width": 0.22, "faceHeight": 0.05 },
+    "tail": { "offset": 0, "height": 0.88, "forward": -0.87, "width": 0.12, "faceHeight": 0.03 },
+    "headRange": 60
+  },
+  "axles": [
+    // Two discs at the front: most of the braking.
+    {
+      "forward": 0.7275, "track": 0, "maxSteer": 34, "brakeTorque": 270,
+      "suspension": { "kind": "Independent", "spring": "Coil", "stiffness": 19000, "damping": 1250, "travel": 0.12 },
+      "wheel": { "radius": 0.31, "width": 0.12, "inertia": 0.25, "rimRadius": 0.216 }
+    },
+    {
+      "forward": -0.7275, "track": 0, "driven": true, "brakeTorque": 110, "handbrakeTorque": 220,
+      "suspension": { "kind": "Independent", "spring": "Coil", "stiffness": 19000, "damping": 1300, "travel": 0.14 },
+      "wheel": { "radius": 0.32, "width": 0.18, "inertia": 0.35, "rimRadius": 0.216 }
+    }
+  ],
+  // What it gives without insisting: 80 of its 113 N·m; the boost gives the rest, 150 kW. Quickshifter, close ratios, dry clutch.
+  "powertrain": {
+    "maxTorque": 80,
+    "peakTorqueRpm": 11000,
+    "idleRpm": 1300,
+    "maxRpm": 14500,
+    "engineInertia": 0.012,
+    "gears": [2.45, 1.95, 1.62, 1.36, 1.16, 1.0],
+    "reverseGear": 2.45,
+    "finalDrive": 4.95,
+    "shiftUpRpm": 13300,
+    "shiftDownRpm": 7000,
+    "converterStallRatio": 1.1,
+    "stallRpm": 6000,
+    "efficiency": 0.92,
+    "shiftDuration": 0.08
+  },
+  "boost": { "torque": 1.41 },
+  "engine": {
+    "layout": "Longitudinal",
+    "block": { "height": 0.47, "forward": 0.13, "length": 0.36, "width": 0.42, "thickness": 0.42 },
+    "bay": { "height": 0.47, "forward": 0.05, "length": 0.62, "width": 0.45, "thickness": 0.5 },
+    "radiator": { "height": 0.58, "forward": 0.36, "length": 0.04, "width": 0.34, "thickness": 0.26 },
+    "battery": { "height": 0.7, "forward": -0.2, "length": 0.12, "width": 0.08, "thickness": 0.1 },
+    "exhaust": {
+      "radius": 0.025, "mufflerAfter": 3, "mufflerLength": 0.24, "mufflerRadius": 0.05,
+      "path": [
+        { "offset": 0.08, "height": 0.4, "forward": 0.32 },
+        { "offset": 0.08, "height": 0.2, "forward": 0.22 },
+        { "offset": 0.1, "height": 0.19, "forward": -0.25 },
+        { "offset": 0.17, "height": 0.3, "forward": -0.45 },
+        { "offset": 0.2, "height": 0.45, "forward": -0.8 }
+      ]
+    }
+  },
+  "fuel": {
+    "capacity": 16,
+    "idleRate": 1,
+    "perKilowattHour": 0.35,
+    "filler": { "offset": 0, "height": 0.92, "forward": 0.08 },
+    "tanks": [{ "height": 0.84, "forward": 0.08, "length": 0.4, "width": 0.28, "thickness": 0.15 }]
+  },
+  "handling": { "driftAngle": 20, "driftGrip": 0.55, "steerRate": 3.6, "steerReturnRate": 5, "steerTipShare": 0.95 },
+  "tire": { "friction": 1.6, "lateralStiffness": 16, "longitudinalStiffness": 14, "rollingResistance": 0.013, "ratedDeflection": 0.012, "treadDepth": 0.003,
+    "pressure": { "min": 1.4, "sand": 1.5, "rock": 1.8, "mud": 1.8, "gravel": 2, "road": 2.5, "max": 3.2 } }
+}

@@ -58,7 +58,7 @@ public static unsafe class WinchHud
     private const float ButtonPadding = 8f;
     private const float BlinkHz = 3f;
 
-    private const uint BrakeOnU32 = 0xFF3A47C0u; // The vehicle panel's parking brake red (#C0473A), ABGR.
+    internal const uint BrakeOnU32 = 0xFF3A47C0u; // The vehicle panel's parking brake red (#C0473A), ABGR.
     private const uint HookedU32 = 0xFF1A7AF2u; // Winches of others: the orange of the straps (#F27A1A).
     private const uint HookedHeadU32 = 0x331A7AF2u;
     private const uint LowU32 = 0xFF80DE4Au; // Pull, from nothing (#4ADE80)...
@@ -68,8 +68,11 @@ public static unsafe class WinchHud
     /// <summary>Screen y of the panel's top, as last drawn.</summary>
     public static float Top { get; private set; }
 
+    /// <summary>What blinks is lit now.</summary>
+    internal static bool BlinkOn => (ImGui.GetTime() * BlinkHz * 2.0 % 2.0) < 1.0;
+
     /// <summary>Of an <see cref="ActionButton"/>, px.</summary>
-    private static float ButtonHeight => ControlsList.CapHeight() + UiTheme.Scaled(ButtonPadding);
+    internal static float ButtonHeight => ControlsList.CapHeight() + UiTheme.Scaled(ButtonPadding);
 
     /// <param name="pulling">The player pulls on the cables: a hooked vehicle's parking brake blinks.</param>
     /// <param name="bottom">Screen y the panel stands on.</param>
@@ -135,7 +138,7 @@ public static unsafe class WinchHud
         var right = min.X + width - padding;
         var y = min.Y + padding;
         ImGui.SetCursorScreenPos(new Vector2(left, y));
-        var side = winch.Definition.Side == VehicleSide.Front ? TextId.WinchFront : TextId.WinchRear;
+        var side = winch.Vehicle.IsTrailer ? TextId.WinchTrailer : winch.Definition.Side == VehicleSide.Front ? TextId.WinchFront : TextId.WinchRear;
         if (hooked)
         {
             draw.AddRectFilled(min, new Vector2(min.X + width, y + row + (gap * 0.5f)), HookedHeadU32, UiTheme.Scaled(5f), ImDrawFlags.RoundCornersTop);
@@ -163,8 +166,7 @@ public static unsafe class WinchHud
         if ((hooked ? winch.Vehicle : winch.Target.Vehicle) is { } vehicle)
         {
             var light = UiTheme.Scaled(LightSize);
-            var blinkOn = (ImGui.GetTime() * BlinkHz * 2.0 % 2.0) < 1.0;
-            var lit = vehicle.HandbrakeEngaged && (!pulling || !panel.IsSelected(index) || blinkOn);
+            var lit = vehicle.HandbrakeEngaged && (!pulling || !panel.IsSelected(index) || BlinkOn);
             ImGui.SetCursorScreenPos(new Vector2(right - light, y + MathF.Round((row - light) * 0.5f)));
             if (VehicleHud.Light("##brake"u8, "P"u8, lit ? BrakeOnU32 : 0u, light, UiText.Text(TextId.WinchTargetHandbrake)))
             {
@@ -190,7 +192,7 @@ public static unsafe class WinchHud
     }
 
     /// <summary>A pull in kN, written into <paramref name="buffer"/>.</summary>
-    private static ReadOnlySpan<byte> Load(Span<byte> buffer, float newtons)
+    internal static ReadOnlySpan<byte> Load(Span<byte> buffer, float newtons)
     {
         var load = newtons / 1000f;
         int length;
@@ -244,7 +246,7 @@ public static unsafe class WinchHud
     }
 
     /// <summary>Returns its width.</summary>
-    private static float Text(ImDrawListPtr draw, Vector2 at, ReadOnlySpan<byte> text, uint color, bool alignRight)
+    internal static float Text(ImDrawListPtr draw, Vector2 at, ReadOnlySpan<byte> text, uint color, bool alignRight)
     {
         fixed (byte* p = text)
         {
@@ -255,7 +257,7 @@ public static unsafe class WinchHud
     }
 
     /// <summary>Button showing its key, if any, both centred; true when clicked, <paramref name="held"/> while pressed.</summary>
-    private static bool ActionButton(ReadOnlySpan<byte> id, Vector2 min, Vector2 size, ReadOnlySpan<byte> keys, TextId label, bool enabled, out bool held)
+    internal static bool ActionButton(ReadOnlySpan<byte> id, Vector2 min, Vector2 size, ReadOnlySpan<byte> keys, TextId label, bool enabled, out bool held)
     {
         var draw = ImGui.GetWindowDrawList();
         var text = UiText.Text(label);

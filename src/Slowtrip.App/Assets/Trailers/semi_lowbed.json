@@ -1,0 +1,45 @@
+// Gooseneck low-loader: its floor close to the ground on small wheels, three air-sprung axles, ramps folded up at the rear, two fixed ones up to the neck. For a high fifth wheel.
+{
+  "id": "semi_lowbed",
+  "nameKey": "TrailerSemiLowbed",
+  "mass": 9800,
+  "chassis": {
+    "length": 13.3, "width": 2.54, "collisionBottom": 0.68, "bodyForward": 2.81,
+    "centerOfMassHeight": 0.75, "centerOfMassForward": 2.0,
+    "beltHeight": 0.88, "height": 1.75,
+    "neck": { "length": 3.97, "bottom": 1.3, "top": 1.53 },
+    // A low headboard at the front of the neck.
+    "boxes": [{ "length": 0.08, "width": 2.4, "bottom": 1.53, "top": 1.95, "forward": 9.42 }],
+    "ladderFrame": true, "dragArea": 3.5
+  },
+  "trailer": {
+    "coupling": "HighKingpin", "couplerHeight": 1.3, "couplerForward": 8.15, "body": "Deck",
+    "legs": { "offset": 0.95, "forward": 5.85, "raisedHeight": 0.32, "top": 1.3 },
+    "deck": {
+      "maxWeight": 40000, "neckRampLength": 1.9,
+      "ramps": { "stow": "Upright", "length": 3.0, "width": 0.8, "offset": 0.86, "thickness": 0.08 }
+    }
+  },
+  "lights": { "tail": { "offset": 1.05, "height": 0.6, "forward": -3.845, "width": 0.32 } },
+  "winches": [{ "side": "Rear", "height": 1.71, "forward": 9.15, "pull": 150000, "cableLength": 35, "reelSpeed": 0.6 }],
+  "towPoints": [{ "side": "Rear", "height": 0.78, "forward": -3.84 }],
+  "axles": [
+    {
+      "forward": 1.37, "track": 2.0, "brakeTorque": 9500, "handbrakeTorque": 8000, "ratedLoad": 11000,
+      "suspension": { "kind": "SolidAxle", "spring": "Air", "stiffness": 160000, "damping": 13000, "travel": 0.14, "rollCenterHeight": 0.6, "springTrack": 0.95, "antiRoll": 200000 },
+      "wheel": { "radius": 0.4, "width": 0.5, "inertia": 14, "rimRadius": 0.23 }
+    },
+    {
+      "forward": 0, "track": 2.0, "brakeTorque": 9500, "handbrakeTorque": 8000, "ratedLoad": 11000,
+      "suspension": { "kind": "SolidAxle", "spring": "Air", "stiffness": 160000, "damping": 13000, "travel": 0.14, "rollCenterHeight": 0.6, "springTrack": 0.95, "antiRoll": 200000 },
+      "wheel": { "radius": 0.4, "width": 0.5, "inertia": 14, "rimRadius": 0.23 }
+    },
+    {
+      "forward": -1.37, "track": 2.0, "brakeTorque": 9500, "handbrakeTorque": 8000, "ratedLoad": 11000,
+      "suspension": { "kind": "SolidAxle", "spring": "Air", "stiffness": 160000, "damping": 13000, "travel": 0.14, "rollCenterHeight": 0.6, "springTrack": 0.95, "antiRoll": 200000 },
+      "wheel": { "radius": 0.4, "width": 0.5, "inertia": 14, "rimRadius": 0.23 }
+    }
+  ],
+  "handling": { "rollAssist": 0.5 },
+  "tire": { "lateralStiffness": 20, "ratedDeflection": 0.03, "treadDepth": 0.012 }
+}

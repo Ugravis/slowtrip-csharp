@@ -24,6 +24,14 @@ public readonly struct UnderbodyPart
 
     public const float BogiePivotHeight = 0.13f; // Underside of a bogie's leaf pack over its pivot, above the wheel centres at ride height.
 
+    public const float AirBagBehind = 0.3f; // An air bag stands on its arm, past the axle...
+    public const float AirBagRadius = 0.13f;
+    public const float AirArmDrop = 0.09f; // ...which passes under the axle.
+
+    public const float TorsionArm = 0.17f; // Rubber torsion: the wheels trail this far behind their tube...
+    public const float TorsionLift = 0.06f; // ...fixed under the body, this far above the wheel centres at ride height.
+    public const float TorsionTube = 0.045f; // Half its section.
+
     /// <summary>Axles and links of a heavy vehicle, against those of a pickup: as its wheels.</summary>
     public static float Scale(WheelDefinition wheel) => MathF.Max(wheel.Radius / 0.46f, 1f);
 
@@ -49,7 +57,7 @@ public readonly struct UnderbodyPart
     public static UnderbodyPart[] Build(VehicleDefinition d, ReadOnlySpan<WheelLayout> layout)
     {
         var parts = new List<UnderbodyPart>();
-        for (var a = 0; a < d.Axles.Length; a++)
+        for (var a = 0; d.Cycle == null && a < d.Axles.Length; a++) // Nothing between the wheels of a bicycle.
         {
             var axle = d.Axles[a];
             ref readonly var wheel = ref layout[a * 2];
@@ -57,6 +65,10 @@ public readonly struct UnderbodyPart
             if (axle.Suspension.IsBeam)
             {
                 AddSolidAxle(parts, d, a, droop, droop + wheel.StaticCompression);
+            }
+            else if (axle.Suspension.Spring == SpringKind.RubberTorsion)
+            {
+                AddTrailingArms(parts, axle, a, droop, wheel.StaticCompression);
             }
             else
             {
@@ -120,6 +132,27 @@ public readonly struct UnderbodyPart
             });
         }
     }
+
+    /// <summary>The arms of a rubber torsion axle, half way from the tube to the wheels. The tube itself is part of the body.</summary>
+    private static void AddTrailingArms(List<UnderbodyPart> parts, AxleDefinition axle, int index, float droop, float staticCompression)
+    {
+        const float Follow = 0.5f;
+        for (var side = -1f; side <= 1f; side += 2f)
+        {
+            parts.Add(new UnderbodyPart
+            {
+                Axle = index,
+                Center = new Vector3(side * TorsionTubeHalfLength(axle), droop + (staticCompression * (1f - Follow)) + (TorsionLift * 0.5f), -axle.Forward - (TorsionArm * 0.5f)),
+                Radius = LinkRadius,
+                HalfWidth = 0.02f,
+                Left = side < 0f ? Follow : 0f,
+                Right = side < 0f ? 0f : Follow,
+            });
+        }
+    }
+
+    /// <summary>From the centreline to the arms, just inboard of the wheels.</summary>
+    public static float TorsionTubeHalfLength(AxleDefinition axle) => ((axle.Track - axle.Wheel.Width) * 0.5f) - 0.03f;
 
     private static void AddWishbones(List<UnderbodyPart> parts, AxleDefinition axle, int index, float droop, float staticCompression)
     {

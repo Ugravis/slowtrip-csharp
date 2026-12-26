@@ -31,17 +31,43 @@ public sealed record VehicleDefinition
     /// <summary>Front to rear.</summary>
     public required AxleDefinition[] Axles { get; init; }
 
-    public required PowertrainDefinition Powertrain { get; init; }
+    /// <summary>Required, like the engine, the fuel, the cargo box and the durability, unless this is a <see cref="Trailer"/> or a <see cref="Cycle"/>.</summary>
+    public PowertrainDefinition Powertrain { get; set; } = PowertrainDefinition.None;
 
     /// <summary>Looks only: the performance is in <see cref="Powertrain"/>.</summary>
-    public required EngineDefinition Engine { get; init; }
+    public EngineDefinition Engine { get; set; } = EngineDefinition.None;
 
-    public required FuelDefinition Fuel { get; init; }
+    public FuelDefinition Fuel { get; set; } = FuelDefinition.None;
 
-    public required CargoDefinition Cargo { get; init; }
+    /// <summary><see cref="CargoDefinition.None"/> for a trailer that carries no goods.</summary>
+    public CargoDefinition Cargo { get; set; } = CargoDefinition.None;
 
     /// <summary>Damage points the vehicle takes before its engine breaks. A given hit costs the same points to all: the sturdier, the more.</summary>
-    public required float Durability { get; init; }
+    public float Durability { get; init; }
+
+    /// <summary>Set for a trailer, null for a vehicle that drives.</summary>
+    public TrailerDefinition? Trailer { get; init; }
+
+    /// <summary>Set for a two-wheeler, bicycle or motorcycle: it has a rider. Null for others.</summary>
+    public CycleDefinition? Cycle { get; init; }
+
+    /// <summary>More torque on demand; null without.</summary>
+    public BoostDefinition? Boost { get; init; }
+
+    /// <summary>It has an engine, and what goes with it: fuel, ignition, damage. Neither a trailer nor a bicycle does.</summary>
+    public bool HasEngine => Trailer == null && Cycle?.Pedals == null;
+
+    /// <summary>Most the engine gives, its boost included, N·m.</summary>
+    public float PeakTorque => Powertrain.MaxTorque * (Boost?.Torque ?? 1f);
+
+    /// <summary>Hits wear its engine, up to breaking it. Not a two-wheeler's: they throw its rider.</summary>
+    public bool TakesDamage => HasEngine && Cycle == null;
+
+    /// <summary>What it weighs without goods, as simulated: with the rider of a two-wheeler, kg.</summary>
+    public float RunningMass => Mass + (Cycle?.RiderMass ?? 0f);
+
+    /// <summary>What it tows trailers with; none by default.</summary>
+    public HitchDefinition[] Hitches { get; set; } = [];
 
     /// <summary>Driver-selectable driveline options; none fitted by default.</summary>
     public DrivelineDefinition Driveline { get; set; } = new();
@@ -51,6 +77,9 @@ public sealed record VehicleDefinition
     public required LightsDefinition Lights { get; init; }
 
     public DriverDefinition Driver { get; set; } = new();
+
+    /// <summary>Set for a body people walk in, null for one that is all driver's seat.</summary>
+    public InteriorDefinition? Interior { get; init; }
 
     public HandlingDefinition Handling { get; set; } = new();
 
@@ -62,14 +91,76 @@ public sealed record VehicleDefinition
 
     public int WheelCount => Axles.Length * 2;
 
-    /// <summary>Top of the ladder frame's rails, where the body sits: 0.25 m over the front wheel centres at ride height.</summary>
-    public float FrameTop => Axles[0].Wheel.Radius + 0.25f;
+    /// <summary>
+    /// Top of the ladder frame's rails, where the body sits: 0.25 m over the front wheel centres at ride height. A trailer's
+    /// is where its body is, or right under the floor of the room it carries.
+    /// </summary>
+    public float FrameTop => Trailer != null ? (Interior != null ? Interior.Floor - FloorUnderside : Chassis.CollisionBottom) : Axles[0].Wheel.Radius + 0.25f;
 
-    /// <summary>Bottom of the bodywork as it looks: on its frame, or down to <see cref="ChassisDefinition.CollisionBottom"/> without one.</summary>
-    public float BodyBottom => Chassis.LadderFrame ? FrameTop : Chassis.CollisionBottom;
+    /// <summary>Underside of the rails. Deeper under a trailer, down to 0.3 m over its wheel centres.</summary>
+    public float FrameBottom => Trailer != null ? MathF.Min(FrameTop - 0.08f, Axles[0].Wheel.Radius + 0.3f) : FrameTop - 0.11f;
+
+    private const float FloorUnderside = InteriorDefinition.FloorThickness + 0.002f; // Hidden, so that the two do not flicker.
+
+    /// <summary>
+    /// Top of the frame as drawn: <see cref="FrameTop"/>, or in a body that comes down around it, just under the driver's floor. That of a
+    /// van carries its floor.
+    /// </summary>
+    public float RailsTop => Chassis.LadderFrame || Trailer != null ? FrameTop
+        : Category == VehicleCategory.Van ? Driver.FloorHeight - FloorUnderside
+        : MathF.Min(FrameTop, Driver.FloorHeight - 0.01f);
+
+    /// <summary>Dev visual: top of the coil springs, in towers a little above the rails; beside them under the floor of a van.</summary>
+    public float SpringTop => Category == VehicleCategory.Van ? RailsTop - 0.03f : FrameTop + 0.12f;
+
+    public float RailsBottom => Chassis.LadderFrame || Trailer != null ? FrameBottom : RailsTop - 0.1f;
+
+    /// <summary>It carries goods.</summary>
+    public bool HasCargo => Cargo.MaxWeight > 0;
+
+    /// <summary>Goods go in and out of it at depots and camps: not those of a tank, for now.</summary>
+    public bool LoadsGoods => HasCargo && Cargo.Liquid == null;
+
+    /// <summary>Its bodywork is one volume around a room or a van's hold.</summary>
+    public bool IsOneVolume => Category == VehicleCategory.Van || Interior != null;
+
+    /// <summary>Bottom of the bodywork as it looks: on its frame, or down to <see cref="ChassisDefinition.CollisionBottom"/> around it, without one or with a room on it.</summary>
+    public float BodyBottom => Chassis.LadderFrame && Interior == null ? FrameTop : Chassis.CollisionBottom;
+
+    /// <summary>Bottom of its front end: that of the <see cref="ChassisDefinition.Neck"/> if it has one.</summary>
+    public float NoseBottom => Chassis.Neck?.Bottom ?? BodyBottom;
+
+    /// <summary>Width on the ground, wheels included.</summary>
+    public float OverallWidth
+    {
+        get
+        {
+            var width = Chassis.Width;
+            foreach (var axle in Axles)
+            {
+                width = MathF.Max(width, axle.Track + axle.Wheel.Width);
+            }
+
+            return width;
+        }
+    }
 
     /// <summary>Distance from the centreline to the cab's side windows.</summary>
     public float CabHalfWidth => (Chassis.Width * 0.5f) - Chassis.CabInset;
+
+    /// <summary>What broad sort of vehicle it is.</summary>
+    public VehicleCategory Category => Trailer != null ? VehicleCategory.Trailer
+        : Cycle != null ? (Cycle.Motor != null ? VehicleCategory.Motorcycle : VehicleCategory.Cycle)
+        : Array.Exists(Hitches, h => h.Kind.IsFifthWheel()) ? VehicleCategory.Tractor
+        : Mass >= HeavyMass ? VehicleCategory.Truck
+        : !Chassis.LadderFrame && Chassis.Height >= VanHeight ? VehicleCategory.Van
+        : Chassis.LadderFrame ? VehicleCategory.Pickup
+        : VehicleCategory.Car;
+
+    /// <summary>From there on, kg, it is a truck: the limit of a car licence.</summary>
+    public const float HeavyMass = 3500f;
+
+    private const float VanHeight = 2.2f; // m.
 
     /// <summary>Distance between the frontmost and the rearmost axle.</summary>
     public float Wheelbase => Axles[0].Forward - Axles[^1].Forward;
@@ -98,7 +189,7 @@ public sealed record VehicleDefinition
     }
 
     /// <summary>The engine drives this axle, always or once four-wheel drive is engaged: it has a differential.</summary>
-    public bool HasDifferential(int axle) => Axles[axle].Driven || Driveline.FourWheelDrive;
+    public bool HasDifferential(int axle) => Cycle == null && (Axles[axle].Driven || Driveline.FourWheelDrive);
 
     /// <summary>
     /// The other axle of the bogie <paramref name="axle"/> belongs to, -1 when it is not on one. Consecutive
@@ -126,6 +217,23 @@ public sealed record VehicleDefinition
     /// </summary>
     public System.Numerics.Vector3 DriverExitPoint(float clearance) =>
         new(-((Chassis.Width * 0.5f) + clearance), 0f, -Driver.SeatForward);
+}
+
+/// <summary>Broad sorts of vehicles: what the UI has a picture for.</summary>
+public enum VehicleCategory
+{
+    Car,
+    Pickup,
+    Van,
+    Truck,
+
+    /// <summary>A truck made to pull semi-trailers.</summary>
+    Tractor,
+    Trailer,
+
+    /// <summary>A bicycle.</summary>
+    Cycle,
+    Motorcycle,
 }
 
 /// <summary>Driving aids, on top of the physics: how forgiving the vehicle is.</summary>
@@ -189,13 +297,31 @@ public sealed record ChassisDefinition
     /// <summary>Visual and collision: how much narrower than the body the cab is, on each side.</summary>
     public float CabInset { get; set; } = 0.08f;
 
-    /// <summary>Visual and collision: top of the lower body (full length), where the cab starts.</summary>
+    /// <summary>Visual and collision: top of the lower body, where the cab starts.</summary>
     public float BeltHeight { get; set; } = 1.3f;
+
+    /// <summary>Visual and collision: length of bare frame at the rear, that the lower body does not cover (tractors).</summary>
+    public float BareFrame { get; set; }
+
+    /// <summary>Rails end this far inside the body, m.</summary>
+    public const float FrameInset = 0.10f;
+
+    /// <summary>Height of the plate that closes a <see cref="BareFrame"/> at the rear, down from the top of the rails.</summary>
+    public const float FrameEndHeight = 0.25f;
+
+    /// <summary>Visual and collision: the front of a trailer, raised over what tows it; null for a straight body.</summary>
+    public NeckDefinition? Neck { get; init; }
+
+    /// <summary>Length of the lower body: all but the <see cref="BareFrame"/> and the <see cref="Neck"/>.</summary>
+    public float LowerLength => Length - BareFrame - (Neck?.Length ?? 0f);
+
+    /// <summary>Forward offset of the lower body's centre from the origin.</summary>
+    public float LowerForward => BodyForward + ((BareFrame - (Neck?.Length ?? 0f)) * 0.5f);
 
     /// <summary>Visual and collision: volumes on top of the two above (cargo box, rear wing...).</summary>
     public BodyBoxDefinition[] Boxes { get; set; } = [];
 
-    /// <summary>Dev visual: a ladder frame under the body. Without it (unibody, armoured hull) the body goes down to <see cref="CollisionBottom"/>.</summary>
+    /// <summary>Dev visual: the body sits on its frame. Without it (car, van) the frame is part of the body, which goes down to <see cref="CollisionBottom"/>.</summary>
     public bool LadderFrame { get; set; } = true;
 
     /// <summary>Aerodynamic drag area Cd·A, m².</summary>
@@ -235,6 +361,14 @@ public sealed record BodyBoxDefinition
 
     /// <summary>Distance of its centre ahead of the origin (negative behind).</summary>
     public required float Forward { get; init; }
+
+    /// <summary>Dev visual: curtains along its sides, on the posts that hold its roof (<see cref="CurtainBays"/>).</summary>
+    public bool Curtain { get; init; }
+
+    /// <summary>How many bays the posts of a curtain-sided body divide its length into.</summary>
+    public static int CurtainBays(float length) => (int)MathF.Ceiling(length / LongestBay);
+
+    private const float LongestBay = 3.5f;
 }
 
 public enum SuspensionKind
@@ -259,6 +393,19 @@ public enum SpringKind
 
     /// <summary>Leaf pack: interleaf friction adds hysteresis on top of the damper.</summary>
     Leaf,
+
+    /// <summary>
+    /// Air bellows. Valves keep the ride height whatever the load: the pressure, and so the rate, goes with it.
+    /// The air stiffens as it is squeezed.
+    /// </summary>
+    Air,
+
+    /// <summary>
+    /// Rubber torsion axle: a tube across the frame, in which each wheel's trailing arm twists on rubber cords. The rubber
+    /// is the spring, stiffer as it twists, and most of the damper: it gives back less than it takes.
+    /// Independent wheels only.
+    /// </summary>
+    RubberTorsion,
 }
 
 public sealed record AxleDefinition
@@ -292,6 +439,12 @@ public sealed record AxleDefinition
 
     /// <summary>Parking brake torque per wheel; 0 when not fitted on this axle.</summary>
     public float HandbrakeTorque { get; init; }
+
+    /// <summary>
+    /// Load its tires are made for, kg for the axle, when far more than it carries empty: they squash
+    /// <see cref="TireDefinition.RatedDeflection"/> under it. Unset: the empty vehicle's.
+    /// </summary>
+    public float RatedLoad { get; init; }
 }
 
 public sealed record SuspensionDefinition
@@ -303,7 +456,23 @@ public sealed record SuspensionDefinition
     /// <summary>Both wheels on one beam.</summary>
     public bool IsBeam => Kind != SuspensionKind.Independent;
 
-    /// <summary>Spring rate at the spring, N/m. Bogie: at each end of a pack.</summary>
+    /// <summary>Share of the spring's force that friction inside it adds on the way up and takes on the way down.</summary>
+    public float Friction => Spring switch
+    {
+        SpringKind.Leaf => LeafFriction,
+        SpringKind.RubberTorsion => 0.15f,
+        _ => 0f,
+    };
+
+    /// <summary>How much stiffer the spring gets as it bends: its force at full travel is 1 + this times a linear one's.</summary>
+    public float Progression => Spring switch
+    {
+        SpringKind.Air => 0.5f,
+        SpringKind.RubberTorsion => 0.8f,
+        _ => 0f,
+    };
+
+    /// <summary>Spring rate at the spring, N/m; at rest for a progressive one. Bogie: at each end of a pack.</summary>
     public required float Stiffness { get; set; }
 
     /// <summary>Damper rate at the spring, N·s/m.</summary>
@@ -318,8 +487,8 @@ public sealed record SuspensionDefinition
     /// <summary>Independent only: distance from the centreline to the wishbones' pivots.</summary>
     public float ArmPivot { get; set; } = 0.49f;
 
-    /// <summary>Anti-roll bar rate, N/m of left-right travel difference.</summary>
-    public float AntiRoll { get; init; }
+    /// <summary>Anti-roll bar rate, N/m of left-right travel difference, empty: it stiffens with the springs under a load.</summary>
+    public float AntiRoll { get; set; }
 
     /// <summary>
     /// Height above the ground where tire side forces reach the body (roll centre: Panhard rod or leaves on
@@ -367,7 +536,10 @@ public sealed record TireDefinition
     /// <summary>Rolling resistance coefficient.</summary>
     public float RollingResistance { get; set; } = 0.015f;
 
-    // Everything above is at the reference (road) pressure, TirePressure.Reference.
+    // Everything above is at the reference (road) pressure, PressureDefinition.Road.
+
+    /// <summary>Pressures it can be set to.</summary>
+    public PressureDefinition Pressure { get; set; } = new();
 
     /// <summary>Dev visual: depth of the tread blocks, m; a few mm for a slick.</summary>
     public float TreadDepth { get; set; } = 0.025f;
@@ -407,7 +579,7 @@ public sealed record TireDefinition
 
     public float HighPressureRolling { get; set; } = -0.15f;
 
-    /// <summary>Central tire inflation rates, bar/s.</summary>
+    /// <summary>Inflation rates, bar/s: a central system, or the pump of a bicycle.</summary>
     public float DeflateRate { get; set; } = 0.6f;
 
     public float InflateRate { get; set; } = 0.3f;
@@ -415,6 +587,9 @@ public sealed record TireDefinition
 
 public sealed record PowertrainDefinition
 {
+    /// <summary>That of a trailer.</summary>
+    public static readonly PowertrainDefinition None = new() { MaxTorque = 0f, Gears = [], ReverseGear = 1f, FinalDrive = 1f };
+
     /// <summary>Peak engine torque.</summary>
     public required float MaxTorque { get; init; }
 
@@ -447,6 +622,22 @@ public sealed record PowertrainDefinition
     public float StallRpm { get; set; } = 2100f;
 
     public float Efficiency { get; set; } = 0.88f;
+
+    /// <summary>How long a gear change cuts the drive, s.</summary>
+    public float ShiftDuration { get; set; } = 0.35f;
+}
+
+/// <summary>
+/// What the driver gets by insisting (<see cref="Simulation.VehicleControls.Boost"/>), for as long as they do: any vehicle with an engine may have it.
+/// It costs the fuel of the power it gives.
+/// </summary>
+public sealed record BoostDefinition
+{
+    /// <summary>Engine torque at full boost, times the usual one.</summary>
+    public required float Torque { get; init; }
+
+    /// <summary>Seconds to come in, or go.</summary>
+    public float Rise { get; set; } = 0.35f;
 }
 
 /// <summary>
@@ -496,7 +687,8 @@ public sealed record RearSteerDefinition
 /// </summary>
 public sealed record LightsDefinition
 {
-    public required LampDefinition Head { get; init; }
+    /// <summary>Required but for a trailer, which has none.</summary>
+    public LampDefinition Head { get; set; } = LampDefinition.None;
 
     public required LampDefinition Tail { get; init; }
 
@@ -519,6 +711,9 @@ public sealed record LightsDefinition
 /// <summary>A pair of lamps: the right one at <see cref="Offset"/>, the left one mirrored.</summary>
 public sealed record LampDefinition
 {
+    /// <summary>Not fitted.</summary>
+    public static readonly LampDefinition None = new() { Offset = 0f, Height = 0f, Forward = 0f };
+
     /// <summary>Lateral distance of each lamp from the centreline.</summary>
     public required float Offset { get; init; }
 

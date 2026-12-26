@@ -20,7 +20,10 @@ public static class PhysicsLayers
     /// </summary>
     public static readonly ObjectLayer WheelProxies = new(3);
 
-    public const uint ObjectLayerCount = 4;
+    /// <summary>Ground carried by a moving body (<see cref="Platform"/>): collides with nothing, only met by casts that ask for it.</summary>
+    public static readonly ObjectLayer Platforms = new(4);
+
+    public const uint ObjectLayerCount = 5;
 
     internal static readonly BroadPhaseLayer StaticBroadPhase = new(0);
     internal static readonly BroadPhaseLayer MovingBroadPhase = new(1);

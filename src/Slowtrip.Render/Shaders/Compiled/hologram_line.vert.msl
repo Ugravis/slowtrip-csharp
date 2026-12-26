@@ -21,6 +21,7 @@ struct HologramFrame
     float4 EyeTime;
     float4 Source;
     float4 Screen;
+    float4 Pass;
 };
 
 struct Frame
@@ -46,35 +47,42 @@ struct main0_in
     float3 input_End [[attribute(2)]];
 };
 
-vertex main0_out main0(main0_in in [[stage_in]], constant Frame& _114 [[buffer(0)]], constant Parts& _65 [[buffer(1)]], uint gl_VertexIndex [[vertex_id]])
+vertex main0_out main0(main0_in in [[stage_in]], constant Frame& _136 [[buffer(0)]], constant Parts& _88 [[buffer(1)]], uint gl_VertexIndex [[vertex_id]])
 {
     main0_out out = {};
-    bool _323 = ((gl_VertexIndex == 1u) || (gl_VertexIndex == 4u)) || (gl_VertexIndex == 5u);
-    float4 _483 = _65.parts[in.input_Meta.x].State;
-    float4 _354 = _65.parts[in.input_Meta.x].World * float4(in.input_Start, 1.0);
-    float3 _355 = _354.xyz;
-    float4 _364 = _65.parts[in.input_Meta.x].World * float4(in.input_End, 1.0);
-    float3 _365 = _364.xyz;
-    float4 _373 = _114.frame.ViewProj * float4(_354.xyz, 1.0);
-    float4 _304 = _373;
-    float4 _381 = _114.frame.ViewProj * float4(_364.xyz, 1.0);
-    float4 _305 = _381;
-    float2 _400 = ((_381.xy / float2(fast::max(_305.w, 0.00999999977648258209228515625))) - (_373.xy / float2(fast::max(_304.w, 0.00999999977648258209228515625)))) * _114.frame.Screen.xy;
-    float2 _306 = _400;
-    float _402 = length(_400);
-    float _425 = ((_114.frame.Screen.z * (1.0 + (0.800000011920928955078125 * _483.x))) + 1.0) * ((((gl_VertexIndex == 0u) || (gl_VertexIndex == 1u)) || (gl_VertexIndex == 4u)) ? (-1.0) : 1.0);
-    float4 _430 = select(_373, _381, bool4(_323));
-    float4 _485 = _430;
-    float _441 = _485.w;
-    float2 _446 = _430.xy + ((((select(float2(1.0, 0.0), float2(-_306.y, _306.x) / float2(_402), bool2(_402 > 9.9999997473787516355514526367188e-05)) * _425) * 2.0) / _114.frame.Screen.xy) * _441);
-    _485.x = _446.x;
-    _485.y = _446.y;
-    out.gl_Position = _485;
-    out._entryPointOutput_World = select(_355, _365, bool3(_323));
-    out._entryPointOutput_Side = _425;
-    out._entryPointOutput_Along = _323 ? distance(_355, _365) : 0.0;
-    out._entryPointOutput_Color = _65.parts[in.input_Meta.x].Color;
-    out._entryPointOutput_State = _65.parts[in.input_Meta.x].State;
+    bool _369 = ((gl_VertexIndex == 1u) || (gl_VertexIndex == 4u)) || (gl_VertexIndex == 5u);
+    float4 _563 = _88.parts[in.input_Meta.x].State;
+    float4 _400 = _88.parts[in.input_Meta.x].World * float4(in.input_Start, 1.0);
+    float3 _401 = _400.xyz;
+    float4 _410 = _88.parts[in.input_Meta.x].World * float4(in.input_End, 1.0);
+    float3 _411 = _410.xyz;
+    float4 _419 = _136.frame.ViewProj * float4(_400.xyz, 1.0);
+    float4 _348 = _419;
+    float4 _427 = _136.frame.ViewProj * float4(_410.xyz, 1.0);
+    float4 _349 = _427;
+    float2 _446 = ((_427.xy / float2(fast::max(_349.w, 0.00999999977648258209228515625))) - (_419.xy / float2(fast::max(_348.w, 0.00999999977648258209228515625)))) * _136.frame.Screen.xy;
+    float2 _350 = _446;
+    float _448 = length(_446);
+    float _471 = ((_136.frame.Screen.z * (1.0 + (0.800000011920928955078125 * _563.x))) + 1.0) * ((((gl_VertexIndex == 0u) || (gl_VertexIndex == 1u)) || (gl_VertexIndex == 4u)) ? (-1.0) : 1.0);
+    float4 _476 = select(_419, _427, bool4(_369));
+    float4 _565 = _476;
+    float _487 = _565.w;
+    float2 _492 = _476.xy + ((((select(float2(1.0, 0.0), float2(-_350.y, _350.x) / float2(_448), bool2(_448 > 9.9999997473787516355514526367188e-05)) * _471) * 2.0) / _136.frame.Screen.xy) * _487);
+    _565.x = _492.x;
+    _565.y = _492.y;
+    if (_136.frame.Pass.x >= 1.0)
+    {
+        _565.z *= (1.0 + (0.01200000010430812835693359375 / fast::max(_565.w, 0.0500000007450580596923828125)));
+        float4 _355 = _565;
+        float4 _356 = _88.parts[in.input_Meta.x].State;
+        _565.z = (_356.x > 0.5) ? (0.5 * (_355.z + _355.w)) : _355.z;
+    }
+    out.gl_Position = _565;
+    out._entryPointOutput_World = select(_401, _411, bool3(_369));
+    out._entryPointOutput_Side = _471;
+    out._entryPointOutput_Along = _369 ? distance(_401, _411) : 0.0;
+    out._entryPointOutput_Color = _88.parts[in.input_Meta.x].Color;
+    out._entryPointOutput_State = _88.parts[in.input_Meta.x].State;
     out._entryPointOutput_Kind = float2(float(in.input_Meta.y), float(in.input_Meta.z) * 0.0039215688593685626983642578125);
     return out;
 }

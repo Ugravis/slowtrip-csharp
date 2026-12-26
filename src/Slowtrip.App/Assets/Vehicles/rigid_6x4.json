@@ -1,0 +1,133 @@
+// Rigid truck of a road train, 6x4, a curtain-sided body for volume: leaf springs in front, two air-sprung solid axles behind (no bogie), and a hook under the frame for a central-axle trailer.
+{
+  "id": "rigid_6x4",
+  "nameKey": "VehicleRigid6x4",
+  "mass": 11500,
+  "durability": 1700,
+  "towDrag": 0.035,
+  "chassis": {
+    "length": 10.17,
+    "width": 2.5,
+    "height": 3.75,
+    "collisionBottom": 0.6,
+    "bodyForward": -0.575,
+    "centerOfMassHeight": 1.2,
+    "centerOfMassForward": 0.3,
+    "cabLength": 2.25,
+    "cabForward": 3.955,
+    "cabInset": 0.02,
+    // Only under the cab: the frame is bare below the body.
+    "beltHeight": 1.02,
+    "bareFrame": 7.76,
+    "dragArea": 5.6,
+    "boxes": [
+      // Bumper and lower grille, down close to the road ahead of the front wheels.
+      { "length": 0.75, "width": 2.5, "bottom": 0.28, "top": 0.73, "forward": 4.135 },
+      // Subframe, then the body: 7.82 m, a standard swap body's length.
+      { "length": 7.8, "width": 0.98, "bottom": 0.73, "top": 1.02, "forward": -1.75 },
+      { "length": 7.82, "width": 2.5, "bottom": 1.02, "top": 4.0, "forward": -1.75, "curtain": true }
+    ]
+  },
+  // Over the front axle, upright, a large flat wheel. Eyes at 2.7 m.
+  "driver": {
+    "offset": 0.74, "seatHeight": 1.98, "seatForward": 3.38, "recline": 12, "floorHeight": 1.56, "pedalForward": 4.0,
+    "wheel": { "height": 2.31, "forward": 3.8, "radius": 0.225, "thickness": 0.042, "tilt": 42, "lockAngle": 360 }
+  },
+  "lights": {
+    // Front and rear faces of the body: bodyForward -0.575 +/- length 10.17 / 2.
+    "head": { "offset": 0.98, "height": 0.88, "forward": 4.515 },
+    "tail": { "offset": 1.02, "height": 0.61, "forward": -5.665, "width": 0.34 },
+    "headRange": 50
+  },
+  // 1.2 m ahead of the rear end: the trailer swings without its body meeting the truck's.
+  "hitches": [{ "kind": "UnderslungHook", "height": 0.4, "forward": -4.46 }],
+  "towPoints": [
+    { "side": "Front", "height": 0.875, "forward": 4.51 },
+    { "side": "Rear", "height": 0.605, "forward": -5.66 },
+    // Behind the front wheels, clear of the fuel filler.
+    { "side": "Left", "offset": -1.25, "height": 0.875, "forward": 2.46 },
+    { "side": "Right", "offset": 1.25, "height": 0.875, "forward": 2.46 }
+  ],
+  "axles": [
+    {
+      "forward": 3.13,
+      "track": 2.05,
+      "maxSteer": 33,
+      "driven": false,
+      "brakeTorque": 8500,
+      "ratedLoad": 8000,
+      "suspension": { "kind": "SolidAxle", "spring": "Leaf", "stiffness": 290000, "damping": 20000, "travel": 0.22, "rollCenterHeight": 0.7, "springTrack": 0.9, "leafLength": 1.7, "leafWidth": 0.09 },
+      "wheel": { "radius": 0.48, "width": 0.32, "inertia": 13, "rimRadius": 0.29 }
+    },
+    {
+      // Twin tires drawn as one.
+      "forward": -1.76,
+      "track": 1.84,
+      "driven": true,
+      "brakeTorque": 10500,
+      "handbrakeTorque": 10000,
+      "ratedLoad": 9500,
+      "suspension": { "kind": "SolidAxle", "spring": "Air", "stiffness": 112000, "damping": 12000, "travel": 0.2, "rollCenterHeight": 0.8, "springTrack": 0.96, "antiRoll": 150000 },
+      "wheel": { "radius": 0.48, "width": 0.6, "inertia": 25, "rimRadius": 0.29 }
+    },
+    {
+      "forward": -3.13,
+      "track": 1.84,
+      "driven": true,
+      "brakeTorque": 10500,
+      "handbrakeTorque": 10000,
+      "ratedLoad": 9500,
+      "suspension": { "kind": "SolidAxle", "spring": "Air", "stiffness": 112000, "damping": 12000, "travel": 0.2, "rollCenterHeight": 0.8, "springTrack": 0.96, "antiRoll": 150000 },
+      "wheel": { "radius": 0.48, "width": 0.6, "inertia": 25, "rimRadius": 0.29 }
+    }
+  ],
+  // 13 L diesel, 500 hp, long gears.
+  "powertrain": {
+    "maxTorque": 2500,
+    "peakTorqueRpm": 1200,
+    "idleRpm": 600,
+    "maxRpm": 2200,
+    "engineInertia": 2.8,
+    "gears": [5.4, 4.4, 3.6, 2.95, 2.4, 1.95, 1.57, 1.26, 1.0, 0.8],
+    "reverseGear": 5.2,
+    "finalDrive": 4.6,
+    "shiftUpRpm": 1850,
+    "shiftDownRpm": 1050,
+    "converterStallRatio": 1.7,
+    "stallRpm": 1350
+  },
+  // Straight six low under the cab, just behind the front axle: the gearbox goes under the body.
+  "engine": {
+    "layout": "Longitudinal",
+    "block": { "height": 0.72, "forward": 2.53, "length": 1.05, "width": 0.8, "thickness": 0.7 },
+    "bay": { "height": 0.74, "forward": 2.53, "length": 1.15, "width": 0.9, "thickness": 0.85 },
+    "radiator": { "height": 1.0, "forward": 4.2, "length": 0.08, "width": 0.95, "thickness": 0.8 },
+    "battery": { "offset": 0.9, "height": 0.62, "forward": 0.5, "length": 0.36, "width": 0.5, "thickness": 0.3 },
+    // Down behind the right front wheel, out at the side.
+    "exhaust": {
+      "radius": 0.06, "soot": 0.4, "mufflerAfter": 2, "mufflerLength": 0.75, "mufflerRadius": 0.2,
+      "path": [
+        { "offset": 0.38, "height": 0.9, "forward": 2.75 },
+        { "offset": 0.62, "height": 0.86, "forward": 2.45 },
+        { "offset": 0.88, "height": 0.6, "forward": 2.2 },
+        { "offset": 0.88, "height": 0.6, "forward": 1.2 },
+        { "offset": 1.2, "height": 0.56, "forward": 1.05 }
+      ]
+    }
+  },
+  // Diesel. Square tank outside the left rail, between the front axle and the rear ones.
+  "fuel": {
+    "capacity": 450,
+    "idleRate": 2.5,
+    "perKilowattHour": 0.22,
+    "filler": { "offset": -1.25, "height": 0.875, "forward": 2.24 },
+    "tanks": [
+      { "offset": -0.88, "height": 0.54, "forward": 1.2, "length": 1.9, "width": 0.6, "thickness": 0.46 }
+    ]
+  },
+  // 2.87 m high inside. 25.5 t in all.
+  "cargo": { "maxWeight": 14000, "length": 7.7, "width": 2.44, "bottom": 1.08, "top": 3.95, "forward": -1.75 },
+  "driveline": { "diffLocks": true, "lowRangeRatio": 2.0, "lowRangeMaxGear": 7 },
+  "handling": { "rollAssist": 0.35, "steerTipShare": 0.6, "driftAngle": 0, "steerRate": 1.6, "steerReturnRate": 2.5 },
+  "tire": { "friction": 0.95, "lateralStiffness": 24, "ratedDeflection": 0.035, "treadDepth": 0.012 }
+}

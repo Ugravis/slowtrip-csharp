@@ -12,15 +12,16 @@ public sealed class StaticMesh
     internal Shape Shape { get; }
 }
 
-/// <summary>Closest hit of a ray against static geometry.</summary>
-public readonly record struct RayHit(float Fraction, Vector3 Point, Vector3 Normal, SurfaceKind Surface);
+/// <summary>Closest hit of a ray against static geometry, or a <see cref="Physics.Platform"/>: null for the static world.</summary>
+public readonly record struct RayHit(float Fraction, Vector3 Point, Vector3 Normal, SurfaceKind Surface, Platform? Platform = null);
 
 /// <summary>
 /// Closest hit of a swept shape against static geometry. <see cref="Normal"/> points from the
 /// geometry towards the shape; <see cref="Penetration"/> is how deep the shape already overlapped it
 /// at the start of the sweep (<see cref="Fraction"/> 0), else 0. <see cref="FaceNormal"/> is that of the face touched, even by its edge.
+/// <see cref="Platform"/>: what it belongs to, null for the static world.
 /// </summary>
-public readonly record struct ShapeHit(float Fraction, Vector3 Point, Vector3 Normal, Vector3 FaceNormal, float Penetration, SurfaceKind Surface);
+public readonly record struct ShapeHit(float Fraction, Vector3 Point, Vector3 Normal, Vector3 FaceNormal, float Penetration, SurfaceKind Surface, Platform? Platform = null);
 
 /// <summary>What a swept wheel met: ground it can ride on, and a face too steep for that.</summary>
 public readonly record struct WheelHits(ShapeHit? Support, ShapeHit? Wall);
@@ -42,8 +43,21 @@ public sealed class WheelShape
     internal float HalfWidth { get; }
 }
 
-/// <summary>Axis-aligned box of a body's collision shape, in body space.</summary>
-public readonly record struct ColliderBox(Vector3 Center, Vector3 HalfExtents);
+/// <summary>Box of a body's collision shape, in body space.</summary>
+public readonly record struct ColliderBox(Vector3 Center, Vector3 HalfExtents)
+{
+    /// <summary>Along the body's axes unless set.</summary>
+    public Quaternion Rotation { get; init; } = Quaternion.Identity;
+
+    /// <summary>
+    /// Wheels ride on it, as a <see cref="Platform"/> lying there too: the wheel boxes of other bodies pass through it, only their bodies meet it.
+    /// So do the wheel boxes under a floor: squashed tires reach down to them.
+    /// </summary>
+    public bool CarriesWheels { get; init; }
+
+    /// <summary>For people on foot: they walk up its top face and stand on it, however steep, as on stairs.</summary>
+    public bool Stairs { get; init; }
+}
 
 /// <summary>Shape and mass of a dynamic body, in body space (origin at the body position).</summary>
 /// <param name="Boxes">Collision shape: one box, or several joined into a compound.</param>
@@ -57,7 +71,7 @@ public readonly record struct DynamicBodyDesc(
     Vector3 CenterOfMass,
     float Mass,
     Vector3 InertiaBoxSize,
-    float Friction);
+    float Friction, bool Thin = false);
 
 /// <summary>
 /// One Jolt physics scene: bodies, broad phase, job system. Owns every body it creates.
@@ -75,15 +89,24 @@ public sealed class PhysicsWorld : IDisposable
     private readonly BroadPhaseLayerInterfaceTable _broadPhaseLayers;
     private readonly ObjectVsBroadPhaseLayerFilterTable _objectVsBroadPhase;
     private readonly StaticLayerFilter _staticOnly = new();
+    private readonly GroundLayerFilter _groundLayers = new();
+    private readonly CarrierFilter _carriers;
+    private readonly Dictionary<BodyID, Platform> _platforms = [];
     private readonly WheelBoxFilter _wheelBoxes = new();
     private readonly Dictionary<BodyID, StaticGround> _staticBodies = [];
     private readonly List<PhysicsBody> _dynamicBodies = [];
+    private readonly List<PhysicsJoint> _joints = [];
     private readonly List<WheelShape> _wheelShapes = [];
+    private readonly List<BoxProbe> _probes = [];
+    private readonly ShapeCastSettings _overlapSettings = new() { BackFaceModeTriangles = BackFaceMode.CollideWithBackFaces, BackFaceModeConvex = BackFaceMode.CollideWithBackFaces }; // Whichever way it lies.
+    private readonly ObstacleLayerFilter _obstacles = new();
+    private readonly OtherBodies _others = new();
     private readonly ShapeCastSettings _castSettings = new() { ReturnDeepestPoint = true };
 
     public PhysicsWorld(int maxBodies = 8192)
     {
         EnsureFoundation();
+        _carriers = new CarrierFilter(_platforms);
 
         _pairFilter = new ObjectLayerPairFilterTable(PhysicsLayers.ObjectLayerCount);
         _pairFilter.EnableCollision(PhysicsLayers.Static, PhysicsLayers.Moving);
@@ -98,6 +121,7 @@ public sealed class PhysicsWorld : IDisposable
         _broadPhaseLayers.MapObjectToBroadPhaseLayer(PhysicsLayers.Moving, PhysicsLayers.MovingBroadPhase);
         _broadPhaseLayers.MapObjectToBroadPhaseLayer(PhysicsLayers.Props, PhysicsLayers.MovingBroadPhase);
         _broadPhaseLayers.MapObjectToBroadPhaseLayer(PhysicsLayers.WheelProxies, PhysicsLayers.MovingBroadPhase);
+        _broadPhaseLayers.MapObjectToBroadPhaseLayer(PhysicsLayers.Platforms, PhysicsLayers.MovingBroadPhase);
 
         _objectVsBroadPhase = new ObjectVsBroadPhaseLayerFilterTable(
             _broadPhaseLayers, PhysicsLayers.BroadPhaseLayerCount, _pairFilter, PhysicsLayers.ObjectLayerCount);
@@ -201,14 +225,14 @@ public sealed class PhysicsWorld : IDisposable
         var shapes = new BoxShape[boxes.Length];
         for (var i = 0; i < shapes.Length; i++)
         {
-            shapes[i] = new BoxShape(boxes[i].HalfExtents, 0.02f);
+            shapes[i] = new BoxShape(boxes[i].HalfExtents, MathF.Min(0.02f, MathF.Min(boxes[i].HalfExtents.X, MathF.Min(boxes[i].HalfExtents.Y, boxes[i].HalfExtents.Z)) * 0.9f)); // A bicycle's wheel is thinner.
         }
 
         var shape = Compound(boxes, shapes);
         using var creation = new BodyCreationSettings(shape, position, rotation, MotionType.Kinematic, PhysicsLayers.WheelProxies);
         var body = _system.BodyInterface.CreateBody(creation);
         _system.BodyInterface.AddBody(body, Activation.DontActivate);
-        var handle = new PhysicsBody(body, _system.BodyInterface, 0f, [.. shapes, shape], shape, Vector3.Zero);
+        var handle = new PhysicsBody(body, _system.BodyInterface, 0f, [.. shapes, shape], shape, Vector3.Zero, Vector3.Zero);
         _dynamicBodies.Add(handle);
         return handle;
     }
@@ -220,24 +244,8 @@ public sealed class PhysicsWorld : IDisposable
             throw new ArgumentException("A dynamic body needs at least one collision box.", nameof(desc));
         }
 
-        // The shape's own centre of mass (volume-weighted box centres) is moved to the given one.
-        ColliderBox[] layout = [.. desc.Boxes, .. desc.WheelBoxes];
-        var boxes = new BoxShape[layout.Length];
-        var weighted = Vector3.Zero;
-        var volume = 0f;
-        for (var i = 0; i < boxes.Length; i++)
-        {
-            var b = layout[i];
-            boxes[i] = new BoxShape(b.HalfExtents, 0.05f) { UserData = i < desc.Boxes.Length ? 0UL : WheelBoxFilter.Tag };
-            var v = b.HalfExtents.X * b.HalfExtents.Y * b.HalfExtents.Z;
-            weighted += b.Center * v;
-            volume += v;
-        }
-
-        Shape placed = boxes.Length == 1
-            ? new RotatedTranslatedShape(layout[0].Center, Quaternion.Identity, boxes[0])
-            : Compound(layout, boxes);
-        var shape = new OffsetCenterOfMassShape(desc.CenterOfMass - (weighted / volume), placed);
+        var boxes = BuildParts(desc.Boxes, desc.WheelBoxes, out var placed, out var center);
+        var shape = new OffsetCenterOfMassShape(desc.CenterOfMass - center, placed);
 
         var mass = new MassProperties();
         mass.SetMassAndInertiaOfSolidBox(desc.InertiaBoxSize, 1f);
@@ -250,13 +258,61 @@ public sealed class PhysicsWorld : IDisposable
             Friction = desc.Friction,
             LinearDamping = 0f,
             AngularDamping = 0.05f,
-            MotionQuality = MotionQuality.LinearCast,
+            // Swept, a thin body takes its wheel boxes along, whatever they are meant to meet: a kerb would stop it dead.
+            MotionQuality = desc.Thin ? MotionQuality.Discrete : MotionQuality.LinearCast,
         };
         var body = _system.BodyInterface.CreateBody(creation);
         _system.BodyInterface.AddBody(body, Activation.Activate);
-        var handle = new PhysicsBody(body, _system.BodyInterface, desc.Mass, [.. boxes, placed, shape], placed, weighted / volume);
+        var handle = new PhysicsBody(body, _system.BodyInterface, desc.Mass, [.. boxes, placed, shape], placed, center, desc.CenterOfMass);
         _dynamicBodies.Add(handle);
         return handle;
+    }
+
+    /// <summary>
+    /// Another collision shape for a dynamic body, which keeps its mass, pose and velocity: goods strapped on it, say. Allocates.
+    /// </summary>
+    public static void SetColliders(PhysicsBody body, ReadOnlySpan<ColliderBox> boxes, ReadOnlySpan<ColliderBox> wheelBoxes)
+    {
+        var parts = BuildParts(boxes, wheelBoxes, out var placed, out var center);
+        body.SetShape(parts, placed, center);
+    }
+
+    /// <summary>One shape per box, and the whole. <paramref name="center"/>: its own centre of mass (volume-weighted box centres), body space.</summary>
+    private static BoxShape[] BuildParts(ReadOnlySpan<ColliderBox> own, ReadOnlySpan<ColliderBox> wheels, out Shape placed, out Vector3 center)
+    {
+        ColliderBox[] layout = [.. own, .. wheels];
+        var boxes = new BoxShape[layout.Length];
+        var weighted = Vector3.Zero;
+        var volume = 0f;
+        for (var i = 0; i < boxes.Length; i++)
+        {
+            var b = layout[i];
+            var tag = (i >= own.Length ? WheelBoxFilter.Tag : 0UL) | (b.CarriesWheels ? WheelBoxFilter.CarrierTag : 0UL);
+            boxes[i] = new BoxShape(b.HalfExtents, MathF.Min(0.05f, MathF.Min(b.HalfExtents.X, MathF.Min(b.HalfExtents.Y, b.HalfExtents.Z)) * 0.9f)) { UserData = tag };
+            var v = b.HalfExtents.X * b.HalfExtents.Y * b.HalfExtents.Z;
+            weighted += b.Center * v;
+            volume += v;
+        }
+
+        placed = boxes.Length == 1
+            ? new RotatedTranslatedShape(layout[0].Center, layout[0].Rotation, boxes[0])
+            : Compound(layout, boxes);
+        center = weighted / volume;
+        return boxes;
+    }
+
+    /// <summary>
+    /// Ground that <paramref name="carrier"/> takes along (see <see cref="Platform"/>), made of boxes in its own space. Off until
+    /// <see cref="Platform.SetEnabled"/>. Goes with the world.
+    /// </summary>
+    public Platform CreatePlatform(ReadOnlySpan<ColliderBox> boxes, PhysicsBody carrier)
+    {
+        var parts = BuildParts(boxes, [], out var shape, out _);
+        using var creation = new BodyCreationSettings(shape, Vector3.Zero, Quaternion.Identity, MotionType.Kinematic, PhysicsLayers.Platforms);
+        var body = _system.BodyInterface.CreateBody(creation);
+        var platform = new Platform(body, _system.BodyInterface, [.. parts, shape], carrier);
+        _platforms.Add(body.ID, platform);
+        return platform;
     }
 
     private static StaticCompoundShape Compound(ColliderBox[] layout, BoxShape[] boxes)
@@ -264,28 +320,114 @@ public sealed class PhysicsWorld : IDisposable
         using var compound = new StaticCompoundShapeSettings();
         for (var i = 0; i < boxes.Length; i++)
         {
-            compound.AddShape(layout[i].Center, Quaternion.Identity, boxes[i]);
+            compound.AddShape(layout[i].Center, layout[i].Rotation, boxes[i]);
         }
 
         return new StaticCompoundShape(compound);
     }
 
+    /// <summary>
+    /// Joins two dynamic bodies at a point (see <see cref="JointDesc"/>): each then feels the other's weight and pull there.
+    /// They still collide. Bring the points together first. Allocates.
+    /// </summary>
+    public PhysicsJoint CreateJoint(PhysicsBody a, PhysicsBody b, in JointDesc desc)
+    {
+        var settings = new SixDOFConstraintSettings
+        {
+            Space = ConstraintSpace.LocalToBodyCOM,
+            Position1 = desc.PointA - a.LocalCenterOfMass,
+            Position2 = desc.PointB - b.LocalCenterOfMass,
+            AxisX1 = Vector3.UnitY, // The twist axis: the one free to turn the most.
+            AxisX2 = Vector3.UnitY,
+            AxisY1 = -Vector3.UnitZ,
+            AxisY2 = -Vector3.UnitZ,
+            SwingType = SwingType.Pyramid, // Pitch and roll apart.
+        };
+        settings.MakeFixedAxis(SixDOFConstraintAxis.TranslationX);
+        settings.MakeFixedAxis(SixDOFConstraintAxis.TranslationY);
+        settings.MakeFixedAxis(SixDOFConstraintAxis.TranslationZ);
+        settings.SetLimitedAxis(SixDOFConstraintAxis.RotationX, -desc.MaxYaw, desc.MaxYaw);
+        settings.SetLimitedAxis(SixDOFConstraintAxis.RotationY, -desc.MaxRoll, desc.MaxRoll);
+        settings.SetLimitedAxis(SixDOFConstraintAxis.RotationZ, -desc.MaxPitch, desc.MaxPitch);
+        return Add(new PhysicsJoint((SixDOFConstraint)settings.CreateConstraint(a.Handle, b.Handle), a, b));
+    }
+
+    /// <summary>
+    /// Joins two dynamic bodies with a massless rigid rod, free to turn at both ends: it keeps <paramref name="length"/> metres between
+    /// a point of each, in body space. They still collide. Allocates.
+    /// </summary>
+    public PhysicsJoint CreateRod(PhysicsBody a, PhysicsBody b, Vector3 pointA, Vector3 pointB, float length)
+    {
+        var settings = new DistanceConstraintSettings
+        {
+            Space = ConstraintSpace.LocalToBodyCOM,
+            Point1 = pointA - a.LocalCenterOfMass,
+            Point2 = pointB - b.LocalCenterOfMass,
+            MinDistance = length,
+            MaxDistance = length,
+        };
+        return Add(new PhysicsJoint((DistanceConstraint)settings.CreateConstraint(a.Handle, b.Handle), a, b, pointA, pointB));
+    }
+
+    private PhysicsJoint Add(PhysicsJoint joint)
+    {
+        _system.AddConstraint(joint.Constraint);
+        _joints.Add(joint);
+        joint.A.Joints.Add(joint);
+        joint.B.Joints.Add(joint);
+        return joint;
+    }
+
+    /// <summary>Lets both bodies go, and wakes them.</summary>
+    public void DestroyJoint(PhysicsJoint joint)
+    {
+        _system.RemoveConstraint(joint.Constraint);
+        joint.Constraint.Dispose();
+        joint.A.Joints.Remove(joint);
+        joint.B.Joints.Remove(joint);
+        _joints.Remove(joint);
+        joint.A.Wake();
+        joint.B.Wake();
+    }
+
+    /// <summary>Its joints go first.</summary>
     public void DestroyBody(PhysicsBody body)
     {
-        _system.BodyInterface.RemoveAndDestroyBody(body.Id);
-        body.ReleaseShapes();
+        while (body.Joints.Count > 0)
+        {
+            DestroyJoint(body.Joints[^1]);
+        }
+
+        Destroy(body);
         _dynamicBodies.Remove(body);
+    }
+
+    private void Destroy(PhysicsBody body)
+    {
+        if (body.InWorld)
+        {
+            _system.BodyInterface.RemoveAndDestroyBody(body.Id);
+        }
+        else
+        {
+            _system.BodyInterface.DestroyBody(body.Id);
+        }
+
+        body.ReleaseShapes();
     }
 
     /// <summary>
     /// Closest hit of a ray against static geometry only. <paramref name="direction"/> carries
     /// the ray length. Allocation-free.
     /// </summary>
-    public bool CastRayStatic(Vector3 origin, Vector3 direction, out RayHit hit)
+    public bool CastRayStatic(Vector3 origin, Vector3 direction, out RayHit hit) => CastRay(default, origin, direction, out hit);
+
+    /// <summary>The same against the static world, and the platforms <paramref name="scope"/> lets through.</summary>
+    public bool CastRay(in GroundScope scope, Vector3 origin, Vector3 direction, out RayHit hit)
     {
         var ray = new Ray(origin, direction);
-        if (!_system.NarrowPhaseQueryNoLock.CastRay(ray, out var result, null!, _staticOnly, null!)
-            || !_staticBodies.TryGetValue(result.BodyID, out var ground))
+        if (!_system.NarrowPhaseQueryNoLock.CastRay(ray, out var result, null!, Layers(scope), Carriers(scope))
+            || !TryGetGround(result.BodyID, out var ground))
         {
             hit = default;
             return false;
@@ -293,7 +435,7 @@ public sealed class PhysicsWorld : IDisposable
 
         var point = origin + (direction * result.Fraction);
         ground.Body.GetWorldSpaceSurfaceNormal(new SubShapeID(result.subShapeID2), point, out var normal);
-        hit = new RayHit(result.Fraction, point, normal, ground.Surface.At(point, normal));
+        hit = new RayHit(result.Fraction, point, normal, ground.Surface.At(point, normal), ground.Platform);
         return true;
     }
 
@@ -301,8 +443,45 @@ public sealed class PhysicsWorld : IDisposable
     /// How far a ray goes before static geometry, as a fraction of <paramref name="direction"/>; 1 when
     /// it meets nothing. Cheaper than <see cref="CastRayStatic"/>: no normal, no surface. Allocation-free.
     /// </summary>
-    public float CastDistanceStatic(Vector3 origin, Vector3 direction) =>
-        _system.NarrowPhaseQueryNoLock.CastRay(new Ray(origin, direction), out var result, null!, _staticOnly, null!) ? result.Fraction : 1f;
+    public float CastDistanceStatic(Vector3 origin, Vector3 direction) => CastDistance(default, origin, direction);
+
+    /// <summary>The same against the static world, and the platforms <paramref name="scope"/> lets through.</summary>
+    public float CastDistance(in GroundScope scope, Vector3 origin, Vector3 direction) =>
+        _system.NarrowPhaseQueryNoLock.CastRay(new Ray(origin, direction), out var result, null!, Layers(scope), Carriers(scope)) ? result.Fraction : 1f;
+
+    private ObjectLayerFilter Layers(in GroundScope scope) => scope.Platforms ? _groundLayers : _staticOnly;
+
+    /// <summary>One filter for every cast: queries run one at a time. None without platforms: the binding takes a null, though its signature does not say so.</summary>
+    private CarrierFilter Carriers(in GroundScope scope)
+    {
+        if (!scope.Platforms)
+        {
+            return null!;
+        }
+
+        _carriers.Scope = scope;
+        return _carriers;
+    }
+
+    private bool TryGetGround(BodyID id, out Ground ground)
+    {
+        if (_staticBodies.TryGetValue(id, out var fixedGround))
+        {
+            ground = new Ground(fixedGround.Body, fixedGround.Surface, null);
+            return true;
+        }
+
+        if (_platforms.TryGetValue(id, out var platform))
+        {
+            ground = new Ground(platform.Handle, UniformSurface.Hard, platform);
+            return true;
+        }
+
+        ground = default;
+        return false;
+    }
+
+    private readonly record struct Ground(Body Body, IGroundSurface Surface, Platform? Platform);
 
     /// <summary>A cylinder of a wheel's size, owned by the world.</summary>
     public WheelShape CreateWheelShape(float radius, float halfWidth)
@@ -310,6 +489,37 @@ public sealed class PhysicsWorld : IDisposable
         var shape = new WheelShape(radius, halfWidth);
         _wheelShapes.Add(shape);
         return shape;
+    }
+
+    /// <summary>A box to look for obstacles with (<see cref="Overlaps"/>), owned by the world.</summary>
+    public BoxProbe CreateBoxProbe(Vector3 halfExtents)
+    {
+        var probe = new BoxProbe(halfExtents);
+        _probes.Add(probe);
+        return probe;
+    }
+
+    /// <summary>
+    /// Whether a box placed there meets the static world or a vehicle, but for <paramref name="except"/> and
+    /// <paramref name="exceptToo"/>. Loose props do not count. Allocation-free.
+    /// </summary>
+    public unsafe bool Overlaps(BoxProbe probe, Vector3 position, Quaternion rotation, PhysicsBody except, PhysicsBody? exceptToo = null)
+    {
+        var transform = Matrix4x4.CreateFromQuaternion(rotation);
+        transform.Translation = position;
+        var offset = Vector3.Zero;
+        var direction = new Vector3(0f, 1e-3f, 0f); // As good as still.
+        var met = false;
+        (_others.Except, _others.ExceptToo) = (except.Id, exceptToo?.Id ?? except.Id);
+        _system.NarrowPhaseQueryNoLock.CastShape(probe.Shape, in transform, in direction, _overlapSettings, in offset, &OnOverlap, (IntPtr)(&met), null!, _obstacles, _others, null!);
+        return met;
+    }
+
+    [System.Runtime.InteropServices.UnmanagedCallersOnly]
+    private static unsafe float OnOverlap(IntPtr context, ShapeCastResult* result)
+    {
+        *(bool*)context = true;
+        return 0f;
     }
 
     /// <summary>
@@ -321,7 +531,7 @@ public sealed class PhysicsWorld : IDisposable
     /// deepest. Allocation-free.
     /// </summary>
     public void CastWheelStatic(WheelShape wheel, Vector3 origin, Quaternion rotation, Vector3 direction, float minSupport, out WheelHits hits) =>
-        CastWheelStatic(wheel, origin, rotation, direction, -Vector3.Normalize(direction), minSupport, float.MaxValue, out hits);
+        CastWheel(default, wheel, origin, rotation, direction, -Vector3.Normalize(direction), minSupport, float.MaxValue, out hits);
 
     /// <summary>
     /// The same in any <paramref name="direction"/>, support and wall being told apart by <paramref name="up"/>.
@@ -329,7 +539,8 @@ public sealed class PhysicsWorld : IDisposable
     /// Faces overlapped by <paramref name="maxPenetration"/> or more are ignored. Triangles are seen from
     /// their front only: sweep towards the faces that matter.
     /// </summary>
-    public unsafe void CastWheelStatic(WheelShape wheel, Vector3 origin, Quaternion rotation, Vector3 direction, Vector3 up, float minSupport, float maxPenetration, out WheelHits hits)
+    /// <param name="scope">The platforms it meets too.</param>
+    public unsafe void CastWheel(in GroundScope scope, WheelShape wheel, Vector3 origin, Quaternion rotation, Vector3 direction, Vector3 up, float minSupport, float maxPenetration, out WheelHits hits)
     {
         // Jolt cylinders stand along Y: a quarter turn about Z lays the axis along X.
         var transform = Matrix4x4.CreateFromQuaternion(rotation * WheelAxis);
@@ -349,19 +560,19 @@ public sealed class PhysicsWorld : IDisposable
             Support = new Candidate { Fraction = float.MaxValue },
             Wall = new Candidate { Fraction = float.MaxValue },
         };
-        _system.NarrowPhaseQueryNoLock.CastShape(wheel.Shape, in transform, in direction, _castSettings, in offset, &OnWheelHit, (IntPtr)(&search), null!, _staticOnly, null!, null!);
+        _system.NarrowPhaseQueryNoLock.CastShape(wheel.Shape, in transform, in direction, _castSettings, in offset, &OnWheelHit, (IntPtr)(&search), null!, Layers(scope), Carriers(scope), null!);
         hits = new WheelHits(Resolve(search.Support), Resolve(search.Wall));
     }
 
     private ShapeHit? Resolve(in Candidate c)
     {
-        if (c.Fraction > 1f || !_staticBodies.TryGetValue(c.Body, out var ground))
+        if (c.Fraction > 1f || !TryGetGround(c.Body, out var ground))
         {
             return null;
         }
 
         ground.Body.GetWorldSpaceSurfaceNormal(c.Face, c.Point, out var face);
-        return new ShapeHit(c.Fraction, c.Point, c.Normal, face, c.Penetration, ground.Surface.At(c.Point, c.Normal));
+        return new ShapeHit(c.Fraction, c.Point, c.Normal, face, c.Penetration, ground.Surface.At(c.Point, c.Normal), ground.Platform);
     }
 
     private const float SweepSlack = 0.01f; // m. How far off the ground a sweep may stop.
@@ -447,13 +658,31 @@ public sealed class PhysicsWorld : IDisposable
         }
 
         _wheelShapes.Clear();
+        foreach (var probe in _probes)
+        {
+            probe.Shape.Dispose();
+        }
+
+        _probes.Clear();
+        while (_joints.Count > 0)
+        {
+            DestroyJoint(_joints[^1]);
+        }
+
         foreach (var body in _dynamicBodies)
         {
-            _system.BodyInterface.RemoveAndDestroyBody(body.Id);
-            body.ReleaseShapes();
+            Destroy(body);
         }
 
         _dynamicBodies.Clear();
+        foreach (var platform in _platforms.Values)
+        {
+            platform.SetEnabled(false);
+            _system.BodyInterface.DestroyBody(platform.Handle.ID);
+            platform.ReleaseShapes();
+        }
+
+        _platforms.Clear();
         ClearStatic();
         _system.Dispose();
         _jobs.Dispose();
@@ -462,6 +691,10 @@ public sealed class PhysicsWorld : IDisposable
         _broadPhaseLayers.Dispose();
         _pairFilter.Dispose();
         _staticOnly.Dispose();
+        _groundLayers.Dispose();
+        _obstacles.Dispose();
+        _others.Dispose();
+        _carriers.Dispose();
         _wheelBoxes.Dispose();
     }
 
@@ -489,14 +722,57 @@ public sealed class PhysicsWorld : IDisposable
         protected override bool ShouldCollide(ObjectLayer layer) => layer == PhysicsLayers.Static;
     }
 
+    /// <summary>The static layer and the platforms.</summary>
+    private sealed class GroundLayerFilter : ObjectLayerFilter
+    {
+        protected override bool ShouldCollide(ObjectLayer layer) => layer == PhysicsLayers.Static || layer == PhysicsLayers.Platforms;
+    }
+
+    /// <summary>The static layer and the vehicles.</summary>
+    private sealed class ObstacleLayerFilter : ObjectLayerFilter
+    {
+        protected override bool ShouldCollide(ObjectLayer layer) => layer == PhysicsLayers.Static || layer == PhysicsLayers.Moving;
+    }
+
+    private sealed class OtherBodies : BodyFilter
+    {
+        public BodyID Except { get; set; }
+
+        public BodyID ExceptToo { get; set; }
+
+        protected override bool ShouldCollide(BodyID bodyID) => bodyID != Except && bodyID != ExceptToo;
+
+        protected override bool ShouldCollideLocked(Body body) => true;
+    }
+
+    /// <summary>Leaves out the platforms of the bodies a <see cref="GroundScope"/> excepts.</summary>
+    private sealed class CarrierFilter(Dictionary<BodyID, Platform> platforms) : BodyFilter
+    {
+        public GroundScope Scope { get; set; }
+
+        protected override bool ShouldCollide(BodyID bodyID) =>
+            !platforms.TryGetValue(bodyID, out var platform) || (platform.Carrier != Scope.Except && platform.Carrier != Scope.ExceptToo);
+
+        protected override bool ShouldCollideLocked(Body body) => true;
+    }
+
     /// <summary>Keeps the wheel boxes of a body to vehicle against vehicle. Called by the physics threads, for each pair of shapes.</summary>
     private sealed class WheelBoxFilter : SimShapeFilter
     {
-        /// <summary>User data of a wheel box; other shapes have 0.</summary>
+        /// <summary>Bit in the user data of a wheel box.</summary>
         public const ulong Tag = 1;
 
+        /// <summary>Bit of a box wheels ride on (<see cref="ColliderBox.CarriesWheels"/>).</summary>
+        public const ulong CarrierTag = 2;
+
         protected override bool ShouldCollide(Body body1, Shape shape1, in SubShapeID subShape1, Body body2, Shape shape2, in SubShapeID subShape2) =>
+            !Rides(shape1, shape2) && !Rides(shape2, shape1) && Meet(body1, shape1, body2, shape2);
+
+        /// <summary>A wheel box, against one that wheels ride on or over.</summary>
+        private static bool Rides(Shape wheel, Shape carrier) => (wheel.UserData & Tag) != 0 && (carrier.UserData & CarrierTag) != 0;
+
+        private static bool Meet(Body body1, Shape shape1, Body body2, Shape shape2) =>
             (body1.ObjectLayer == PhysicsLayers.Moving && body2.ObjectLayer == PhysicsLayers.Moving)
-            || (shape1.UserData != Tag && shape2.UserData != Tag);
+            || ((shape1.UserData | shape2.UserData) & Tag) == 0;
     }
 }

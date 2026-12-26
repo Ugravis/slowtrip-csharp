@@ -24,6 +24,7 @@ Output main(Input input)
     float4 world = mul(part.World, float4(input.Position, 1.0));
     Output o;
     o.Clip = mul(frame.ViewProj, float4(world.xyz, 1.0));
+    o.Clip.z = frame.Pass.x >= DepthPass ? CleanDepth(o.Clip, part.State) : o.Clip.z;
     o.World = world.xyz;
     o.Normal = mul(part.World, float4(input.Normal.xyz, 0.0)).xyz;
     o.Color = part.Color;

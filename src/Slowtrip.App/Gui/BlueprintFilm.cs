@@ -7,16 +7,17 @@ namespace Slowtrip.App.Gui;
 /// <summary>
 /// The film of a vehicle, in a loop of two laps of a <see cref="BlueprintRide"/>: it puts itself together on the move,
 /// crosses moguls, jumps over the camera, winches itself up a hill if it can, then jumps again in slow motion while it
-/// bursts into its parts, and is blown away at the end. Everything follows from the place on the track, so any moment can
+/// bursts into its parts, and is blown away at the end. With a trailer, it backs up to it and takes it first, and waits for what drives up its
+/// ramps; the doors of a room open on the last lap, and the camera goes through it. Everything follows from the place on the track, so any moment can
 /// be gone to at once. Allocates only when started.
 /// </summary>
-internal sealed class BlueprintFilm(Hologram ground, Hologram smoke)
+internal sealed partial class BlueprintFilm(Hologram ground, Hologram smoke)
 {
     private const float GatherTime = 3.6f; // s.
     private const float ScatterFrom = 109f; // On the last lap, units of the track.
     private const float WaveSpeed = 26f; // Units per second.
     private const float WaveTime = 1.6f; // s.
-    private const float ShakeTime = 0.7f; // s.
+    private const float ShakeTime = 0.6f; // s.
     private const float HillShots = 98f; // Cuts of the winching, on the first lap, units of the track.
     private const float CableShot = 103.2f;
     private const float AlongShot = 105.6f;
@@ -30,13 +31,26 @@ internal sealed class BlueprintFilm(Hologram ground, Hologram smoke)
     private const float LightsFrom = 23f; // On the first lap: they flicker on, once it is whole...
     private const float LightsTo = 27f;
 
-    private static readonly uint Everything = VehicleBlueprint.AllKinds & ~VehicleBlueprint.MaskOf(BlueprintPartKind.CenterOfMass);
-    private static readonly uint Chassis = VehicleBlueprint.MaskOf(BlueprintLayer.Drivetrain) | VehicleBlueprint.MaskOf(BlueprintLayer.RunningGear)
+    private const float SecondarySmoke = 0.35f; // Share, of a vehicle only there for its trailer.
+    private const float EyeHeight = 1.35f; // m over the floor of a room.
+
+    private static readonly ulong Towing = VehicleBlueprint.MaskOf(BlueprintPartKind.Frame) | VehicleBlueprint.MaskOf(BlueprintPartKind.Drawbar)
+        | VehicleBlueprint.MaskOf(BlueprintPartKind.Coupler) | VehicleBlueprint.MaskOf(BlueprintPartKind.Hitch);
+
+    private static readonly ulong Everything = VehicleBlueprint.AllKinds & ~VehicleBlueprint.MaskOf(BlueprintPartKind.CenterOfMass);
+    private static readonly ulong Chassis = VehicleBlueprint.MaskOf(BlueprintLayer.Drivetrain) | VehicleBlueprint.MaskOf(BlueprintLayer.RunningGear)
         | VehicleBlueprint.MaskOf(BlueprintPartKind.Engine);
 
     private readonly HologramMesh _mesh = new();
-    private VehicleBlueprint? _blueprint;
+    private VehicleBlueprint? _blueprint; // The star: the vehicle driven, or its trailer.
+    private BlueprintRig? _rig;
+    private VehicleBlueprint? _load;
+    /// <summary>How high the load of the trailer is off its place: on its floor, as that one comes apart.</summary>
+    public float LoadRaised { get; private set; }
+
+    private bool _free; // The camera may go under the ground.
     private BlueprintRide? _ride;
+    private CycleFilm? _cycle; // Of a bicycle, instead.
     private HologramMesh? _smokeMesh; // The same for every vehicle.
     private float _smokeShown; // Eased: with the exhaust, 0 to 1.
 
@@ -49,26 +63,49 @@ internal sealed class BlueprintFilm(Hologram ground, Hologram smoke)
     public bool Held { get; set; }
 
     /// <summary>Since its start, s.</summary>
-    public float Time => _ride?.Time ?? 0f;
+    public float Time => _cycle?.Ride.Time ?? _ride?.Time ?? 0f;
 
     /// <summary>s.</summary>
-    public float Duration => _ride?.Duration ?? 1f;
+    public float Duration => _cycle?.Ride.Duration ?? _ride?.Duration ?? 1f;
 
     /// <summary>How bright the lamps are now, 0 to 1.</summary>
     public float Lights { get; private set; }
 
-    /// <summary>Null when it is not playing.</summary>
-    public BlueprintRide? Ride => Playing ? _ride : null;
+    /// <summary>The star...</summary>
+    public RideBody Star => _cycle != null ? _cycle.Ride.Body : _blueprint!.Definition.Trailer == null ? _ride!.Driven : _ride!.Towed!;
+
+    /// <summary>...what tows it or what it tows, null for none...</summary>
+    public RideBody? Partner => _cycle != null || _ride!.Rig == null ? null : Star == _ride.Driven ? _ride.Towed : _ride.Driven;
+
+    /// <summary>...and what drives up onto the trailer, null for nothing.</summary>
+    public RideBody? Loaded => _cycle != null ? null : _ride!.Loaded;
 
     /// <summary>What shows now, instead of the user's choices.</summary>
     public BlueprintOptions Options { get; private set; }
 
-    public void Start(VehicleBlueprint blueprint)
+    /// <summary>What tows the star is pale, and so is its smoke.</summary>
+    public bool TowIsSecondary { get; set; }
+
+    /// <param name="rig">It is one of the two in it; null for a vehicle alone.</param>
+    /// <param name="load">Driven up onto the trailer, null for none.</param>
+    public void Start(VehicleBlueprint blueprint, BlueprintRig? rig = null, VehicleBlueprint? load = null)
     {
-        if (_blueprint != blueprint)
+        if (blueprint.Definition.Cycle != null)
         {
-            _blueprint = blueprint;
-            _ride = new BlueprintRide(blueprint);
+            _cycle = _cycle?.Blueprint == blueprint ? _cycle : new CycleFilm(blueprint);
+            _cycle.Restart(ground);
+            _blueprint = null; // The ground is no longer its own.
+            Playing = ground.Visible = true;
+            Paused = Held = smoke.Visible = false;
+            LoadRaised = 0f;
+            return;
+        }
+
+        _cycle = null;
+        if (_blueprint != blueprint || _rig != rig || _load != load)
+        {
+            (_blueprint, _rig, _load) = (blueprint, rig, load);
+            _ride = rig != null ? new BlueprintRide(rig, load, blueprint == rig.Trailer) : new BlueprintRide(blueprint);
             TrackHologram.Build(_ride, _mesh);
             ground.SetMesh(_mesh);
         }
@@ -87,12 +124,29 @@ internal sealed class BlueprintFilm(Hologram ground, Hologram smoke)
     public void Stop() => Playing = ground.Visible = smoke.Visible = false;
 
     /// <summary>Goes to a moment, s; clamped to the film.</summary>
-    public void Seek(float time) => _ride!.Seek(time);
+    public void Seek(float time)
+    {
+        if (_cycle != null)
+        {
+            _cycle.Ride.Seek(time);
+            return;
+        }
+
+        _ride!.Seek(time);
+    }
 
     /// <summary>One frame on: the ride, the ground and the camera.</summary>
-    /// <param name="center">Of the free part of the window.</param>
-    public void Update(float dt, HologramView view, Vector2 center, Vector2 window)
+    /// <param name="center">Of the free part of the window...</param>
+    /// <param name="region">...and its size.</param>
+    public void Update(float dt, HologramView view, Vector2 center, Vector2 region, Vector2 window)
     {
+        if (_cycle != null)
+        {
+            _cycle.Update(Paused || Held ? 0f : dt, view, center, window, ground);
+            (Options, Lights) = (_cycle.Options, _cycle.Lights);
+            return;
+        }
+
         var ride = _ride!;
         if (!Paused && !Held)
         {
@@ -108,7 +162,7 @@ internal sealed class BlueprintFilm(Hologram ground, Hologram smoke)
             ? Math.Clamp(ride.Time / GatherTime, 0f, 1f)
             : ride.Laps == 1 ? 1f - Math.Clamp((ride.Place - ScatterFrom) / (RideTrack.Lap - ScatterFrom), 0f, 1f) : 0f;
         ride.Arrange(gathered);
-        Shoot(ride, view, center, window);
+        Shoot(ride, view, center, region, window);
         ref var frame = ref ground.Frame;
         frame.ViewProjection = view.ViewProjection;
         frame.EyeTime = new Vector4(view.Eye, ride.Time);
@@ -116,16 +170,26 @@ internal sealed class BlueprintFilm(Hologram ground, Hologram smoke)
         frame.Screen.Z = BlueprintStage.LineWidth;
         frame.Screen.W = float.MaxValue;
         var landed = MathF.Min(ride.SinceLanding, WaveTime);
-        TrackHologram.Place(ride, ground.Parts, BlueprintColors.Floor * 1.5f, BlueprintColors.Of(BlueprintPartKind.Winch), landed * WaveSpeed, 1f - (landed / WaveTime));
+        LoadRaised = 0f;
+        if (ride.Loaded != null && _blueprint == _rig!.Trailer)
+        {
+            foreach (ref readonly var part in _blueprint.Parts)
+            {
+                LoadRaised = part.Kind == BlueprintPartKind.Deck ? part.Explode.Y * Options.Explode : LoadRaised;
+            }
+        }
 
-        ride.PlaceSmoke(Options.Explode);
+        TrackHologram.Place(ride, LoadRaised, ground.Parts, BlueprintColors.Floor * 1.5f, BlueprintColors.Of(BlueprintPartKind.Winch), landed * WaveSpeed, 1f - (landed / WaveTime));
+
+        ride.PlaceSmoke(_blueprint == ride.Driven.Blueprint ? Options.Explode : 0f);
         var exhaust = (Options.Kinds & VehicleBlueprint.MaskOf(BlueprintPartKind.Exhaust)) != 0 ? 1f : Options.Ghost;
+        exhaust *= TowIsSecondary ? SecondarySmoke : 1f;
         _smokeShown += (exhaust - _smokeShown) * (1f - MathF.Exp(-SmokeEaseRate * dt));
         smoke.Frame = frame;
         SmokeHologram.Place(ride.Smoke, view.Eye, BlueprintColors.Smoke, _smokeShown, smoke.Parts);
     }
 
-    private void Shoot(BlueprintRide ride, HologramView view, Vector2 center, Vector2 window)
+    private void Shoot(BlueprintRide ride, HologramView view, Vector2 center, Vector2 region, Vector2 window)
     {
         var shown = BlueprintOptions.Initial;
         shown.Running = true;
@@ -136,11 +200,17 @@ internal sealed class BlueprintFilm(Hologram ground, Hologram smoke)
         var middle = _blueprint.Middle + new Vector3(0f, size.Y * 0.45f, 0f);
         var nose = middle.Z - (size.Z * 0.5f);
         var place = ride.Place;
-        var lift = new Vector3(0f, ride.Height, 0f); // The camera rides a cart: it follows the hills, not every bump.
+        var lift = new Vector3(0f, ride.Rise, 0f); // The camera rides a cart: it follows the hills and the jump, not the bumps.
         var (eye, target, roll, fov) = (middle, middle, 0f, 0.7f);
-        var free = false; // May go under the ground.
+        _free = false;
         Lights = 0f;
-        if (ride.Laps == 0)
+        if (_rig != null)
+        {
+            _frame = region / window.Y;
+            ShootRig(ride, ref shown, out eye, out target, out roll, out fov);
+            lift = Vector3.Zero;
+        }
+        else if (ride.Laps == 0)
         {
             if (place < 28f) // The parts fly in and find their place; the camera comes round and down.
             {
@@ -161,13 +231,12 @@ internal sealed class BlueprintFilm(Hologram ground, Hologram smoke)
             else if (place < 57f) // Under the ground, from the engine to the last axle.
             {
                 var t = Ease((place - 40f) / 17f);
-                var z = float.Lerp(nose + (size.Z * 0.1f), nose + (size.Z * 0.95f), t);
-                eye = new Vector3(MathF.Sin(t * MathF.Tau) * size.X * 0.7f, -size.Y * 0.65f, z + (size.Z * 0.18f));
-                target = new Vector3(0f, size.Y * 0.35f, z);
+                var z = float.Lerp(nose + (size.Z * 0.18f), nose + (size.Z * 0.82f), t);
+                (eye, target) = Under(size, z);
                 fov = 0.95f;
                 shown.Kinds = Chassis;
                 shown.Ghost = 0.4f;
-                free = true;
+                _free = true;
             }
             else if (place < ride.Landing + 2.5f) // On the track past the ramp: it flies over.
             {
@@ -198,7 +267,18 @@ internal sealed class BlueprintFilm(Hologram ground, Hologram smoke)
                 Lights = place >= CrestShot && ride.Track.HasHill ? 1f : 0f;
                 eye = middle + Around(float.Lerp(0.2f, 2.8f, t), float.Lerp(1.5f, 0.6f, t), size.Z * float.Lerp(1.3f, 2.4f, t));
                 roll = (1f - t) * 0.5f;
+                _free = true;
             }
+        }
+        else if (place < 30f && _blueprint.Definition.Interior is { } room) // In by its open doors, along the room and back.
+        {
+            var t = Ease(place / 30f);
+            var floor = new Vector3(0f, room.Floor + EyeHeight, 0f) + lift;
+            var (front, rear) = (-room.Front, -room.Rear);
+            eye = floor with { X = MathF.Sin(t * MathF.Tau) * room.HalfWidth * 0.25f, Z = float.Lerp(rear + 3.2f, front + 0.5f, t) };
+            target = eye + new Vector3(MathF.Sin(t * MathF.PI) * 0.35f, -0.18f, -1f);
+            lift = Vector3.Zero;
+            fov = 1.15f;
         }
         else if (place < 20f) // Through it, from the grille to the tail.
         {
@@ -244,12 +324,20 @@ internal sealed class BlueprintFilm(Hologram ground, Hologram smoke)
             eye = middle + Around(2.2f + (approach * 0.5f) + (Ease(flight) * 2.9f), float.Lerp(0.1f, 0.24f, flight), size.Z * (1.45f + (0.55f * MathF.Sin(flight * MathF.PI))));
             target = middle + new Vector3(0f, size.Y * 0.7f * shown.Explode, 0f);
             roll = MathF.Sin(flight * MathF.PI) * -0.12f;
+            _free = true; // The banks are higher than it is on their side.
+        }
+        else if (place < 98f && _blueprint.Definition.Driveline.RearSteer != null) // From above: its rear axles steer against the front ones.
+        {
+            var t = Ease((place - ride.Landing) / (98f - ride.Landing));
+            eye = middle + Around(float.Lerp(-0.5f, 0.4f, t), 1.25f, size.Z * 1.5f);
+            shown.Kinds = Chassis;
+            shown.Ghost = 0.3f;
         }
         else if (place < 98f) // Side on, from far.
         {
             eye = middle + new Vector3(-size.Z * 4.6f, size.Y * 0.35f, size.Z * float.Lerp(-0.9f, 0.9f, (place - ride.Landing) / (98f - ride.Landing)));
             fov = 0.27f;
-            free = true; // Seen through the bank.
+            _free = true; // Seen through the bank.
         }
         else // Low behind it, until the wind takes it, parts and all.
         {
@@ -261,15 +349,26 @@ internal sealed class BlueprintFilm(Hologram ground, Hologram smoke)
 
         eye += lift;
         target += lift;
-        var shake = MathF.Pow(1f - (MathF.Min(ride.SinceLanding, ShakeTime) / ShakeTime), 2f) * size.Y * 0.05f;
-        eye += new Vector3(MathF.Sin(ride.Time * 71f), MathF.Sin(ride.Time * 89f), 0f) * shake;
-        if (!free)
+        if (_rig == null) // It gives under the landing, once, and comes back.
+        {
+            var since = MathF.Min(ride.SinceLanding, ShakeTime) / ShakeTime;
+            eye.Y -= Ease(since * 3f) * (1f - Ease(since)) * size.Y * 0.06f;
+        }
+
+        if (!_free)
         {
             eye.Y = MathF.Max(eye.Y, ride.GroundAt(eye.X, eye.Z) + GroundClearance);
         }
 
         Options = shown;
         view.Shoot(eye, target, roll, fov, center, window);
+    }
+
+    /// <summary>From under the ground, a little to a side and always the same: it only slides along.</summary>
+    private static (Vector3 Eye, Vector3 Target) Under(Vector3 size, float z)
+    {
+        var target = new Vector3(0f, size.Y * 0.3f, z);
+        return (target + new Vector3(-size.X * 0.45f, -MathF.Max(size.Y * 1.05f, size.X * 1.25f), size.X * 0.9f), target);
     }
 
     /// <summary>The hill: the cable shoots out to its anchor, the drum reels it in, the vehicle climbs, then tips over the crest.</summary>

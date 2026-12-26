@@ -9,6 +9,7 @@ struct HologramFrame
     float4 EyeTime;
     float4 Source;
     float4 Screen;
+    float4 Pass;
 };
 
 struct Frame
@@ -30,21 +31,49 @@ struct main0_in
     float input_Fade [[user(locn4)]];
 };
 
-fragment main0_out main0(main0_in in [[stage_in]], constant Frame& _87 [[buffer(0)]], float4 gl_FragCoord [[position]])
+fragment main0_out main0(main0_in in [[stage_in]], constant Frame& _96 [[buffer(0)]], float4 gl_FragCoord [[position]])
 {
     main0_out out = {};
-    float _367 = _87.frame.Screen.w - in.input_World.y;
-    float _374 = (_367 < 0.0) ? (-1.0) : exp(_367 * (-14.0));
-    if (_374 < 0.0)
+    float4 _613;
+    do
     {
-        discard_fragment();
-    }
-    float _287 = powr(1.0 - abs(dot(fast::normalize(in.input_Normal), fast::normalize(_87.frame.EyeTime.xyz - in.input_World))), 2.5);
-    float4 _400 = _87.frame.EyeTime;
-    float4 _401 = _87.frame.Source;
-    float _344 = 1.0 - in.input_Fade;
-    float3 _356 = (((in.input_Color.xyz * in.input_Color.w) * (((((in.input_State.z * (0.3499999940395355224609375 + (1.60000002384185791015625 * _287))) * (1.0 + (2.2000000476837158203125 * in.input_State.x))) * (0.819999992847442626953125 + (0.180000007152557373046875 * sin(((gl_FragCoord.y * 1.57079994678497314453125) / _87.frame.Screen.z) - (_87.frame.EyeTime.w * 5.0))))) + (((in.input_State.y * _401.w) * powr(0.5 + (0.5 * cos(6.283185482025146484375 * ((distance(in.input_World, _87.frame.Source.xyz) * 0.60000002384185791015625) - (_400.w * 0.89999997615814208984375)))), 6.0)) * (0.119999997317790985107421875 + (0.300000011920928955078125 * _287)))) + ((_374 * 0.3499999940395355224609375) * in.input_State.z))) * _344) * _344;
-    out._entryPointOutput = float4(_356, 0.0);
+        if (_96.frame.Pass.x >= 1.0)
+        {
+            float4 _612;
+            do
+            {
+                bool _474 = in.input_State.w < (-0.5);
+                if (_96.frame.Pass.x < 2.0)
+                {
+                    if (((!_474) || (in.input_State.w < (-1.5))) || (in.input_Color.w < 0.5))
+                    {
+                        discard_fragment();
+                    }
+                    _612 = float4(0.0);
+                    break;
+                }
+                float _494 = 1.0 - in.input_Fade;
+                _612 = float4((((in.input_Color.xyz * in.input_Color.w) * (_474 ? (0.100000001490116119384765625 * in.input_State.x) : (0.449999988079071044921875 * in.input_State.z))) * _494) * _494, 0.0);
+                break;
+            } while(false);
+            _613 = _612;
+            break;
+        }
+        float _527 = _96.frame.Screen.w - in.input_World.y;
+        float _534 = (_527 < 0.0) ? (-1.0) : exp(_527 * (-14.0));
+        if (_534 < 0.0)
+        {
+            discard_fragment();
+        }
+        float _385 = powr(1.0 - abs(dot(fast::normalize(in.input_Normal), fast::normalize(_96.frame.EyeTime.xyz - in.input_World))), 2.5);
+        float4 _574 = _96.frame.EyeTime;
+        float4 _575 = _96.frame.Source;
+        float _444 = 1.0 - in.input_Fade;
+        float3 _456 = (((in.input_Color.xyz * in.input_Color.w) * (((((in.input_State.z * (0.3499999940395355224609375 + (1.60000002384185791015625 * _385))) * (1.0 + (2.2000000476837158203125 * in.input_State.x))) * (0.819999992847442626953125 + (0.180000007152557373046875 * sin(((gl_FragCoord.y * 1.57079994678497314453125) / _96.frame.Screen.z) - (_96.frame.EyeTime.w * 5.0))))) + (((in.input_State.y * _575.w) * powr(0.5 + (0.5 * cos(6.283185482025146484375 * ((distance(in.input_World, _96.frame.Source.xyz) * 0.60000002384185791015625) - (_574.w * 0.89999997615814208984375)))), 6.0)) * (0.119999997317790985107421875 + (0.300000011920928955078125 * _385)))) + ((_534 * 0.3499999940395355224609375) * in.input_State.z))) * _444) * _444;
+        _613 = float4(_456, 0.0);
+        break;
+    } while(false);
+    out._entryPointOutput = _613;
     return out;
 }
 

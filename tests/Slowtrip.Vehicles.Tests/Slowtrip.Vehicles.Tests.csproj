@@ -9,9 +9,12 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Slowtrip.Vehicles/Slowtrip.Vehicles.csproj" />
+    <ProjectReference Include="..\..\src\Slowtrip.Gameplay\Slowtrip.Gameplay.csproj" />
   </ItemGroup>
   <ItemGroup>
     <!-- The game's vehicle definitions, tested as shipped. -->
     <None Include="../../src/Slowtrip.App/Assets/Vehicles/*.json" Link="Vehicles/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../src/Slowtrip.App/Assets/Trailers/*.json" Link="Trailers/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../src/Slowtrip.App/Assets/Cycles/*.json" Link="Cycles/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

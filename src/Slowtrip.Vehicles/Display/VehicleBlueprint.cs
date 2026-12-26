@@ -1,5 +1,6 @@
 using System.Numerics;
 using Slowtrip.Vehicles.Definitions;
+using Slowtrip.Vehicles.Interiors;
 using Slowtrip.Vehicles.Simulation;
 
 namespace Slowtrip.Vehicles.Display;
@@ -15,6 +16,9 @@ public enum BlueprintLayer
     Storage,
     Equipment,
     Balance,
+
+    /// <summary>What a vehicle is fitted out with to live in: last, as few have any.</summary>
+    Furnishing,
 }
 
 public enum BlueprintPartKind
@@ -48,6 +52,42 @@ public enum BlueprintPartKind
     Seat,
     SteeringWheel,
     CenterOfMass,
+    Door,
+
+    /// <summary>What a vehicle tows with.</summary>
+    Hitch,
+
+    /// <summary>What a trailer is towed by.</summary>
+    Coupler,
+    Drawbar,
+
+    /// <summary>What a trailer stands on alone: the first one is what moves, the second what it slides in, the third the stands of a floor.</summary>
+    LandingLegs,
+
+    /// <summary>Floor of a trailer that carries vehicles.</summary>
+    Deck,
+    Ramp,
+
+    /// <summary>Of a bicycle, like the next three: its fork...</summary>
+    Fork,
+
+    /// <summary>...with its stem...</summary>
+    Handlebar,
+
+    /// <summary>...with the chainring and the pedals...</summary>
+    Cranks,
+
+    /// <summary>...with the cassette.</summary>
+    Chain,
+
+    /// <summary>The first of what one lives in: nothing else after it.</summary>
+    Bed,
+    Kitchen,
+    Shower,
+    Table,
+    Bench,
+    Cabinet,
+    Lamp,
 }
 
 /// <summary>One part of a blueprint, in vehicle space at ride height.</summary>
@@ -55,7 +95,7 @@ public readonly record struct BlueprintPart
 {
     public required BlueprintPartKind Kind { get; init; }
 
-    /// <summary>Which one of its kind: the axle of a propshaft, a differential, a beam or a suspension; the wheel of a half-shaft, a wheel or its tire; else its place in the definition.</summary>
+    /// <summary>Which one of its kind: the axle of a propshaft, a differential, a beam or a suspension; the wheel of a half-shaft, a wheel or its tire; the leaf of a door (its door times <see cref="DoorShape.MaxLeaves"/>, plus the leaf); else its place in the definition.</summary>
     public int Index { get; init; }
 
     /// <summary>What it turns about, or its middle.</summary>
@@ -78,14 +118,15 @@ public readonly record struct BlueprintPart
 
     public static BlueprintLayer LayerOf(BlueprintPartKind kind) => kind switch
     {
-        BlueprintPartKind.Body or BlueprintPartKind.Cab => BlueprintLayer.Body,
-        BlueprintPartKind.Frame => BlueprintLayer.Frame,
+        BlueprintPartKind.Body or BlueprintPartKind.Cab or BlueprintPartKind.Door => BlueprintLayer.Body,
+        BlueprintPartKind.Frame or BlueprintPartKind.Drawbar => BlueprintLayer.Frame,
         BlueprintPartKind.EngineBay or BlueprintPartKind.Engine or BlueprintPartKind.Radiator or BlueprintPartKind.Fan or BlueprintPartKind.Battery or BlueprintPartKind.Exhaust => BlueprintLayer.Engine,
         BlueprintPartKind.Gearbox or BlueprintPartKind.TransferCase or BlueprintPartKind.InputShaft or BlueprintPartKind.Propshaft
-            or BlueprintPartKind.HalfShaft or BlueprintPartKind.Differential => BlueprintLayer.Drivetrain,
-        BlueprintPartKind.AxleBeam or BlueprintPartKind.Suspension or BlueprintPartKind.Wheel or BlueprintPartKind.Tire => BlueprintLayer.RunningGear,
-        BlueprintPartKind.FuelTank or BlueprintPartKind.FuelFiller or BlueprintPartKind.Cargo => BlueprintLayer.Storage,
+            or BlueprintPartKind.HalfShaft or BlueprintPartKind.Differential or BlueprintPartKind.Cranks or BlueprintPartKind.Chain => BlueprintLayer.Drivetrain,
+        BlueprintPartKind.AxleBeam or BlueprintPartKind.Suspension or BlueprintPartKind.Wheel or BlueprintPartKind.Tire or BlueprintPartKind.Fork => BlueprintLayer.RunningGear,
+        BlueprintPartKind.FuelTank or BlueprintPartKind.FuelFiller or BlueprintPartKind.Cargo or BlueprintPartKind.Deck => BlueprintLayer.Storage,
         BlueprintPartKind.CenterOfMass => BlueprintLayer.Balance,
+        >= BlueprintPartKind.Bed => BlueprintLayer.Furnishing,
         _ => BlueprintLayer.Equipment,
     };
 }
@@ -94,16 +135,16 @@ public readonly record struct BlueprintPart
 /// A vehicle model taken apart, for display: its parts, where each goes in an exploded view, its main dimensions.
 /// Built once per model; everything but the constructor is allocation-free.
 /// </summary>
-public sealed class VehicleBlueprint
+public sealed partial class VehicleBlueprint
 {
-    public const int LayerCount = (int)BlueprintLayer.Balance + 1;
-    public const int KindCount = (int)BlueprintPartKind.CenterOfMass + 1;
+    public const int LayerCount = (int)BlueprintLayer.Furnishing + 1;
+    public const int KindCount = (int)BlueprintPartKind.Lamp + 1;
 
     /// <summary>Of the ball that shows the centre of mass, m.</summary>
     public const float CenterOfMassRadius = 0.08f;
 
     /// <summary>Bit per <see cref="BlueprintPartKind"/>: all of them.</summary>
-    public const uint AllKinds = (1u << KindCount) - 1;
+    public const ulong AllKinds = (1UL << KindCount) - 1;
 
     /// <summary>The engine turns the propshafts this many times faster at most as shown: faster, they would seem to turn backwards.</summary>
     private const float MaxShownRatio = 4f;
@@ -129,7 +170,7 @@ public sealed class VehicleBlueprint
         _shafts = new ShaftPose[Layout.ShaftCount];
         Layout.Place(_wheels, _shafts);
         PlaceBeamShafts();
-        _parts = BuildParts();
+        _parts = definition.Cycle is { } bike ? BuildCycleParts(bike) : BuildParts();
         foreach (ref readonly var part in Parts)
         {
             _counts[(int)part.Kind]++;
@@ -139,6 +180,16 @@ public sealed class VehicleBlueprint
         var axles = definition.Axles;
         var width = definition.Chassis.Width;
         var clearance = definition.Chassis.CollisionBottom;
+        if (definition.Cycle?.Pedals is { } pedals)
+        {
+            clearance = MathF.Min(clearance, pedals.Crank.Height - pedals.Crank.RingRadius);
+        }
+
+        foreach (var box in definition.Chassis.Boxes)
+        {
+            clearance = MathF.Min(clearance, box.Bottom);
+        }
+
         var driven = 0;
         for (var a = 0; a < axles.Length; a++)
         {
@@ -156,7 +207,7 @@ public sealed class VehicleBlueprint
 
         var height = definition.Chassis.OverallHeight;
         var cargo = definition.Cargo;
-        Size = new Vector3(width, MathF.Max(height, cargo.Top), definition.Chassis.Length);
+        Size = new Vector3(width, MathF.Max(height, cargo.Top), definition.Trailer?.OverallLength(definition.Chassis) ?? definition.Chassis.Length);
         Clearance = clearance;
         DrivenWheels = driven;
     }
@@ -168,7 +219,7 @@ public sealed class VehicleBlueprint
     public ReadOnlySpan<BlueprintPart> Parts => _parts;
 
     /// <summary>Bit per <see cref="BlueprintPartKind"/> it has.</summary>
-    public uint Kinds { get; }
+    public ulong Kinds { get; }
 
     /// <summary>At ride height.</summary>
     public ReadOnlySpan<WheelPose> Wheels => _wheels;
@@ -176,11 +227,11 @@ public sealed class VehicleBlueprint
     /// <summary>In <see cref="DrivetrainLayout"/>'s order, with those hidden in the beams.</summary>
     public ReadOnlySpan<ShaftPose> Shafts => _shafts;
 
-    /// <summary>Overall width (over the tires if they stand out), height (goods included) and length.</summary>
+    /// <summary>Overall width (over the tires if they stand out), height (goods included) and length (up to the coupler of a trailer).</summary>
     public Vector3 Size { get; }
 
     /// <summary>Middle of its length, on the ground.</summary>
-    public Vector3 Middle => new(0f, 0f, -Definition.Chassis.BodyForward);
+    public Vector3 Middle => new(0f, 0f, -(Definition.Trailer?.MiddleForward(Definition.Chassis) ?? Definition.Chassis.BodyForward));
 
     /// <summary>Under the lowest of the body, the axles and the differentials.</summary>
     public float Clearance { get; }
@@ -191,19 +242,19 @@ public sealed class VehicleBlueprint
     /// <summary>Wheels driven at most.</summary>
     public int MaxDrivenWheels => Definition.Driveline.FourWheelDrive ? Definition.WheelCount : DrivenWheels;
 
-    public static uint MaskOf(BlueprintPartKind kind) => 1u << (int)kind;
+    public static ulong MaskOf(BlueprintPartKind kind) => 1UL << (int)kind;
 
     /// <summary>Bit per kind of part pointed at along with one of this kind: the bodywork is one piece, the rest is told apart.</summary>
-    public static uint PointedWith(BlueprintPartKind kind) =>
+    public static ulong PointedWith(BlueprintPartKind kind) =>
         BlueprintPart.LayerOf(kind) == BlueprintLayer.Body ? MaskOf(BlueprintLayer.Body) : MaskOf(kind);
 
     /// <summary>Bit per kind of part in a layer.</summary>
-    public static uint MaskOf(BlueprintLayer layer)
+    public static ulong MaskOf(BlueprintLayer layer)
     {
-        var mask = 0u;
+        var mask = 0UL;
         for (var i = 0; i < KindCount; i++)
         {
-            mask |= BlueprintPart.LayerOf((BlueprintPartKind)i) == layer ? 1u << i : 0u;
+            mask |= BlueprintPart.LayerOf((BlueprintPartKind)i) == layer ? 1UL << i : 0UL;
         }
 
         return mask;
@@ -215,7 +266,8 @@ public sealed class VehicleBlueprint
     /// <summary>The engine's power goes through this part, <paramref name="fourWheel"/> drive engaged or not.</summary>
     public bool Carries(in BlueprintPart part, bool fourWheel) => part.Kind switch
     {
-        BlueprintPartKind.Engine or BlueprintPartKind.Gearbox or BlueprintPartKind.TransferCase or BlueprintPartKind.InputShaft => true,
+        BlueprintPartKind.Engine or BlueprintPartKind.Gearbox or BlueprintPartKind.TransferCase or BlueprintPartKind.InputShaft
+            or BlueprintPartKind.Cranks or BlueprintPartKind.Chain => true,
         BlueprintPartKind.Propshaft or BlueprintPartKind.Differential => IsDriven(part.Index, fourWheel),
         BlueprintPartKind.HalfShaft or BlueprintPartKind.Wheel or BlueprintPartKind.Tire => IsDriven(part.Index / 2, fourWheel),
         _ => false,
@@ -229,7 +281,8 @@ public sealed class VehicleBlueprint
     /// <param name="kinds">Bit per <see cref="BlueprintPartKind"/> shown.</param>
     /// <param name="explode">0 assembled, 1 fully exploded.</param>
     /// <param name="centerOfMass">Where it is now.</param>
-    public int Pick(Vector3 origin, Vector3 direction, uint kinds, float explode, Vector3 centerOfMass)
+    /// <param name="motion">What stands open, up or down.</param>
+    public int Pick(Vector3 origin, Vector3 direction, ulong kinds, float explode, Vector3 centerOfMass, in BlueprintMotion motion = default)
     {
         const float Margin = 0.02f; // Thin parts are easier to point at.
         const float SameSize = 1.001f;
@@ -244,8 +297,15 @@ public sealed class VehicleBlueprint
                 continue;
             }
 
-            var center = part.Kind == BlueprintPartKind.CenterOfMass ? centerOfMass : part.Center + (part.Explode * explode);
-            if (Hits(origin - center, direction, part.HalfExtents + new Vector3(Margin), out var near)
+            var center = part.Kind == BlueprintPartKind.CenterOfMass ? centerOfMass : part.Center;
+            var (from, along) = (origin - (part.Explode * explode), direction);
+            var move = Move(part, motion);
+            if (!move.IsIdentity && Matrix4x4.Invert(move, out var back)) // The ray goes back to where the part was.
+            {
+                (from, along) = (Vector3.Transform(from, back), Vector3.TransformNormal(along, back));
+            }
+
+            if (Hits(from - center, along, part.HalfExtents + new Vector3(Margin), out var near)
                 && (part.Volume * SameSize < volume || near < distance))
             {
                 best = i;
@@ -319,64 +379,57 @@ public sealed class VehicleBlueprint
         var up = Vector3.UnitY * unit;
         var bottom = d.BodyBottom;
         var bodyTop = c.BeltHeight;
-        var boxesLow = new Vector3(-c.Width * 0.5f, bottom, z - (c.Length * 0.5f));
-        var boxesHigh = new Vector3(c.Width * 0.5f, bodyTop, z + (c.Length * 0.5f));
+        var boxesLow = new Vector3(-c.Width * 0.5f, bottom, -c.LowerForward - (c.LowerLength * 0.5f));
+        var boxesHigh = new Vector3(c.Width * 0.5f, bodyTop, -c.LowerForward + (c.LowerLength * 0.5f));
         foreach (var box in c.Boxes)
         {
             boxesLow = Vector3.Min(boxesLow, new Vector3(-box.Width * 0.5f, box.Bottom, -box.Forward - (box.Length * 0.5f)));
             boxesHigh = Vector3.Max(boxesHigh, new Vector3(box.Width * 0.5f, box.Top, -box.Forward + (box.Length * 0.5f)));
         }
 
-        Add(BlueprintPartKind.Body, 0, boxesLow, boxesHigh, up * 1.35f);
+        boxesHigh.Y = d.IsOneVolume ? c.Height : boxesHigh.Y; // Cab and all.
+        boxesLow.Z = c.Neck != null ? z - (c.Length * 0.5f) : boxesLow.Z;
+        if (d.Trailer?.Deck == null)
+        {
+            Add(BlueprintPartKind.Body, 0, boxesLow, boxesHigh, up * 1.35f);
+        }
+
         var cabHalf = new Vector3((c.Width * 0.5f) - c.CabInset, (c.Height - bodyTop) * 0.5f, c.CabLength * 0.5f);
-        AddBox(BlueprintPartKind.Cab, 0, new Vector3(0f, bodyTop + cabHalf.Y, z - c.CabForward), cabHalf, up * 1.6f);
-        if (c.LadderFrame)
+        if (!d.IsOneVolume && d.Trailer == null)
         {
-            var half = UnderbodyPart.FrameHalfWidth;
-            Add(BlueprintPartKind.Frame, 0, new Vector3(-half, d.FrameTop - 0.11f, boxesLow.Z), new Vector3(half, d.FrameTop, boxesHigh.Z), up * 0.55f);
+            AddBox(BlueprintPartKind.Cab, 0, new Vector3(0f, bodyTop + cabHalf.Y, z - c.CabForward), cabHalf, up * 1.6f);
         }
 
-        var engine = d.Engine;
-        var engineUp = up * 0.85f;
-        AddBox(BlueprintPartKind.EngineBay, 0, engine.Bay.Position, engine.Bay.HalfExtents, engineUp);
-        var low = Layout.Engine.Min;
-        var high = Layout.Engine.Max;
-        if (Layout.Sump is { } sump)
+        var rail = UnderbodyPart.FrameHalfWidth;
+        Add(BlueprintPartKind.Frame, 0, new Vector3(-rail, d.RailsBottom, d.Trailer != null ? -d.Trailer.FrameFront(c) : z - (c.Length * 0.5f)), new Vector3(rail, d.RailsTop, z + (c.Length * 0.5f)), up * 0.55f);
+
+        if (d.Trailer is { } trailer)
         {
-            low = Vector3.Min(low, sump.Min);
-            high = Vector3.Max(high, sump.Max);
+            AddTrailer(parts, trailer, up);
         }
-
-        Add(BlueprintPartKind.Engine, 0, low, high, engineUp);
-        var ahead = new Vector3(0f, 0f, MathF.CopySign(0.7f, engine.Radiator.Position.Z - Layout.Engine.Center.Z));
-        AddBox(BlueprintPartKind.Radiator, 0, engine.Radiator.Position, engine.Radiator.HalfExtents, engineUp + ahead);
-        parts.Add(new BlueprintPart
+        else
         {
-            Kind = BlueprintPartKind.Fan,
-            Center = Layout.Fan.Center,
-            HalfExtents = Layout.Fan.HalfExtents,
-            Axis = Vector3.UnitZ,
-            Ratio = FanRatio,
-            Explode = engineUp + (ahead * 0.5f),
-        });
-        AddBox(BlueprintPartKind.Battery, 0, engine.Battery.Position, engine.Battery.HalfExtents, engineUp + new Vector3(MathF.CopySign(0.45f, engine.Battery.Position.X), 0f, 0f));
-        AddExhaust(engine.Exhaust, up * 0.3f);
-
-        AddDrivetrain(parts, up * 0.3f);
+            AddMechanics();
+        }
 
         for (var a = 0; a < d.Axles.Length; a++)
         {
             var axle = d.Axles[a];
             var hub = _wheels[a * 2].Center;
             var reach = (axle.Track - axle.Wheel.Width) * 0.5f;
-            var spring = axle.Suspension.Spring == SpringKind.Leaf ? axle.Suspension.LeafLength * 0.5f : 0.2f;
+            var spring = axle.Suspension.Spring switch
+            {
+                SpringKind.Leaf => axle.Suspension.LeafLength * 0.5f,
+                SpringKind.Air => UnderbodyPart.AirBagBehind + UnderbodyPart.AirBagRadius,
+                _ => 0.2f,
+            };
             if (axle.Suspension.IsBeam)
             {
                 var tube = UnderbodyPart.AxleRadius * UnderbodyPart.Scale(axle.Wheel);
                 AddBox(BlueprintPartKind.AxleBeam, a, hub with { X = 0f }, new Vector3(reach, tube, tube), Vector3.Zero);
             }
 
-            Add(BlueprintPartKind.Suspension, a, new Vector3(-reach, hub.Y - 0.15f, hub.Z - spring), new Vector3(reach, d.FrameTop + 0.12f, hub.Z + spring), Vector3.Zero);
+            Add(BlueprintPartKind.Suspension, a, new Vector3(-reach, hub.Y - 0.15f, hub.Z - spring), new Vector3(reach, MathF.Max(d.SpringTop, d.RailsTop), hub.Z + spring), Vector3.Zero);
             for (var side = 0; side < 2; side++)
             {
                 var wheel = (a * 2) + side;
@@ -392,10 +445,11 @@ public sealed class VehicleBlueprint
             AddBox(BlueprintPartKind.FuelTank, i, tank.Position, tank.HalfExtents, (up * 0.55f) + new Vector3(MathF.CopySign(0.4f * unit, tank.Offset), 0f, 0f));
         }
 
-        var flap = d.Fuel.Filler;
-        AddBox(BlueprintPartKind.FuelFiller, 0, flap.Position, flap.HalfExtents(c), (up * 0.55f) + new Vector3(MathF.CopySign(0.4f * unit, d.Fuel.NeckEnd.X), 0f, 0f)); // With its tank.
-        AddBox(BlueprintPartKind.Cargo, 0, d.Cargo.Center, d.Cargo.HalfExtents, up * 1.05f);
-        AddLamps(BlueprintPartKind.Headlamps, d.Lights.Head);
+        if (d.HasCargo)
+        {
+            AddBox(BlueprintPartKind.Cargo, 0, d.Cargo.Center, d.Cargo.HalfExtents, up * 1.05f);
+        }
+
         AddLamps(BlueprintPartKind.TailLamps, d.Lights.Tail);
         for (var i = 0; i < d.Winches.Length; i++)
         {
@@ -409,11 +463,53 @@ public sealed class VehicleBlueprint
             AddBox(BlueprintPartKind.TowPoint, i, point.Position + (point.Side.Outward() * point.Reach * 0.5f), new Vector3(0.07f), (up * 0.55f) + (point.Side.Outward() * 0.3f));
         }
 
-        AddCockpit(d.Driver, up * 1.2f); // Between the engine and the body.
+        for (var i = 0; i < d.Hitches.Length; i++)
+        {
+            var (min, max) = HitchBox(d, d.Hitches[i]);
+            Add(BlueprintPartKind.Hitch, i, min, max, (up * 0.7f) + new Vector3(0f, 0f, 0.3f * unit));
+        }
+
+        AddInterior();
 
         // Empty and as new; it does not move apart: nothing is there.
         AddBox(BlueprintPartKind.CenterOfMass, 0, c.CenterOfMass, new Vector3(CenterOfMassRadius), Vector3.Zero);
         return [.. parts];
+
+        void AddMechanics()
+        {
+            var engine = d.Engine;
+            var engineUp = up * 0.85f;
+            AddBox(BlueprintPartKind.EngineBay, 0, engine.Bay.Position, engine.Bay.HalfExtents, engineUp);
+            var low = Layout.Engine.Min;
+            var high = Layout.Engine.Max;
+            if (Layout.Sump is { } sump)
+            {
+                low = Vector3.Min(low, sump.Min);
+                high = Vector3.Max(high, sump.Max);
+            }
+
+            Add(BlueprintPartKind.Engine, 0, low, high, engineUp);
+            var ahead = new Vector3(0f, 0f, MathF.CopySign(0.7f, engine.Radiator.Position.Z - Layout.Engine.Center.Z));
+            AddBox(BlueprintPartKind.Radiator, 0, engine.Radiator.Position, engine.Radiator.HalfExtents, engineUp + ahead);
+            parts.Add(new BlueprintPart
+            {
+                Kind = BlueprintPartKind.Fan,
+                Center = Layout.Fan.Center,
+                HalfExtents = Layout.Fan.HalfExtents,
+                Axis = Vector3.UnitZ,
+                Ratio = FanRatio,
+                Explode = engineUp + (ahead * 0.5f),
+            });
+            AddBox(BlueprintPartKind.Battery, 0, engine.Battery.Position, engine.Battery.HalfExtents, engineUp + new Vector3(MathF.CopySign(0.45f, engine.Battery.Position.X), 0f, 0f));
+            AddExhaust(engine.Exhaust, up * 0.3f);
+
+            AddDrivetrain(parts, up * 0.3f);
+
+            var flap = d.Fuel.Filler;
+            AddBox(BlueprintPartKind.FuelFiller, 0, flap.Position, flap.HalfExtents(c), (up * 0.55f) + new Vector3(MathF.CopySign(0.4f * unit, d.Fuel.NeckEnd.X), 0f, 0f)); // With its tank.
+            AddLamps(BlueprintPartKind.Headlamps, d.Lights.Head);
+            AddCockpit(d.Driver, up * 1.2f); // Between the engine and the body.
+        }
 
         void Add(BlueprintPartKind kind, int index, Vector3 min, Vector3 max, Vector3 explode) =>
             AddBox(kind, index, (min + max) * 0.5f, (max - min) * 0.5f, explode);
@@ -457,6 +553,48 @@ public sealed class VehicleBlueprint
             AddBox(BlueprintPartKind.SteeringWheel, 0, SteeringGrip.WheelToVehicle(driver).Translation, rim, explode + new Vector3(0f, 0f, -0.35f));
         }
 
+        // The doors in the walls go out their way. The index of an inner one follows those of the furniture.
+        void AddInterior()
+        {
+            if (d.Interior is not { } room)
+            {
+                return;
+            }
+
+            for (var i = 0; i < room.Doors.Length; i++)
+            {
+                var door = room.Doors[i];
+                for (var leaf = 0; door.IsExterior && leaf < door.LeafCount; leaf++)
+                {
+                    var closed = DoorShape.Leaf(d, door, leaf, 0f);
+                    AddBox(BlueprintPartKind.Door, (i * DoorShape.MaxLeaves) + leaf, closed.Center, closed.HalfExtents, (up * 1.35f) + (door.Side.Outward() * 0.35f * unit));
+                }
+
+                if (!door.IsExterior)
+                {
+                    var opening = DoorShape.Opening(d, door);
+                    AddBox(BlueprintPartKind.Shower, room.Furniture.Length + i, opening.Center, opening.HalfExtents, up * 1.2f);
+                }
+            }
+
+            for (var i = 0; i < room.Furniture.Length; i++)
+            {
+                var piece = room.Furniture[i];
+                AddBox(KindOf(piece.Kind), i, piece.Center, piece.HalfExtents, up * 1.2f);
+            }
+        }
+
+        static BlueprintPartKind KindOf(FurnitureKind kind) => kind switch
+        {
+            FurnitureKind.Bed => BlueprintPartKind.Bed,
+            FurnitureKind.Counter or FurnitureKind.Sink or FurnitureKind.Hob => BlueprintPartKind.Kitchen,
+            FurnitureKind.Shower or FurnitureKind.Partition or FurnitureKind.Toilet => BlueprintPartKind.Shower,
+            FurnitureKind.Table => BlueprintPartKind.Table,
+            FurnitureKind.Bench => BlueprintPartKind.Bench,
+            FurnitureKind.Lamp => BlueprintPartKind.Lamp,
+            _ => BlueprintPartKind.Cabinet,
+        };
+
         void AddExhaust(ExhaustDefinition exhaust, Vector3 explode)
         {
             var min = new Vector3(float.MaxValue);
@@ -477,6 +615,26 @@ public sealed class VehicleBlueprint
             var pipe = new Vector3(exhaust.Radius);
             Add(BlueprintPartKind.Exhaust, 0, min - pipe, max + pipe, explode);
         }
+    }
+
+    /// <summary>Around a hitch as it is drawn, roughly.</summary>
+    private static (Vector3 Min, Vector3 Max) HitchBox(VehicleDefinition d, HitchDefinition hitch)
+    {
+        var at = hitch.PositionFor(default) with { Y = hitch.Height };
+        if (hitch.Kind.IsFifthWheel())
+        {
+            return (new Vector3(-0.46f, MathF.Min(d.FrameTop, hitch.Height - 0.12f), at.Z - 0.46f), new Vector3(0.46f, hitch.Height, at.Z + 0.46f));
+        }
+
+        if (hitch.Kind == HitchKind.Gooseneck)
+        {
+            return (new Vector3(-0.15f, d.Cargo.Bottom, at.Z - 0.15f), new Vector3(0.15f, hitch.Height + 0.04f, at.Z + 0.15f));
+        }
+
+        var rear = -d.Chassis.BodyForward + (d.Chassis.Length * 0.5f);
+        return hitch.Kind == HitchKind.UnderslungHook
+            ? (new Vector3(-0.46f, hitch.Height - 0.09f, at.Z - 0.3f), new Vector3(0.46f, d.FrameTop, at.Z + 0.05f))
+            : (new Vector3(-0.07f, hitch.Height - 0.11f, MathF.Min(rear - 0.2f, at.Z - 0.1f)), new Vector3(0.07f, hitch.Height + 0.1f, at.Z + 0.05f));
     }
 
     private void AddDrivetrain(List<BlueprintPart> parts, Vector3 explode)

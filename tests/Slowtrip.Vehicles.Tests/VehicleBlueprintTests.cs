@@ -48,8 +48,8 @@ public class VehicleBlueprintTests
             layers |= 1u << (int)part.Layer;
         }
 
-        var frame = 1u << (int)BlueprintLayer.Frame;
-        Assert.Equal(blueprint.Definition.Chassis.LadderFrame ? AllLayers : AllLayers & ~frame, layers);
+        var absent = blueprint.Definition.Interior != null ? 0u : 1u << (int)BlueprintLayer.Furnishing;
+        Assert.Equal(AllLayers & ~absent, layers);
     }
 
     [Fact]
@@ -66,12 +66,12 @@ public class VehicleBlueprintTests
     [Fact]
     public void EveryKindIsInExactlyOneLayer()
     {
-        var kinds = 0u;
+        var kinds = 0UL;
         for (var i = 0; i < VehicleBlueprint.LayerCount; i++)
         {
             var layer = VehicleBlueprint.MaskOf((BlueprintLayer)i);
-            Assert.NotEqual(0u, layer);
-            Assert.Equal(0u, kinds & layer);
+            Assert.NotEqual(0UL, layer);
+            Assert.Equal(0UL, kinds & layer);
             kinds |= layer;
         }
 

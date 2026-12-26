@@ -16,8 +16,9 @@ internal static unsafe class BlueprintControls
 
     /// <summary>Draws the bar, its bottom centre at <paramref name="bottom"/>. Returns its height.</summary>
     /// <param name="fourWheel">A vehicle on stage has selectable four-wheel drive.</param>
+    /// <param name="unfolds">One has something to open, put down or raise; else the box is dim.</param>
     /// <param name="playing">The film is on. Edited in place; a view picked stops it.</param>
-    public static float Draw(ref BlueprintOptions options, HologramView view, bool fourWheel, BlueprintFilm shown, ref bool playing, Vector2 bottom, float width)
+    public static float Draw(ref BlueprintOptions options, HologramView view, bool fourWheel, bool unfolds, BlueprintFilm shown, ref bool playing, Vector2 bottom, float width)
     {
         var height = 0f;
         ImGui.SetNextWindowPos(bottom, ImGuiCond.Always, new Vector2(0.5f, 1f));
@@ -51,6 +52,8 @@ internal static unsafe class BlueprintControls
                 Box(TextId.HudFourWheelDrive, ref options.FourWheel);
             }
 
+            Box(TextId.BlueprintUnfold, ref options.Unfolded, unfolds);
+
             var percent = options.Explode * 100f;
             if (UiWidgets.Slider(UiText.Label(TextId.BlueprintExplode), ref percent, 0f, 100f, "F0") != SliderResult.None)
             {
@@ -65,27 +68,8 @@ internal static unsafe class BlueprintControls
         return height;
     }
 
-    /// <summary>The button at the top right corner <paramref name="corner"/> of the hologram: true when pressed.</summary>
-    public static bool FullScreen(bool on, Vector2 corner)
-    {
-        ImGui.SetNextWindowPos(corner, ImGuiCond.Always, new Vector2(1f, 0f));
-        ImGui.PushStyleColor(ImGuiCol.WindowBg, BlueprintColors.Panel);
-        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(UiTheme.Scaled(4f)));
-        var pressed = false;
-        if (ImGui.Begin("###blueprint-fullscreen"u8, BlueprintList.PanelFlags | ImGuiWindowFlags.AlwaysAutoResize))
-        {
-            pressed = ImGui.Button(on ? LucideIcons.Minimize : LucideIcons.Maximize);
-            UiWidgets.Tooltip(UiText.Text(on ? TextId.BlueprintFullScreenExit : TextId.BlueprintFullScreen));
-        }
-
-        ImGui.End();
-        ImGui.PopStyleVar();
-        ImGui.PopStyleColor();
-        return pressed;
-    }
-
     /// <summary>A checkbox after the one before, or on a new line when there is no room left.</summary>
-    private static void Box(TextId name, ref bool value)
+    private static void Box(TextId name, ref bool value, bool enabled = true)
     {
         var label = UiText.Label(name);
         var text = UiText.Text(name);
@@ -99,8 +83,21 @@ internal static unsafe class BlueprintControls
             }
         }
 
-        UiWidgets.Checkbox(label, ref value);
+        UiWidgets.Checkbox(label, ref value, enabled);
         _boxesEnd = ImGui.GetItemRectMax().X;
+        if (enabled)
+        {
+            return;
+        }
+
+        // Hardly there: a dim box still looks like one to tick.
+        var (min, max) = (ImGui.GetItemRectMin(), ImGui.GetItemRectMax());
+        var list = ImGui.GetWindowDrawList();
+        list.AddRectFilled(min, max, ImGui.GetColorU32(BlueprintColors.Panel with { W = 0.62f }));
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+        {
+            ImGui.SetTooltip(UiText.Text(TextId.BlueprintNothingToUnfold));
+        }
     }
 
     private static void View(HologramView view, TextId name, int index, float yaw, float pitch, bool flat, ref bool playing)

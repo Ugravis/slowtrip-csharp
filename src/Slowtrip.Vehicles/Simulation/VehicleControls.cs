@@ -15,6 +15,18 @@ public struct VehicleControls
     /// <summary>Held: the tail slides out on the side the driver steers from (see <see cref="Definitions.HandlingDefinition.DriftAngle"/>).</summary>
     public bool Drift;
 
+    /// <summary>On a two-wheeler: -1 lifts the rear wheel, 1 the front one; in a jump, turns it forwards or back.</summary>
+    public float Lift;
+
+    /// <summary>On a bicycle: pressed, hops.</summary>
+    public bool Jump;
+
+    /// <summary>Held: the rider of a bicycle stands on the pedals.</summary>
+    public bool Sprint;
+
+    /// <summary>Held: all the engine can give, on a vehicle with a <see cref="Definitions.BoostDefinition"/>.</summary>
+    public bool Boost;
+
     /// <summary>The ignition key is held: the starter does not let go of an engine that cannot run. <see cref="Vehicle.ToggleIgnition"/> starts it.</summary>
     public bool Ignition;
 

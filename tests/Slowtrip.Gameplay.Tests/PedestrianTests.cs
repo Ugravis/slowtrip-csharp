@@ -39,6 +39,30 @@ public class PedestrianTests
     }
 
     [Fact]
+    public void Walking_StopsAtTheEdgeOfTheArea()
+    {
+        var p = OnGround(Vector3.Zero);
+        p.Area = (new Vector2(-1f), new Vector2(1f));
+        p.Input = new PedestrianInput(new Vector2(0f, 1f), 0f, Run: true, Crouch: false);
+        Run(p, 2f, Flat);
+        Assert.Equal(-1f, p.Position.Z, precision: 4);
+        Assert.True(p.Grounded);
+    }
+
+    [Fact]
+    public void Carried_MovesByJustThat_AndTheEyeFollowsSmoothly()
+    {
+        var p = OnGround(Vector3.Zero);
+        p.Carry(new Vector3(0.1f, 0f, 0.2f));
+        p.Step(Dt, Flat, []);
+        Assert.Equal(new Vector3(0.1f, 0f, 0.2f), p.Position);
+        Assert.Equal(0.05f, p.InterpolatedEye(0.5f).X, precision: 4);
+        Assert.Equal(Vector3.Zero, p.Velocity);
+        p.Step(Dt, Flat, []);
+        Assert.Equal(0.1f, p.Position.X, precision: 5);
+    }
+
+    [Fact]
     public void Running_IsFasterThanWalking_AndCrouching_Slower()
     {
         var run = OnGround(Vector3.Zero);

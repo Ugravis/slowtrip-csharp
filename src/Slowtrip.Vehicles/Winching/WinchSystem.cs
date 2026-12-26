@@ -1,5 +1,6 @@
 using System.Numerics;
 using Slowtrip.Physics;
+using Slowtrip.Vehicles.Definitions;
 using Slowtrip.Vehicles.Simulation;
 
 namespace Slowtrip.Vehicles.Winching;
@@ -32,8 +33,9 @@ internal static class WinchSystem
             vehicle.WinchPulling = any && PullsItself(vehicles, vehicle);
             vehicle.WinchAnchoring = any && vehicle == driven && !vehicle.WinchPulling && ReelsIn(vehicles, vehicle);
             var towed = vehicle.Assist.Active;
-            vehicle.Assist = any && vehicle != driven && TryGetTowing(vehicles, vehicle, out var towing) ? AssistFor(vehicle, towing, dt) : default;
-            if (towed && !vehicle.Assist.Active && vehicle != driven)
+            vehicle.Assist = vehicle.TowBar is { } bar && bar.Towed == vehicle ? (vehicle != driven ? bar.Assist() : default)
+                : any && vehicle != driven && vehicle.TowedBy == null && TryGetTowing(vehicles, vehicle, out var towing) ? AssistFor(vehicle, towing, dt) : default;
+            if (towed && !vehicle.Assist.Active && vehicle != driven && vehicle.TowedBy == null)
             {
                 vehicle.HandbrakeEngaged = true; // Unhooked with nobody at the wheel: it stays there.
             }
@@ -55,13 +57,20 @@ internal static class WinchSystem
         }
     }
 
+    /// <summary>The cable is hooked to it, or to its trailer: they move and brake as one.</summary>
+    private static bool IsHookedTo(Winch winch, Vehicle vehicle) =>
+        winch.Target.Vehicle is { } hooked && (hooked == vehicle || hooked.TowedBy == vehicle);
+
+    /// <summary>One of its winches, or of the trailer it tows, which it works like its own.</summary>
+    private static bool IsOn(Vehicle fitted, Vehicle vehicle) => fitted == vehicle || fitted.TowedBy == vehicle;
+
     private static bool IsPulledOn(ReadOnlySpan<Vehicle> vehicles, Vehicle vehicle)
     {
         foreach (var other in vehicles)
         {
             foreach (var winch in other.Winches)
             {
-                if (winch.Tension > 0f && (other == vehicle || winch.Target.Vehicle == vehicle))
+                if (winch.Tension > 0f && (IsOn(other, vehicle) || IsHookedTo(winch, vehicle)))
                 {
                     return true;
                 }
@@ -78,9 +87,9 @@ internal static class WinchSystem
         {
             foreach (var winch in other.Winches)
             {
-                if (winch.Tension > 0f && (other == vehicle
+                if (winch.Tension > 0f && (IsOn(other, vehicle)
                     ? winch.Target.Vehicle is not { HandbrakeEngaged: false }
-                    : winch.Target.Vehicle == vehicle && other.HandbrakeEngaged && winch.Command == WinchCommand.ReelIn))
+                    : IsHookedTo(winch, vehicle) && other.HandbrakeEngaged && winch.Command == WinchCommand.ReelIn))
                 {
                     return true;
                 }
@@ -97,7 +106,7 @@ internal static class WinchSystem
         {
             foreach (var winch in other.Winches)
             {
-                if ((other == vehicle || winch.Target.Vehicle == vehicle) && winch.Command == WinchCommand.ReelIn && winch.Tension > 0f)
+                if ((IsOn(other, vehicle) || IsHookedTo(winch, vehicle)) && winch.Command == WinchCommand.ReelIn && winch.Tension > 0f)
                 {
                     return true;
                 }
@@ -115,7 +124,7 @@ internal static class WinchSystem
         {
             foreach (var winch in vehicle.Winches)
             {
-                if ((winch.Target.Vehicle == towed || (vehicle == towed && winch.Target.Vehicle != null)) && (best == null || winch.Tension > best.Tension))
+                if ((IsHookedTo(winch, towed) || (vehicle == towed && winch.Target.Vehicle != null)) && (best == null || winch.Tension > best.Tension))
                 {
                     best = winch;
                 }
@@ -129,7 +138,23 @@ internal static class WinchSystem
     private static TowAssist AssistFor(Vehicle towed, Winch towing, float dt)
     {
         var own = towing.Vehicle == towed;
-        var cable = Vector3.Transform(own ? towing.Path.FromDirection : towing.Path.ToDirection, Quaternion.Conjugate(towed.Body.Rotation));
-        return TowAssist.Compute(own ? towing.Definition.Side : towing.Target.Side, cable, towing.Slack, towing.Path.Length, towing.Closing, towed.FullBraking, towed.ForwardSpeed, towed.Assist, dt);
+        var hooked = own ? towed : towing.Target.Vehicle!; // It, or its trailer.
+        var cable = Vector3.Transform(own ? towing.Path.FromDirection : towing.Path.ToDirection, Quaternion.Conjugate(hooked.Body.Rotation));
+        var assist = TowAssist.Compute(own ? towing.Definition.Side : towing.Target.Side, cable, towing.Slack, towing.Path.Length, towing.Closing, hooked.FullBraking, hooked.ForwardSpeed, towed.Assist, dt);
+        if (hooked == towed)
+        {
+            return assist;
+        }
+
+        if (towing.Target.Side != VehicleSide.Rear)
+        {
+            return assist with { Steer = 0f };
+        }
+
+        // As it stands while the cable is loose and nothing rolls: the wheels do not turn on the spot.
+        var heading = Vector3.Transform(Vector3.Transform(-Vector3.UnitZ, towed.Body.Rotation), Quaternion.Conjugate(hooked.Body.Rotation));
+        return towing.Slack > 0f && MathF.Abs(hooked.ForwardSpeed) < TowAssist.SteerFromSpeed
+            ? assist with { Steer = towed.Assist.Steer }
+            : assist with { Steer = TowAssist.SteerReversing(cable, heading, hooked.Definition.Trailer!.CouplerForward) };
     }
 }

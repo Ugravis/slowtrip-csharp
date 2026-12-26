@@ -6,7 +6,7 @@ namespace Slowtrip.App.Gui;
 internal record struct BlueprintOptions
 {
     /// <summary>Bit per <see cref="BlueprintPartKind"/> shown.</summary>
-    public uint Kinds;
+    public ulong Kinds;
 
     /// <summary>How much the hidden parts still show, 0 to 1.</summary>
     public float Ghost;
@@ -27,6 +27,9 @@ internal record struct BlueprintOptions
 
     /// <summary>Lamps on, with their beams.</summary>
     public bool Lit;
+
+    /// <summary>Doors open, ramps and stands down, lifted fifth wheel raised.</summary>
+    public bool Unfolded;
 
     public static BlueprintOptions Initial => new() { Kinds = VehicleBlueprint.AllKinds, Turning = true };
 }

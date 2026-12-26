@@ -21,6 +21,7 @@ struct HologramFrame
     float4 EyeTime;
     float4 Source;
     float4 Screen;
+    float4 Pass;
 };
 
 struct Frame
@@ -45,15 +46,20 @@ struct main0_in
     uint input_Part [[attribute(2)]];
 };
 
-vertex main0_out main0(main0_in in [[stage_in]], constant Frame& _68 [[buffer(0)]], constant Parts& _26 [[buffer(1)]])
+vertex main0_out main0(main0_in in [[stage_in]], constant Frame& _93 [[buffer(0)]], constant Parts& _52 [[buffer(1)]])
 {
     main0_out out = {};
-    float4 _168 = _26.parts[in.input_Part].World * float4(in.input_Position, 1.0);
-    out.gl_Position = _68.frame.ViewProj * float4(_168.xyz, 1.0);
-    out._entryPointOutput_World = _168.xyz;
-    out._entryPointOutput_Normal = (_26.parts[in.input_Part].World * float4(in.input_Normal.xyz, 0.0)).xyz;
-    out._entryPointOutput_Color = _26.parts[in.input_Part].Color;
-    out._entryPointOutput_State = _26.parts[in.input_Part].State;
+    float4 _209 = _52.parts[in.input_Part].World * float4(in.input_Position, 1.0);
+    float4 _218 = _93.frame.ViewProj * float4(_209.xyz, 1.0);
+    float4 _274 = _218;
+    float4 _187 = _218;
+    float4 _188 = _52.parts[in.input_Part].State;
+    _274.z = (_93.frame.Pass.x >= 1.0) ? ((_188.x > 0.5) ? (0.5 * (_187.z + _187.w)) : _187.z) : _274.z;
+    out.gl_Position = _274;
+    out._entryPointOutput_World = _209.xyz;
+    out._entryPointOutput_Normal = (_52.parts[in.input_Part].World * float4(in.input_Normal.xyz, 0.0)).xyz;
+    out._entryPointOutput_Color = _52.parts[in.input_Part].Color;
+    out._entryPointOutput_State = _52.parts[in.input_Part].State;
     out._entryPointOutput_Fade = in.input_Normal.w;
     return out;
 }

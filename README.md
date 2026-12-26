@@ -35,14 +35,14 @@ standstill), left/right steer, Shift (held) drifts. I starts or stops the engine
 Shift+Tab switch to the next / previous vehicle, also on foot. The camera follows behind; drag to orbit, wheel to
 zoom. V switches between this chase view and the driver's eyes (first person: look around the cab
 with the mouse, the view rolls with the vehicle and swings back to the road while driving; looking back leans out of the
-window on the left, over the shoulder on the right) and, for long vehicles (the 10x10), a third one centred on the last axle, left when changing vehicle or getting out. Getting in, out or into another vehicle always captures the mouse again. R puts the vehicle back on its wheels, dropped from 1.5 m: the driving keys shift it by up to about a metre as it falls. C gets out, at any speed: the vehicle freezes
+window on the left, over the shoulder on the right) and, for long vehicles (the 10x10), a third one centred on the last axle, left when changing vehicle or getting out. Getting in, out or into another vehicle always captures the mouse again. R puts the vehicle back on its wheels, dropped from 1.5 m: the driving keys shift it by up to about a metre as it falls. A vehicle that falls off the map comes back by itself (R does it at once), with its trailer and loads, where it last stood safely, else inside the nearest edge (`VehicleFleet.Rescue`); on foot, you stop at the edge. C gets out, at any speed: the vehicle freezes
 (engine off, parking brake on).
 
 A mannequin sits at the wheel of the driven vehicle, hands on a steering wheel that turns with the front wheels; the hands turn with it, one going back for a new grip while the other holds, and rest at nine and three o'clock with no steering key held. `driver`
 in the vehicle's JSON places the seat, the floor, the pedals and the steering wheel (`lockAngle`: its turn from centre to lock); the eyes of the
 first-person view follow from the seated body (`DriverDefinition`, `DriverPose`, `SteeringGrip`, `SteeringMotion`).
 
-Winches: every vehicle but the compact SUV and the GT3 has one at the front; the 6x6 truck has a second one at
+Winches: every vehicle but the compact SUV, the GT3, the two vans, the three tractors and the road train's truck has one at the front; the 6x6 truck has a second one at
 the rear. T frees the cursor and opens the winch panel; the anchors within reach light up (bollards, rocks,
 stumps, trees, other vehicles' tow points). Click one to hook the cable, which starts loose and bends over the
 ground and obstacles in its way; a click anywhere else captures the mouse again (Esc frees it). Y (held) reels
@@ -58,6 +58,15 @@ own panel is closed, T on a vehicle without a winch, and the buttons at any time
 station, left of the spawn, has a pit and slopes up to platforms with a different anchor each (or start with
 `--winch`). F8 (or `--anchors`) colours every anchor near: green offered, amber left out next to a better one,
 red out of reach, grey on the vehicle itself.
+
+Tow bar: a rigid triangle between two vehicles, with U or from the quick menu, at the wheel or on foot. With 1 to 2.5 m between
+the tow points of the two vehicles (`TowBarFit.MinLength`, `MaxLength`), roughly in line, moving or not, that of the vehicle to pull lights up, and hovering it shows the
+bar. Click (on foot, aim with the crosshair) to fit it: tip on the nearest tow point of the vehicle that pulls, base through that of
+the other (under the body of one without). Fitted askew, its arms slide as the vehicles roll until the triangle is even, then lock (`TowBar.Settle`).
+Release the other's parking brake with Shift+P (on a winch cable too), the P light in the panel or, at the wheel, the quick menu, then drive, forwards or backwards: it follows like a trailer, steers its
+front wheels the way it is taken and brakes along (`TowBar.Assist`). V has the rear view, from its far end. U, the quick menu or the panel takes the bar away: the
+vehicle stays there, braked. Choosing a winch anchor gives up choosing the bar, and the other way round. Two massless rods in the solver
+(`PhysicsWorld.CreateRod`), nothing while there is none. The arms are solid: they stop against the other vehicle and what stands around. `--vehicle pickup_ifs --tow-bar suv_compact` starts with one.
 
 Fuel: the "Condition" panel at the bottom of the left column shows the litres left, a gauge and the consumption in litres per minute (mean of the last
 3 s, renewed every second). An engine burns its
@@ -82,20 +91,103 @@ their bottom edge shows the time they have left. The repair station, an open-air
 between the fuel station and the lanes of the Lab, repairs everything at a press of E at the wheel; tow a broken vehicle there with another one. The dev panel sets
 the damage of the active vehicle; R (recover) neither hurts nor repairs, a restart repairs every vehicle.
 
-Cargo: every vehicle has a cargo box, drawn with yellow edges and filled up to the share of its volume in use. Its size gives the
+Cargo: every vehicle but the road tractors has a cargo box, drawn with yellow edges and filled up to the share of its volume in use. Its size gives the
 volume it holds, `cargo` in its JSON the weight (150 L and 90 kg for the GT3, 4.1 m³ and 1.5 t for the heavy pickups, 8.7 m³ and 7 t for the 6x6, 21 m³ and 10 t for
-the 10x10). Whichever limit is reached first stops the loading. The "Cargo" panel, last of the left column (scrolled to its end by default), shows both on one bar: the volume
+the 10x10, 54 m³ and 14 t for the road train's truck). Whichever limit is reached first stops the loading. The "Cargo" panel, in the left column (scrolled to its end by default), shows both on one bar: the volume
 fills it, the weight is the needle, each a share of its limit. The goods weigh on the vehicle for real: mass, centre of mass and
 inertia of the body change with them (`Vehicle.Cargo.cs`), so it pulls away and brakes slower, and tips sooner.
 A load leveler (`LevelSuspension`) stiffens the springs of each axle for the load it carries: it takes back 70 % of the squat, and the
-body stays about level. Empty, the springs are those of the JSON. On the Lab map
+body stays about level. Empty, the springs are those of the JSON. Air springs keep their height whatever the load. On the Lab map
 only, a supply depot stands 100 m to the right of the spawn, past the fuel station, and a base camp at the end of a short road
 with one bend. Stopped in the orange bay, E opens a panel with two tabs: the goods of the vehicle, to unload, and those of the site,
 to load. In both, each row has a quantity and a button that moves so many at once. OK, E or Esc closes the panel, Cancel puts everything back first. The site tab also tells what
 was delivered there since the game started. Each site has its own goods and
 takes only some (`CargoSiteDefinition`: so many units of a good, or `Unlimited` as all are for now): the camp refuses spare parts, and has rock samples to bring back. Volume and weight of each kind
 are in `CargoCatalog`. The dev panel fills the active vehicle to a given level; a restart empties the vehicles and restocks the sites.
-`--cargo` starts at the depot, half loaded, with the panel open.
+With a trailer that carries goods attached, the panel first asks which of the two to load or unload: they are separate containers, and
+Cancel restores both. `--cargo` starts at the depot, half loaded, with the panel open.
+
+Springs (`SpringKind`, per axle in the JSON): coils; leaves, whose friction damps too; air bags, which hold the ride height whatever the
+load (rate and pressure follow it) and stiffen as they are squeezed; rubber torsion, a tube with the wheels on trailing arms, stiffer as
+it twists and its own damper for the most part. Air goes with solid axles or independent wheels, rubber with independent wheels only.
+
+Rolling over: an anti-roll bar (`antiRoll`) holds the body up to the point where the axle lifts a wheel (`Suspension.BeamAntiRoll`), and stiffens with the
+load like the springs. `rollAssist` takes a share of the overturning moment off, whole as long as half of the wheels are on the ground. Fully loaded, a road train
+or a semi-trailer takes full lock at 70 km/h; banks, obstacles and more speed still turn it over.
+
+Bicycles: a carbon road bike and a full-suspension mountain bike (`src/Slowtrip.App/Assets/Cycles`) wait in a third row, 15 m behind the
+trailers, on their stands. They are entered and left like any vehicle, and come after them with Tab. Forward pedals, back brakes, then walks the bike
+back; the gears (11 on the road bike, 7 on the other, on the HUD's cassette) shift by themselves to keep a cadence between 66 and 92 rpm. Shift (held)
+sprints: the rider stands on the pedals, hands on the drops of the road bike, and the view widens as when running; off the pedals, steering with it slides
+the tail. The down arrow lifts the front wheel and the up arrow the rear one (they drive other vehicles): let go in time, or go over; in a jump they turn the bike. Space hops (`hopHeight`: 14 cm on the road
+bike, 42 cm on the other). They also stand to climb slowly, and lie on the extensions of the road bike above 32 km/h, or bend a little over the bar of the other as it gets faster (`RiderPosture`). A hard blow, a
+slide or going over the bar throws them off: the player is then on foot, and the bike lies there until someone takes it. There is no engine,
+fuel, damage, cargo, winch nor hitch. The tires are inflated and deflated from the "Tires" panel
+or the quick menu, like those of the others, each kind within its own range (`PressureDefinition`, `tire.pressure` in the JSON): 3 to 8 bar on the road bike, 0.9 to 3 on the other. A bicycle is a `Vehicle` whose definition has a `cycle` (`CycleDefinition`: rider, power, gears,
+frame): it shares the suspension, the tires and the cameras with the others, at two wheel casts a step; the balance and the falls, those of any
+two-wheeler, are in `Vehicle.Balance.cs`, the rider in `Vehicle.Cycle.cs`, the legs in `PedalDrive`, the pose of the rider in `CyclePose`, the look in `CycleMesh`. Its blueprint has a film of its own (`CycleRide`, `CycleTrack`, `RibbonHologram`, `CycleFilm`): the wheels roll in alone, the rest finds its place on them, then banked turns, rollers, a loop, a trick over a jump and a wheelie on a ribbon of light.
+
+Motorcycles, in the same row: a road superbike (300 km/h, leans 45°, turns at 1.4 g) and a motocross bike (140 km/h, 310 mm of travel). They are two-wheelers with a `cycle.motor`
+(`MotorcycleDefinition`: stance, swingarm pivot, footpegs, bodywork) instead of `cycle.pedals` (`PedalDefinition`), and the powertrain, engine, fuel, ignition of
+any other vehicle; hits do not damage them. Forward starts the engine, then rides; back brakes, then walks the bike back. Without insisting they give about 70 % of their torque; Shift (held) gives
+the rest, for the fuel it burns: `boost` (`BoostDefinition`, `Vehicle.Boost.cs`) works on any vehicle with an engine, no other has one yet. The view widens with it and with the
+speed (`BoostView`). The rider bends down with the speed, lies on the tank or stands on the pegs under boost, and goes to the inside of a turn, knee or leg out
+(`RiderPosture`, `Vehicle.Motorcycle.cs`). Off boost, the rider eases the throttle in fast turns. Turning and sliding never throw them. Slowly, they turn about upright, within a few metres (`CorneringAtSpeed`). Traction control keeps the rear tire from spinning; the front wheel only lifts when asked to (down arrow). They do not hop.
+On any two-wheeler, coming down about on the wheels (within 55° of upright) always holds, from any height (`AbsorbLanding`); only a high obstacle (a wall, a vehicle: over
+rocks and logs they hold on, `HitSomethingHigh`), going over the bar or landing on its side throws the rider, whose eyes go down to the ground, then back up on foot, longer the harder the fall (`FallView`, `FallToast`). From high enough, the bike bounces once. Soft tires are shown flatter than they are
+(`TireSquash`). Strapped on a trailer, they stand straight up, wherever they are across its floor (`HoldUpright`, `TieCycle`). Their own look is in `CycleMesh.Motor.cs`: upside-down fork, single shock on the swingarm.
+
+Trailers: ten of them (`src/Slowtrip.App/Assets/Trailers`) wait in their own parking row, 15 m behind the vehicles. Each goes on the hitches made for it
+(`Couplings.Accepts`), which says nothing of the power to pull it:
+
+| Trailer | Hitch | Fitted to |
+|---|---|---|
+| Compact, 0.9 t of goods | ball, or combined | compact SUV, panel van; combined on the independent pickup, the starting heavy pickup and the 4x4 camper van |
+| Utility, 4.5 t | hook, or combined | the other heavy pickup, 6x6 truck, 10x10; same combined ones |
+| Gooseneck camper, to live in, 0.3 t of goods | ball in the bed | the other heavy pickup, which keeps its hook |
+| Central-axle, 13 t, 2.87 m high inside | any hook, underslung or not | road train's 6x4 truck; every vehicle with a hook |
+| Curtain-sider semi, 24 t, 2.70 m high inside | standard fifth wheel | 4x2 road tractor; 4x2 low tractor |
+| Mega semi, 24 t, 3.00 m high inside | low fifth wheel | 4x2 low tractor |
+| Tanker semi, 24 t of fuel (`cargo.liquid`), 18 t on board at the start; no loading yet | high fifth wheel | 6x4 tractor; 4x2 road tractor |
+| Car trailer, one car of 1.5 t | ball, or combined | as the compact one |
+| Flatbed, 30 t of vehicles, for leaving the road | high fifth wheel | 6x4 tractor; 4x2 road tractor |
+| Gooseneck low-loader, 40 t of vehicles | high fifth wheel | 6x4 tractor; 4x2 road tractor |
+
+Three tractors, each for its use: the 4x2 road tractor (standard and high fifth wheel, differential lock, low range), the 6x4 all-round
+one (high fifth wheel, front axle that can be driven, locks, low range, for leaving the road) and the 4x2 low one (low and standard fifth wheel, low-profile tires, no
+option). The road train is a 6x4 truck (`rigid_6x4`: leaf-sprung solid front axle, two air-sprung solid axles behind that are no bogie) and its central-axle
+trailer (`trailer_central_axle`: two air-sprung solid axles), 18.74 m in all, each with a curtain-sided body of 7.82 m, 0.75 m apart. The truck's hook is under its frame,
+1.2 m ahead of its tail (`UnderslungHook`): the bodies never meet, however tight the turn. Only a drawbar low enough gets there (`LowDrawbar`, hung under the trailer's
+rails at `drawbarRoot`): not the utility trailer's.
+A fifth wheel that takes two heights rises for the higher one (`raisedHeight`). Behind the cab their frame is bare (`bareFrame`).
+A fifth wheel waits 7 cm lower and rises to attach; a drawbar goes up or down by 0.2 m at most to meet the hitch (`DrawbarPlay`), so that the trailer rides level.
+The gooseneck camper (`trailer_gooseneck_camper`) goes on a ball in the pickup's bed (`HitchKind.Gooseneck`), just ahead of the rear axle. The bed holds either goods or the trailer
+(`Vehicle.TakesGoods`, `Vehicle.BedTaken`): loaded, it cannot attach it, and says so (`VehicleFleet.TrailerBlocked`); attached, it takes no goods. The trailer's post waits over the tailgate and comes down on the ball (`Vehicle.PostFoot`).
+A trailer the vehicle has backed up to but has no hitch for says which one it needs, over its coupler and in the "Trailer" panel.
+
+Reverse until the hitch is within 0.6 m of the coupler and stop: E on the prompt, G, the "Trailer" panel (last of the left column) or the quick menu
+attach it. The same but E detach it, at a stop: its legs go down, then it is let go. Attached, its tires follow the pressure set for the vehicle. So does its handbrake: releasing it
+from the winch panel releases the vehicle that tows it, and the two come along the cable together. The two bodies are joined by a Jolt constraint at the hitch
+(`PhysicsJoint`), with the freedom of each kind of coupling (`Couplings.Freedom`): a semi-trailer rests part of its weight on the tractor, ahead of its
+rear axle, and hardly leans on its own. The trailer brakes and lights its tail lamps with the vehicle; R and the stations move both, still
+attached. When E could do several things, the first by priority is offered (`VehicleAction`), and Q picks the next one.
+`--trailer <id>` starts with one attached, `--vehicle <id>` in a given vehicle.
+
+Trailers that carry vehicles (`trailer.deck` in the JSON: `trailer_car`, `semi_flatbed`, `semi_lowbed`): attach the trailer, stop, lower its ramps (K),
+change vehicle and drive up, or pull a wreck aboard with the trailer's winch; then strap everything on the floor (J) and fold the ramps, even while driving. Both keys
+work at the wheel of what tows the trailer (also in the "Trailer" panel and the quick menu) or stands on it, and on foot beside it. Vehicles go up with their own
+trailer, several at a time. A vehicle with an axle in the air at the top of the ramps needs its diff locks. Each ramp finds the ground under it (`RampGround`), whatever the slope, and
+swings about its hinge (`RampMotion`), and stops against a load that sticks out past the floor as it folds (`LimitRamps`): it bounces behind a trailer that drives off with its ramps down. Stands hold the tail meanwhile, and raise it if it had sunk.
+The ramps up to the neck of the low-loader fold on it, which frees its whole floor: a small button of the panel, or the quick menu.
+The two semi-trailers have a winch, which the vehicle that tows them works like its own (T). The panel lists the vehicles strapped and their weight; more than
+`maxWeight` shows in red, nothing else: the consequences are the driver's.
+
+Wheels feel the static world only, for speed. The floor and the ramps are `Platform`s: boxes in a layer of their own, which only the casts of
+vehicles near such a trailer look at (`GroundScope`), and which push back on the trailer what the wheels put on them. A strapped vehicle (`Vehicle.Strapping.cs`) is
+taken out of the physics: it is moved with the trailer, whose body takes its mass, balance, inertia and collision boxes. It costs nothing but its pose.
+The springs of the trailer and of its tractor follow the load as it drives on (`LevelForRide`), so strapping it moves nothing. What is parked on or against such a
+trailer goes to sleep with it as one (`RestTogether`): they would nudge each other for ever.
+`--load <id>,<id>` starts with vehicles strapped on the trailer given, `--ramps` with its ramps coming down.
 
 Ignition: the starter turns for 0.6 s (GT3) to 2 s (10x10), from the vehicle's mass (`Vehicle.Ignition.cs`), while the engine and the
 edge of a toast crackle in green, faster towards the end. A broken engine crackles in red and gets stuck part of the way, for as long as I is held; so does an empty tank, in amber. The exhaust then
@@ -117,6 +209,9 @@ The hologram turns when the page opens; once stopped, by its box or a drag, it s
 side panels, at the same scale); B or Esc closes. The bar gives plans from the side, the front and above, the dimensions, an exploded view, the
 lamps lit, and the drivetrain running, with the engine's power flowing to the driven wheels, in two- or four-wheel drive. The vehicle driven shows its current
 state: damage, fuel, goods, driveline; its tanks and cargo area are as bright as they are full, a broken engine and locked differentials are red.
+The palette button, beside the full screen, picks the theme (`HologramTheme`), kept until the game is closed: Hologram, or Clean, which has plain lines only, without glow or scan lines, faint where
+another part hides them. In Clean, the part pointed at comes before the others.
+In the side, front and top views, the dimensions come with graph paper (`GridHologram`): squares of 10 cm, stronger lines every 50 cm and every metre, metres counted from the edges of the vehicle.
 Animation (`BlueprintFilm`) drives the hologram round a track (`BlueprintRide`, `RideTrack`): real springs, two laps, a jump in slow
 motion and, for a vehicle with a front winch, a hill it winches itself up. The cuts follow the place on the track, not the clock. Its time bar goes
 to any moment, space pauses it, left and right skip 3 s.
@@ -124,11 +219,37 @@ The steering wheel and the front wheels turn over the moguls, seen over the driv
 in place (`RideSmoke`: worked out once with the ride, one draw call, no upload).
 The legend unfolds each layer into its parts: the eye hides, a click on the name isolates, and a slider leaves a ghost of what is hidden; it can
 also name the parts on the drawing. The centre of mass is a part like the others. Pointing at a part names it; a click isolates it; the bodywork counts as one. The parts are those of the game
-(`VehicleBlueprint`), so a new vehicle's JSON is enough to get its blueprint. `--blueprints` starts there.
+(`VehicleBlueprint`), so a new vehicle's JSON is enough to get its blueprint. `--blueprints` starts there; `--film 12.5` holds the animation at that moment, of the trailer
+given by `--trailer` alone, or of it behind the one given by `--vehicle`.
+Trailers follow the vehicles in the list. "Attach", on the sheet, hitches the one shown to any vehicle or trailer that goes with it (`BlueprintRig`, same rules as in game: `Couplings.Accepts`);
+opened from a game, the blueprints show the trailer in tow. "Unfold systems" opens the doors, outside and inside, puts ramps and stands down, folds those of the neck and raises a lifted
+fifth wheel (`BlueprintMotion`); the floor grows towards the ramps (`FloorHologram`), and the box fades out when there is nothing to unfold. Shown running, the exhausts smoke
+(`RideSmoke.PlaceStanding`) and a trailer lifts its legs.
+With a trailer, the animation starts as the vehicle backs up to it; one that carries vehicles then gets the heaviest that fits (`RideLoad`), up its ramps and strapped. A trailer shown alone gets a
+vehicle to tow it: that one and the load are pale outlines, only there for it. The track is gentler and has no hill (`RideTrailer`: the trailer turns about the hitch, as far as the coupling lets it).
+Whichever stars, the vehicle or its trailer, jumps in slow motion and comes apart when it is its own turn in the air. The camera follows heights without the bumps (`BlueprintRide.Rise`).
+On the last lap the doors of a room open and the camera goes through it; rear axles that steer show it.
+
+Vans: `van_cargo`, a panel van with four independent wheels and no option, its hold loaded like any other; and `van_camper_4x4`, the same one raised, 4x4 (solid axles, on coils in front, on leaves
+behind) and fitted out to live in. On foot, E opens and closes its side and rear doors; one walks straight in by the side (the rear is its hold, under the bed). Inside, E works what you
+face: shower door and water, tap, hob, ceiling light, and the driver's seat, which takes the wheel. At the wheel, Shift+C goes to the back. The outer doors move like the ramps of a car trailer
+(`SwingMotion`, shared with `RampMotion`): they stop and bounce on obstacles; the rear ones give way to what comes against them, fold back as far as half a turn, shake with the van's jolts, and come back; the sliding one, open, is part of the
+van for the physics (`VehicleInterior.SolidLeaves`). They close by themselves as the van drives off, never on somebody. The shower door swings through whoever
+is in its way, then eases them aside. The gooseneck camper has such a room too, with a side door
+that swings outwards (`DoorKind.HingedSide`) and a double bed in its raised front (`AlcoveDefinition`): E climbs into it, crouched all the while (`Pedestrian.KeepLow`); walk off it to get down. Its goods go under the rear bench. Its bathroom is a long shower with a toilet and a basin in it. `interior` in the JSON gives any plain-bodied vehicle or trailer such a room: floor, walls, `doors`, `windows` and `furniture` (`InteriorDefinition`). For the physics the rest of the body
+stays one solid shape, drawn as one volume (`VanOutline`); only people on foot meet its walls, furniture and goods (`Vehicle.WalkColliders`, shown by F7). In the blueprints, the furniture is the last layer of the legend, which unfolds by sort.
+`--inside` starts in the van given by `--vehicle`, or the trailer given by `--trailer`, all open and on.
+
+The quick menu (X held) offers everything a prompt does: doors and fittings, refuelling (which then goes on by itself until full), repairs, goods.
 
 On foot (first person, 1.80 m like the mannequin): WASD walk, Shift runs, C (held) crouches, Space
 jumps (held, it keeps jumping). Vehicles block you with their collision shape (lower body and cab, the
 same boxes as their physics), tilt included; you can stand on the roof, the hood or the bed.
+The bar at the bottom (`Hotbar`), on foot and with the fly camera, holds what they have at hand, on the top-row digits: 1 flashlight (or L),
+2 tow bar (U too, but near a fitted bar U takes that one away and 2 takes another in hand). One at a time: taking one puts the other away. It shows in the right hand (`HeldItemRenderer`), the tow bar until it is
+fitted. The flashlight is one spot of `SceneLights` without shadows, centred on the crosshair, nothing while off, lit once raised. On foot, items come up in hand and go back down (`HeldItemMotion`). `--hold flashlight` or
+`--hold towbar` starts with it in hand, `--fly` with the fly camera.
+The view sways slightly with the steps, dips on landing and widens by up to 4° running (`FootCameraMotion`), items in hand with it; *Settings* > *Camera motion* goes from 0 to 100 %, until the game is closed. Interactions aim with the steady camera.
 Released keys leave a short glide (about 0.6 m from a run, 0.25 m from a walk). Facing a vehicle within reach, a "E - Drive" prompt shows on it: E takes its wheel. The
 vehicle looked at wins, never one behind you. Esc frees the cursor here too, a click captures it.
 
@@ -172,7 +293,7 @@ dotnet publish src/Slowtrip.App -c Release -r <rid>   # win-x64, osx-arm64
 |---|---|
 | `src/Slowtrip.Sim` | Simulation. No reference to rendering, SDL or UI. Testable headless. |
 | `src/Slowtrip.Physics` | Jolt rigid-body physics (JoltPhysicsSharp): world, bodies, ray casts, terrain collider. No SDL, rendering or UI. |
-| `src/Slowtrip.Vehicles` | Vehicle simulation: JSON definitions (`src/Slowtrip.App/Assets/Vehicles`), suspensions, tires, powertrain, fuel, cargo, damage, parking. Testable headless. |
+| `src/Slowtrip.Vehicles` | Vehicle simulation: JSON definitions (`src/Slowtrip.App/Assets/Vehicles`, `Cycles`, `Trailers`), suspensions, tires, powertrain, fuel, cargo, damage, towing, parking. Testable headless. |
 | `src/Slowtrip.Gameplay` | Player-scale gameplay: walking character (terrain, obstacle boxes), interaction targeting. Pure math, testable headless. |
 | `src/Slowtrip.Render` | SDL_GPU rendering (terrain, props, dev vehicles, Dear ImGui). Reads sim state, never writes it. |
 | `src/Slowtrip.App` | Entry point, window, main loop, input, debug overlay. |

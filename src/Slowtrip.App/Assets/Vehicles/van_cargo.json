@@ -1,0 +1,105 @@
+// Large panel van (Sprinter-like proportions, long wheelbase, high roof): rear-wheel drive, four independent wheels on coil springs, no driveline options.
+{
+  "id": "van_cargo",
+  "nameKey": "VehicleVanCargo",
+  "mass": 2300,
+  "durability": 950,
+  "chassis": {
+    "length": 6.97,
+    "width": 2.02,
+    "height": 2.82,
+    "collisionBottom": 0.28,
+    "bodyForward": -0.32,
+    "centerOfMassHeight": 0.85,
+    "centerOfMassForward": 0.35,
+    // The upper body, from the windscreen to the rear end.
+    "cabLength": 6.155,
+    "cabForward": -0.4075,
+    "cabInset": 0,
+    "beltHeight": 1.22,
+    "ladderFrame": false,
+    "dragArea": 1.9
+  },
+  // Left-hand drive, upright, behind a flat wheel. Eyes at 1.87 m.
+  "driver": {
+    "offset": 0.45, "seatHeight": 1.16, "seatForward": 1.2, "recline": 15, "floorHeight": 0.8, "pedalForward": 1.88,
+    "wheel": { "height": 1.5, "forward": 1.58, "radius": 0.2, "thickness": 0.036, "tilt": 36, "lockAngle": 300 }
+  },
+  "lights": {
+    // Front and rear faces of the body: bodyForward -0.32 +/- length 6.97 / 2.
+    "head": { "offset": 0.76, "height": 0.95, "forward": 3.165, "width": 0.3, "faceHeight": 0.18 },
+    "tail": { "offset": 0.9, "height": 1.0, "forward": -3.805, "width": 0.14, "faceHeight": 0.34 }
+  },
+  "hitches": [{ "kind": "Ball", "height": 0.45, "forward": -3.92 }],
+  "towPoints": [
+    { "side": "Front", "height": 0.46, "forward": 3.165 },
+    { "side": "Rear", "height": 0.66, "forward": -3.805 },
+    { "side": "Left", "offset": -1.01, "height": 0.46, "forward": 1.2 },
+    { "side": "Right", "offset": 1.01, "height": 0.46, "forward": 1.2 }
+  ],
+  "axles": [
+    {
+      "forward": 2.1625,
+      "track": 1.72,
+      "maxSteer": 38,
+      "driven": false,
+      "brakeTorque": 3300,
+      "suspension": { "kind": "Independent", "spring": "Coil", "stiffness": 62000, "damping": 8500, "travel": 0.22, "rollCenterHeight": 0.35, "antiRoll": 26000 },
+      "wheel": { "radius": 0.356, "width": 0.235, "inertia": 1.9 }
+    },
+    {
+      "forward": -2.1625,
+      "track": 1.72,
+      "driven": true,
+      "brakeTorque": 2300,
+      "handbrakeTorque": 2300,
+      "ratedLoad": 2000,
+      "suspension": { "kind": "Independent", "spring": "Coil", "stiffness": 48000, "damping": 7500, "travel": 0.24, "rollCenterHeight": 0.4, "antiRoll": 14000 },
+      "wheel": { "radius": 0.356, "width": 0.235, "inertia": 1.9 }
+    }
+  ],
+  // 2 L diesel, 170 hp.
+  "powertrain": {
+    "maxTorque": 420,
+    "peakTorqueRpm": 1900,
+    "idleRpm": 750,
+    "maxRpm": 4200,
+    "gears": [4.5, 2.6, 1.7, 1.25, 0.95, 0.75],
+    "reverseGear": 4.0,
+    "finalDrive": 3.9
+  },
+  // Lengthwise over the front axle, short of the bulkhead.
+  "engine": {
+    "layout": "Longitudinal",
+    "block": { "height": 0.56, "forward": 2.35, "length": 0.7, "width": 0.55, "thickness": 0.5 },
+    "bay": { "height": 0.75, "forward": 2.5, "length": 1.1, "width": 1.45, "thickness": 0.9 },
+    "radiator": { "height": 0.72, "forward": 2.95, "length": 0.05, "width": 0.75, "thickness": 0.5 },
+    "battery": { "offset": 0.5, "height": 0.98, "forward": 2.6, "length": 0.18, "width": 0.27, "thickness": 0.2 },
+    // Under the floor on the right, out ahead of the rear wheel.
+    "exhaust": {
+      "radius": 0.03, "soot": 0.4, "mufflerAfter": 2, "mufflerLength": 0.6, "mufflerRadius": 0.08,
+      "path": [
+        { "offset": 0.29, "height": 0.6, "forward": 2.15 },
+        { "offset": 0.31, "height": 0.44, "forward": 1.9 },
+        { "offset": 0.29, "height": 0.42, "forward": 1.5 },
+        { "offset": 0.29, "height": 0.42, "forward": -1.2 },
+        { "offset": 0.46, "height": 0.42, "forward": -1.4 },
+        { "offset": 0.97, "height": 0.4, "forward": -1.55 }
+      ]
+    }
+  },
+  // Diesel. Under the floor on the left, behind the driver's door.
+  "fuel": {
+    "capacity": 75,
+    "idleRate": 0.8,
+    "perKilowattHour": 0.25,
+    "filler": { "offset": -1.01, "height": 0.98, "forward": 0.5 },
+    "tanks": [
+      { "offset": -0.21, "height": 0.62, "forward": 0.3, "length": 1.1, "width": 0.3, "thickness": 0.24 }
+    ]
+  },
+  // From behind the seats to the rear doors.
+  "cargo": { "maxWeight": 1200, "length": 4.2, "width": 1.92, "bottom": 0.8, "top": 2.6, "forward": -1.64 },
+  "handling": { "rollAssist": 0.1, "steerTipShare": 0.75, "driftAngle": 24 },
+  "tire": { "friction": 1.0, "lateralStiffness": 28, "treadDepth": 0.009 }
+}

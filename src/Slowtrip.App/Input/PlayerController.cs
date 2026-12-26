@@ -4,6 +4,9 @@ using Slowtrip.Gameplay.Characters;
 using Slowtrip.Gameplay.Interaction;
 using Slowtrip.Input;
 using Slowtrip.Render;
+using Slowtrip.Vehicles.Definitions;
+using Slowtrip.Vehicles.Display;
+using Slowtrip.Vehicles.Interiors;
 using Slowtrip.Vehicles.Simulation;
 using static SDL.SDL3;
 
@@ -18,7 +21,7 @@ public enum VehicleView
     /// <summary>First person, from the driver's eyes: <see cref="CockpitCameraLogic"/>.</summary>
     Cockpit,
 
-    /// <summary>Third person around the last axle, to place the tail. Long vehicles only, until the driver changes vehicle or gets out.</summary>
+    /// <summary>Third person around the last axle, or behind the trailer or the vehicle on a tow bar, to place the tail. Long vehicles and those that tow only, until the driver changes vehicle or gets out.</summary>
     Rear,
 }
 
@@ -32,19 +35,29 @@ public enum VehicleView
 public sealed unsafe class PlayerController
 {
     /// <summary>Distance from the eye to a vehicle within which E gets in, meters.</summary>
+    private const float CycleNearer = 2f; // m closer a bicycle may be seen from; twice that by default.
     private const float InteractionReach = 2.5f;
 
     private readonly MouseLook _mouse;
     private const float PickupLength = 7f; // m. Longer vehicles are seen from farther.
     private const float LongVehicle = 9f; // m. From there on, the rear has its own view.
+    private const float TrailerShare = 0.25f; // Of a trailer's length, to step back once it is attached: it need not be seen whole.
+    private const float SetbackTime = 0.4f; // s, about, to step back once a trailer is attached.
 
     private readonly ChaseCameraLogic _chase = new();
     private readonly CockpitCameraLogic _cockpit = new();
     private readonly InteractionPicker _picker = new() { Reach = InteractionReach };
+    private readonly InteractionPicker _usePicker = new();
+    private int _useVehicle = -1; // Whose interior the use picker looks at, in VehicleFleet.All.
     private MapSession _session;
     private Camera _chaseCamera = Camera.Create(Vector3.Zero, 0f, 0f);
     private Camera _cockpitCamera = Camera.Create(Vector3.Zero, 0f, 0f);
     private Camera _footCamera = Camera.Create(Vector3.Zero, 0f, 0f);
+    private BoostView _boostView;
+    private FallView _fall;
+    private Camera _fallCamera;
+    private FootCameraMotion _footMotion; // On the camera shown only: picking stays steady.
+    private bool _setbackKnown; // False to step back at once: another vehicle, another view.
     private bool _jumpPressed;
     private bool _useArmed = true; // False from getting in with E until E is released: it would work a pump nearby.
     private bool _crouchArmed = true; // False from getting out with C until C is released.
@@ -62,7 +75,10 @@ public sealed unsafe class PlayerController
     public bool OnFoot => _session.OnFoot;
 
     /// <summary>The view the player sees now.</summary>
-    public Camera Camera => OnFoot ? _footCamera : View == VehicleView.Cockpit ? _cockpitCamera : _chaseCamera;
+    public Camera Camera => Tumbling ? _fallCamera : OnFoot ? _footMotion.Apply(_footCamera, ViewSettings.CameraMotion) : _boostView.Apply(View == VehicleView.Cockpit ? _cockpitCamera : _chaseCamera, ViewSettings.CameraMotion);
+
+    /// <summary>Thrown off a two-wheeler, and not up yet: no key does anything.</summary>
+    public bool Tumbling => _fall.Active && OnFoot;
 
     /// <summary>Seen from the driver's eyes, inside the vehicle.</summary>
     public bool InCockpit => !OnFoot && View == VehicleView.Cockpit;
@@ -76,19 +92,34 @@ public sealed unsafe class PlayerController
     /// <summary>Vehicle (fleet index) the player would get into with E, on foot or from the fly camera; -1 when none.</summary>
     public int InteractionTarget => _picker.Target;
 
+    /// <summary>What E does with the doors or the interior of <see cref="UseVehicle"/>, on foot; it goes before getting into <see cref="InteractionTarget"/>.</summary>
+    public InteriorUse Use => OnFoot && UseVehicle?.Interior is { } interior ? interior.UseOf(_usePicker.Target) : default;
+
+    /// <summary>The vehicle or trailer that <see cref="Use"/> is about; null for none.</summary>
+    public Vehicle? UseVehicle => _useVehicle >= 0 ? _session.Fleet.All[_useVehicle] : null;
+
+    /// <summary>The steps of whoever is on foot.</summary>
+    public ref readonly FootCameraMotion FootMotion => ref _footMotion;
+
     private Vehicle Vehicle => _session.Fleet.Active;
 
-    private bool HasRearView => Vehicle.Definition.Chassis.Length >= LongVehicle;
+    /// <summary>The vehicle it pulls on a tow bar; null for none.</summary>
+    private Vehicle? OnBar => Vehicle.TowBar is { } bar && bar.Tow == Vehicle ? bar.Towed : null;
+
+    private bool HasRearView => Vehicle.Trailer != null || OnBar != null || Vehicle.Definition.Chassis.Length >= LongVehicle;
 
     /// <summary>Follows another map: its vehicles, its player.</summary>
     public void Bind(MapSession session)
     {
+        _fall.Cancel();
         _session = session;
         _chase.GroundHeight = session.Terrain.SampleHeight;
         LeaveRearView();
+        _setbackKnown = false;
         _chase.Reset();
         _cockpit.Reset();
-        _picker.Clear();
+        _footMotion = default;
+        ClearTargets();
         if (session.OnFoot)
         {
             _footCamera.Position = session.Pedestrian.InterpolatedEye(1f);
@@ -105,8 +136,10 @@ public sealed unsafe class PlayerController
     public void OnVehicleChanged()
     {
         LeaveRearView();
+        _setbackKnown = false;
         _chase.Reset();
         _cockpit.Reset();
+        _fall.Cancel();
     }
 
     /// <summary>The rear view is for one manoeuvre: it is asked for again each time.</summary>
@@ -122,8 +155,8 @@ public sealed unsafe class PlayerController
         }
     }
 
-    /// <summary>V: chase/cockpit/rear. C: get out. E: get into the target. Space: jump. Returns true when used.</summary>
-    public bool HandleKey(SDL_Scancode key)
+    /// <summary>V: chase/cockpit/rear. C: get out; Shift+C: to the back, in a vehicle with an interior. E: use the door or fitting faced, else get into the target. Space: jump. Returns true when used.</summary>
+    public bool HandleKey(SDL_Scancode key, SDL_Keymod mod)
     {
         switch (key)
         {
@@ -135,9 +168,21 @@ public sealed unsafe class PlayerController
                     _ => VehicleView.Chase,
                 };
                 _cockpit.Reset();
+                _setbackKnown = false;
                 return true;
             case SDL_Scancode.SDL_SCANCODE_C when !OnFoot:
-                ExitVehicle();
+                if ((mod & SDL_Keymod.SDL_KMOD_SHIFT) == 0 || !GoToRear())
+                {
+                    ExitVehicle();
+                }
+
+                return true;
+            case SDL_Scancode.SDL_SCANCODE_E when OnFoot && Use.Kind is InteriorUseKind.Door or InteriorUseKind.Furniture:
+                if (!UseVehicle!.Interior!.Toggle(Use))
+                {
+                    _session.ClimbIntoBed(UseVehicle, Use);
+                }
+
                 return true;
             case SDL_Scancode.SDL_SCANCODE_E when OnFoot:
                 if (!TryEnterTarget())
@@ -158,21 +203,23 @@ public sealed unsafe class PlayerController
     /// <summary>Picks what <paramref name="view"/> faces, for a camera that is not the walker's (fly).</summary>
     public void PickTarget(in Camera view)
     {
+        ClearUse();
         _session.UpdateVehicleBoxes(); // Only kept up to date by the simulation while on foot.
         _picker.Update(view.Position, view.Forward, _session.VehicleBoxes, _session.VehicleBoxOwners);
     }
 
-    /// <summary>Takes the wheel of <see cref="InteractionTarget"/>. False when there is none.</summary>
+    /// <summary>Takes the wheel of <see cref="InteractionTarget"/>, or of the vehicle the player is inside when they face its seat. False when there is none.</summary>
     public bool TryEnterTarget()
     {
-        if (InteractionTarget < 0)
+        var target = Use.Kind == InteriorUseKind.Wheel ? _useVehicle : InteractionTarget;
+        if (target < 0)
         {
             return false;
         }
 
-        _session.EnterVehicle(InteractionTarget);
+        _session.EnterVehicle(target);
         _useArmed = false;
-        _picker.Clear();
+        ClearTargets();
         OnVehicleChanged();
         return true;
     }
@@ -181,7 +228,7 @@ public sealed unsafe class PlayerController
     public void SwitchVehicle(int step)
     {
         _session.EnterVehicle(_session.Fleet.ActiveIndex + step);
-        _picker.Clear();
+        ClearTargets();
         OnVehicleChanged();
         Capture();
     }
@@ -189,14 +236,63 @@ public sealed unsafe class PlayerController
     /// <summary>Gets out of the vehicle, facing the way it faces. Captures the cursor.</summary>
     public void ExitVehicle()
     {
-        var forward = Vector3.Transform(-Vector3.UnitZ, Vehicle.Body.Rotation);
         _session.ExitVehicle();
-        _footCamera.Yaw = MathF.Atan2(-forward.X, -forward.Z);
+        StandUp(0f);
+    }
+
+    /// <summary>Thrown off a two-wheeler (<see cref="MapSession.TakeFall"/>): on foot already, where the fall ends. The view goes there by the ground, in their eyes.</summary>
+    public void OnThrown()
+    {
+        const float Short = 0.5f; // m left before what stops them.
+        var shown = _boostView.Apply(View == VehicleView.Cockpit ? _cockpitCamera : _chaseCamera, ViewSettings.CameraMotion);
+        var bike = Vehicle;
+        var position = bike.Body.Position;
+        var rotation = bike.Body.Rotation;
+        var eyes = position + Vector3.Transform(CyclePose.Sight(bike.Definition, bike.Posture, 0f).Eye, rotation);
+        var way = bike.ThrownVelocity with { Y = 0f };
+        var speed = way.Length();
+        var ahead = Vector3.Normalize(speed > 1f ? way : (Vector3.Transform(-Vector3.UnitZ, rotation) with { Y = 1e-4f }));
+        var slide = FallView.Slide(speed);
+        if (slide > 0f && _session.Physics.CastRayStatic(eyes, ahead * (slide + Short), out var hit))
+        {
+            slide = MathF.Max((hit.Fraction * (slide + Short)) - Short, 0f);
+        }
+
+        var feet = eyes + (ahead * slide);
+        _session.PlaceOnFoot(feet with { Y = _session.Terrain.SampleHeight(feet.X, feet.Z) });
+        StandUp(0f);
+        ClearTargets();
+        _footCamera.Yaw = MathF.Atan2(-ahead.X, -ahead.Z);
+        _fall.Start(eyes, _footCamera.Yaw, bike.ThrownVelocity.Length(), Vector3.Transform(Vector3.UnitX, rotation).Y > 0f ? -1f : 1f, shown);
+        _fallCamera = shown;
+    }
+
+    /// <summary>Leaves the wheel for the room behind it, facing it. Captures the cursor. False when the vehicle has none.</summary>
+    public bool GoToRear() => StandIn(Vehicle);
+
+    /// <summary>On foot in the room of a vehicle or a trailer, facing its rear. Captures the cursor. False when it has none.</summary>
+    public bool StandIn(Vehicle vehicle)
+    {
+        if (!_session.StandIn(vehicle))
+        {
+            return false;
+        }
+
+        StandUp(MathF.PI);
+        return true;
+    }
+
+    /// <summary>Now on foot, looking <paramref name="turn"/> radians away from where the vehicle faces.</summary>
+    private void StandUp(float turn)
+    {
+        var forward = Vector3.Transform(-Vector3.UnitZ, Vehicle.Body.Rotation);
+        _footCamera.Yaw = MathF.Atan2(-forward.X, -forward.Z) + turn;
         _footCamera.Pitch = 0f;
         _footCamera.Roll = 0f;
         _footCamera.Position = _session.Pedestrian.InterpolatedEye(1f);
+        _footMotion = default;
         _crouchArmed = false;
-        _picker.Clear();
+        ClearTargets();
         Capture();
     }
 
@@ -207,7 +303,56 @@ public sealed unsafe class PlayerController
         _session.PlaceOnFoot(view.Position - new Vector3(0f, pedestrian.Settings.Height - pedestrian.Settings.EyeBelowTop, 0f));
         _footCamera = view;
         _footCamera.Roll = 0f;
+        _footMotion = default;
+        ClearTargets();
+    }
+
+    private void ClearTargets()
+    {
         _picker.Clear();
+        ClearUse();
+    }
+
+    private void ClearUse()
+    {
+        _usePicker.Clear();
+        _useVehicle = -1;
+    }
+
+    /// <summary>From inside, anything about the view's axis; from outside, only a door pointed at: the rest of the body is for getting in.</summary>
+    private void PickUse(in Camera eye)
+    {
+        var inside = _session.Inside;
+        if (inside >= 0)
+        {
+            PickUseOf(inside, inside: true, eye);
+            return;
+        }
+
+        // One does not get into a trailer: its door is looked for by itself, whatever vehicle stands by.
+        if (!PickUseOf(_picker.Target, inside: false, eye) && _session.RoomyTrailerNear(eye.Position, InteractionReach) is >= 0 and var trailer)
+        {
+            PickUseOf(trailer, inside: false, eye);
+        }
+    }
+
+    /// <summary>Returns whether something is faced there.</summary>
+    /// <param name="vehicle">Index in <see cref="VehicleFleet.All"/>, -1 for none.</param>
+    private bool PickUseOf(int vehicle, bool inside, in Camera eye)
+    {
+        const float InsideReach = 2.2f; // To the wheel from behind the seats.
+        const float InsideCone = 14f * MathF.PI / 180f;
+        const float OutsideCone = 2f * MathF.PI / 180f;
+        if (vehicle != _useVehicle)
+        {
+            _usePicker.Clear();
+        }
+
+        _useVehicle = vehicle;
+        _usePicker.Reach = inside ? InsideReach : InteractionReach;
+        _usePicker.ConeHalfAngle = inside ? InsideCone : OutsideCone;
+        var targets = _session.InteriorTargets(vehicle, eye.Position, out var owners, out var background);
+        return _usePicker.Update(eye.Position, eye.Forward, targets, owners, background) >= 0;
     }
 
     /// <summary>
@@ -221,12 +366,20 @@ public sealed unsafe class PlayerController
         _session.UseHeld = keyboardFree && useHeld && _useArmed;
         if (!OnFoot)
         {
-            Vehicle.Controls = keyboardFree ? VehicleInput.Read() : VehicleControls.None;
+            Vehicle.Controls = keyboardFree ? VehicleInput.Read(Vehicle.IsCycle) : VehicleControls.None;
+            return;
+        }
+
+        var pedestrian = _session.Pedestrian;
+        if (Tumbling)
+        {
+            _mouse.TakeLook();
+            _jumpPressed = false;
+            pedestrian.Input = default;
             return;
         }
 
         FreeCameraLogic.ApplyLook(ref _footCamera, _mouse.TakeLook());
-        var pedestrian = _session.Pedestrian;
         if (!keyboardFree)
         {
             pedestrian.Input = new PedestrianInput(Vector2.Zero, _footCamera.Yaw, Run: false, Crouch: false);
@@ -268,38 +421,95 @@ public sealed unsafe class PlayerController
     public void UpdateCameras(float alpha, float dt, bool shown)
     {
         var look = shown && !OnFoot ? _mouse.TakeLook() : Vector2.Zero;
+        if (Tumbling)
+        {
+            _fall.Update(dt);
+            var standing = _footCamera;
+            standing.Position = _session.Pedestrian.InterpolatedEye(alpha);
+            _fallCamera = _fall.View(standing, _session.Terrain.SampleHeight(standing.Position.X, standing.Position.Z));
+            if (Tumbling)
+            {
+                return;
+            }
+        }
+
         Vehicle.InterpolateBody(alpha, out var position, out var rotation);
         if (View != VehicleView.Cockpit && look != Vector2.Zero)
         {
             _chase.Orbit(look);
         }
 
-        var target = position;
-        _chase.Setback = MathF.Max(Vehicle.Definition.Chassis.Length - PickupLength, 0f);
-        if (View == VehicleView.Rear)
+        if (!HasRearView)
         {
-            target += Vector3.Transform(new Vector3(0f, 0f, -Vehicle.Definition.Axles[^1].Forward), rotation);
-            _chase.Setback = 0f;
+            LeaveRearView(); // Its trailer is gone.
         }
 
-        _chase.Update(ref _chaseCamera, target, Vector3.Transform(-Vector3.UnitZ, rotation), Vehicle.ForwardSpeed, dt);
+        _boostView.Update(OnFoot ? 0f : BoostView.Widening(Vehicle.Sprinting, Vehicle.Boost, Vehicle.IsMotorcycle ? Vehicle.ForwardSpeed : 0f), dt);
+        var target = position;
+        var facing = rotation;
+        var least = Vehicle.IsCycle ? -CycleNearer : MathF.Max(Vehicle.Definition.Chassis.Length - PickupLength, 0f);
+        var setback = Vehicle.IsCycle ? 2f * least : least + (Vehicle.Trailer is { } towed ? TrailerShare * towed.Definition.Trailer!.OverallLength(towed.Definition.Chassis)
+            : OnBar is { } pulled ? TrailerShare * pulled.Definition.Chassis.Length : 0f);
+        if (View == VehicleView.Rear)
+        {
+            var tailFirst = OnBar != null && Vehicle.TowBar!.End == VehicleSide.Rear; // Its nose is then the far end.
+            var last = (OnBar is { } onBar ? (tailFirst ? onBar : onBar.Trailer ?? onBar) : Vehicle.Trailer) ?? Vehicle;
+            last.InterpolateBody(alpha, out target, out facing);
+            var c = last.Definition.Chassis;
+            var axle = last.Definition.Axles[tailFirst ? 0 : ^1].Forward;
+            target += Vector3.Transform(new Vector3(0f, 0f, -axle), facing);
+            var end = tailFirst ? c.BodyForward + (c.Length * 0.5f) - axle : axle - c.BodyForward + (c.Length * 0.5f);
+            setback = least = MathF.Max(end, 0f); // Its overhang.
+            facing = tailFirst ? facing * Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI) : facing;
+            Avoid(last, alpha, over: false);
+            if (last != Vehicle)
+            {
+                Avoid(Vehicle, alpha, over: false);
+            }
+        }
+        else if ((Vehicle.Trailer ?? OnBar) is { } behind)
+        {
+            Avoid(behind, alpha, over: true);
+        }
+
+        _chase.LeastSetback = least;
+
+        _chase.Setback = _setbackKnown ? float.Lerp(setback, _chase.Setback, MathF.Exp(-dt / SetbackTime)) : setback;
+        _setbackKnown = true;
+        _chase.Update(ref _chaseCamera, target, Vector3.Transform(-Vector3.UnitZ, facing), Vehicle.ForwardSpeed, dt);
         if (!OnFoot && View == VehicleView.Cockpit)
         {
             _cockpit.Look(look);
             var definition = Vehicle.Definition;
-            var head = new HeadMount(definition.Driver.NeckPivot, definition.Driver.EyePosition, -definition.CabHalfWidth);
+            var (neck, eye) = Vehicle.IsCycle ? CyclePose.Sight(definition, Vehicle.Posture, Vehicle.InterpolateCranks(alpha)) : (definition.Driver.NeckPivot, definition.Driver.EyePosition);
+            var head = new HeadMount(neck, eye, -definition.CabHalfWidth, Vehicle.IsCycle ? CyclePose.SightTilt : 0f);
             _cockpit.Update(ref _cockpitCamera, head, position, rotation, Vehicle.ForwardSpeed, dt);
         }
 
         if (OnFoot)
         {
+            _footCamera.Yaw += _session.TakeCarriedYaw();
             _footCamera.Position = _session.Pedestrian.InterpolatedEye(alpha);
+            _footMotion.Update(_session.Pedestrian.Velocity, _session.Pedestrian.Grounded, dt);
             _picker.Update(_footCamera.Position, _footCamera.Forward, _session.VehicleBoxes, _session.VehicleBoxOwners);
+            PickUse(_footCamera);
+            if (_session.Inside >= 0)
+            {
+                _picker.Clear(); // Its walls are all around.
+            }
         }
         else if (shown)
         {
-            _picker.Clear();
+            ClearTargets();
         }
+    }
+
+    private void Avoid(Vehicle vehicle, float alpha, bool over)
+    {
+        vehicle.InterpolateBody(alpha, out var position, out var rotation);
+        var c = vehicle.Definition.Chassis;
+        var half = new Vector3(c.Width, vehicle.LoadedHeight, c.Length) * 0.5f; // Down to the ground.
+        _chase.Avoid(position + Vector3.Transform(new Vector3(0f, half.Y, -c.BodyForward), rotation), rotation, half, over);
     }
 
     /// <summary>

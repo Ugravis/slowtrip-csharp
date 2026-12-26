@@ -5,6 +5,9 @@ namespace Slowtrip.Vehicles.Definitions;
 /// <summary>Fuel system: what the engine burns, and the tanks it comes from. Rates are those of the real engine (see <see cref="Simulation.FuelConsumption.Pace"/>).</summary>
 public sealed record FuelDefinition
 {
+    /// <summary>That of a trailer.</summary>
+    public static readonly FuelDefinition None = new() { Capacity = 0f, IdleRate = 0f, PerKilowattHour = 0f, Tanks = [], Filler = new() { Offset = 0f, Height = 0f, Forward = 0f } };
+
     /// <summary>Usable fuel of all the tanks together, litres.</summary>
     public required float Capacity { get; init; }
 

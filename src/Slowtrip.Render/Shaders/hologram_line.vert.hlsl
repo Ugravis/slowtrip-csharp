@@ -40,6 +40,12 @@ Output main(Input input)
     Output o;
     o.Clip = atEnd ? b : a;
     o.Clip.xy += normal * reach * 2.0 / frame.Screen.xy * o.Clip.w;
+    if (frame.Pass.x >= DepthPass)
+    {
+        o.Clip.z *= 1.0 + 0.012 / max(o.Clip.w, 0.05); // 12 mm nearer than the faces it borders (reversed-Z).
+        o.Clip.z = CleanDepth(o.Clip, part.State);
+    }
+
     o.World = atEnd ? end : start;
     o.Side = reach;
     o.Along = atEnd ? distance(start, end) : 0.0;

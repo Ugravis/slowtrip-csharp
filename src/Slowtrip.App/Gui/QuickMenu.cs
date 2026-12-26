@@ -4,6 +4,7 @@ using Hexa.NET.ImGui;
 using SDL;
 using Slowtrip.App.Localization;
 using Slowtrip.Input;
+using Slowtrip.Vehicles.Definitions;
 using Slowtrip.Vehicles.Simulation;
 
 namespace Slowtrip.App.Gui;
@@ -61,7 +62,7 @@ public sealed unsafe class QuickMenu
     private const float HoverSeconds = 0.04f; // Time constant.
     private const float BlinkHz = 3f;
     private const float PressureStep = 0.1f;
-    private const int MaxTiles = 24;
+    private const int MaxTiles = 32;
 
     // ABGR.
     private const uint Glass = 0xFF000000 | ((uint)(GlassClarity * 255f) * 0x010101); // Multiplies the blurred scene.
@@ -88,6 +89,7 @@ public sealed unsafe class QuickMenu
     private readonly Tile[] _tiles = new Tile[MaxTiles]; // Of the last drawn frame, for hit testing.
     private int _tileCount;
     private bool _hasSlider;
+    private PressureDefinition _pressures = new(); // Of the tires on the slider.
     private Rect _slider; // The track: from the lowest to the highest pressure.
     private PanelTilt _tilt = PanelTilt.Flat(Perspective);
     private Vector2 _centre;
@@ -194,12 +196,12 @@ public sealed unsafe class QuickMenu
         y += TitleSize * s;
         if (mechanics > 0)
         {
-            y = Grid(list, content, 0, (int)QuickActions.FirstGeneral, TextId.QuickMechanics, mechanics, MechanicsColumns, MechanicsHeight, 12f, new Vector2(left, y), width, s);
+            y = Grid(list, content, 0, (int)QuickActions.FirstGeneral, TextId.QuickMechanics, MechanicsColumns, MechanicsHeight, 12f, new Vector2(left, y), width, s);
         }
 
         if (general > 0)
         {
-            y = Grid(list, content, (int)QuickActions.FirstGeneral, (int)QuickActions.FirstPreset, TextId.QuickGeneral, general, generalColumns, GeneralHeight, 11f, new Vector2(left, y), width, s);
+            y = Grid(list, content, (int)QuickActions.FirstGeneral, (int)QuickActions.FirstPreset, TextId.QuickGeneral, generalColumns, GeneralHeight, 11f, new Vector2(left, y), width, s);
         }
 
         _hasSlider = content.Tires;
@@ -239,7 +241,7 @@ public sealed unsafe class QuickMenu
 
         var x = Flatten(_logic.Cursor).X;
         var share = Math.Clamp((x - _slider.Min.X) / (_slider.Max.X - _slider.Min.X), 0f, 1f);
-        var bar = TirePressure.Min + (share * (TirePressure.Max - TirePressure.Min));
+        var bar = _pressures.Min + (share * (_pressures.Max - _pressures.Min));
         return new QuickMenuCommand(null, MathF.Round(bar / PressureStep) * PressureStep);
     }
 
@@ -263,7 +265,7 @@ public sealed unsafe class QuickMenu
     /// <summary>Unscaled panel size.</summary>
     private static Vector2 Measure(int mechanics, int general, bool tires, int generalColumns, float tileWidth)
     {
-        var columns = Math.Max(Math.Min(general, generalColumns), 1);
+        var columns = generalColumns;
         if (mechanics > 0 || tires)
         {
             columns = GeneralColumns; // Room for the wide rows.
@@ -286,14 +288,13 @@ public sealed unsafe class QuickMenu
         return rows == 0 ? 0f : SectionGap + TitleSize + LabelGap + (rows * tileHeight) + ((rows - 1) * TileGap);
     }
 
-    /// <summary>A titled group of tiles, options <paramref name="first"/> to <paramref name="end"/>; returns its bottom.</summary>
-    private float Grid(ImDrawListPtr list, in QuickMenuContent content, int first, int end, TextId title, int count, int maxColumns, float tileHeight, float textSize, Vector2 at, float width, float s)
+    /// <summary>A titled group of tiles, options <paramref name="first"/> to <paramref name="end"/>; returns its bottom. Tiles keep their size, however few.</summary>
+    private float Grid(ImDrawListPtr list, in QuickMenuContent content, int first, int end, TextId title, int columns, float tileHeight, float textSize, Vector2 at, float width, float s)
     {
         var y = at.Y + (SectionGap * s);
         Text(list, UiFonts.Regular, TitleSize * s, new Vector2(at.X, y), TextDim, UiText.Text(title));
         y += (TitleSize + LabelGap) * s;
 
-        var columns = Math.Min(count, maxColumns);
         var gap = TileGap * s;
         var tile = new Vector2((width - ((columns - 1) * gap)) / columns, tileHeight * s);
         var index = 0;
@@ -342,7 +343,7 @@ public sealed unsafe class QuickMenu
             right -= 3f * s;
         }
 
-        var label = UiText.Text(QuickActions.Label(action, on));
+        var label = UiText.Text(action == QuickAction.Use ? content.UseLabel : QuickActions.Label(action, on));
         var wrap = right - x;
         var box = MeasureText(UiFonts.Regular, textSize, label, wrap);
         Text(list, UiFonts.Regular, textSize, Round(new Vector2(x, middle - (box.Y * 0.5f))), TextBright, label, wrap);
@@ -357,12 +358,12 @@ public sealed unsafe class QuickMenu
         }
 
         var scancode = QuickActions.Key(action, out var name);
-        if (name.Length > 0)
+        if (name.Length > 0 || scancode == SDL_Scancode.SDL_SCANCODE_UNKNOWN)
         {
             return name;
         }
 
-        return action == QuickAction.BackToPlayer
+        return action is QuickAction.BackToPlayer or QuickAction.ToRear or QuickAction.OtherHandbrake
             ? ControlsList.Join(buffer, "Shift"u8, "|&|"u8, scancode)
             : ControlsList.Key(buffer, scancode);
     }
@@ -374,9 +375,10 @@ public sealed unsafe class QuickMenu
         list.AddRectFilled(new Vector2(at.X, y), new Vector2(at.X + width, y + MathF.Max(1f, s)), TileBorder);
         y += SectionGap * s;
 
+        _pressures = content.Pressures!;
         var hovered = _logic.Hovered - (int)QuickActions.FirstPreset;
         var previewing = hovered is >= 0 and < QuickActions.PresetCount;
-        var target = previewing ? TirePressure.PresetValue((TirePressurePreset)hovered) : content.PressureTarget;
+        var target = previewing ? _pressures.Of((TirePressurePreset)hovered) : content.PressureTarget;
 
         var textSize = 12f * s;
         var icon = LucideIcons.Gauge;
@@ -414,7 +416,7 @@ public sealed unsafe class QuickMenu
         var chipsTop = y + ((TickHeight + LabelGap) * s);
         for (var i = 0; i < QuickActions.PresetCount; i++)
         {
-            var x = MathF.Round(SliderX(TirePressure.PresetValue((TirePressurePreset)i)));
+            var x = MathF.Round(SliderX(_pressures.Of((TirePressurePreset)i)));
             list.AddRectFilled(new Vector2(x, y), new Vector2(x + MathF.Max(1f, s), y + (TickHeight * s)), Tick);
 
             var action = QuickActions.FirstPreset + i;
@@ -450,7 +452,7 @@ public sealed unsafe class QuickMenu
     }
 
     private float SliderX(float bar) =>
-        _slider.Min.X + ((bar - TirePressure.Min) / (TirePressure.Max - TirePressure.Min) * (_slider.Max.X - _slider.Min.X));
+        _slider.Min.X + ((bar - _pressures.Min) / (_pressures.Max - _pressures.Min) * (_slider.Max.X - _slider.Min.X));
 
     /// <summary>Background and border of an option, by state; registers it for hit testing.</summary>
     private void Frame(ImDrawListPtr list, in QuickMenuContent content, QuickAction action, Rect rect, float rounding)

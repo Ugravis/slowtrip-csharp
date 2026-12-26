@@ -4,6 +4,7 @@ using Hexa.NET.ImGui;
 using Slowtrip.App.Localization;
 using Slowtrip.App.Vehicles;
 using Slowtrip.Vehicles.Definitions;
+using Slowtrip.Vehicles.Display;
 
 namespace Slowtrip.App.Gui;
 
@@ -38,6 +39,7 @@ internal static unsafe class BlueprintList
             if (ImGui.BeginChild("##vehicles"u8, new Vector2(0f, -UiTheme.Scaled(Footer)), ImGuiChildFlags.None, ImGuiWindowFlags.NoNav))
             {
                 var none = true;
+                var section = (BlueprintSection)(-1);
                 foreach (var i in filter.Order)
                 {
                     if (!filter.Accepts(i))
@@ -45,10 +47,23 @@ internal static unsafe class BlueprintList
                         continue;
                     }
 
-                    var name = UiText.Text(catalog.NameOf(catalog.Definitions[i]));
+                    var name = UiText.Text(catalog.NameOf(catalog.All[i]));
                     none = false;
+                    if (section != filter.SectionOf(i))
+                    {
+                        section = filter.SectionOf(i);
+                        ImGui.PushStyleColor(ImGuiCol.Text, UiTheme.TextDimU32);
+                        ImGui.SeparatorText(UiText.Text(section switch
+                        {
+                            BlueprintSection.Trailers => TextId.BlueprintTrailers,
+                            BlueprintSection.Cycles => TextId.BlueprintCycles,
+                            _ => TextId.BlueprintVehicles,
+                        }));
+                        ImGui.PopStyleColor();
+                    }
+
                     ImGui.PushID(i);
-                    if (Item(catalog.Definitions[i], name, i == selected, i == compared, out var compare))
+                    if (Item(catalog.All[i], name, i == selected, i == compared, out var compare))
                     {
                         picked = i;
                     }
@@ -79,7 +94,7 @@ internal static unsafe class BlueprintList
         var scale = UiTheme.Scaled(PointsPerMeter);
         var pad = UiTheme.Scaled(Pad);
         var line = ImGui.GetFrameHeight(); // TruncatedText sits on a framed row.
-        var drawing = d.Chassis.OverallHeight * scale;
+        var drawing = (d.Trailer?.Deck is { Ramps.Stow: RampStow.Upright } upright ? d.Chassis.BeltHeight + upright.Ramps.Length : d.Chassis.OverallHeight) * scale;
         var size = new Vector2(ImGui.GetContentRegionAvail().X, (3f * pad) + line + drawing);
         var min = ImGui.GetCursorScreenPos();
         var hovered = ImGui.IsWindowHovered(ImGuiHoveredFlags.AllowWhenBlockedByActiveItem) && // Pressing the row must not unhover its button.
@@ -99,7 +114,16 @@ internal static unsafe class BlueprintList
         }
 
         Span<byte> mass = stackalloc byte[16];
-        Utf8.TryWrite(mass, $"{d.Mass / 1000f:F1} t", out var written);
+        var written = 0;
+        if (d.Cycle != null)
+        {
+            Utf8.TryWrite(mass, $"{d.Mass:0.#} kg", out written);
+        }
+        else
+        {
+            Utf8.TryWrite(mass, $"{d.Mass / 1000f:F1} t", out written);
+        }
+
         fixed (byte* m = mass)
         {
             var massWidth = ImGui.CalcTextSize(m, m + written).X;
@@ -146,9 +170,47 @@ internal static unsafe class BlueprintList
     {
         var c = d.Chassis;
         var front = c.BodyForward + (c.Length * 0.5f);
+        front = d.Trailer != null ? MathF.Max(front, d.Trailer.CouplerForward) : front;
         var thickness = MathF.Max(1f, UiTheme.Scaled(1f));
-        Box(c.BodyForward, c.Length, d.BodyBottom, c.BeltHeight);
-        Box(c.BodyForward + c.CabForward, c.CabLength, c.BeltHeight, c.Height);
+        if (d.IsOneVolume)
+        {
+            Van();
+        }
+        else if (d.Cycle == null)
+        {
+            Box(c.LowerForward, c.LowerLength, d.BodyBottom, c.BeltHeight);
+            if (d.Trailer == null)
+            {
+                Box(c.BodyForward + c.CabForward, c.CabLength, c.BeltHeight, c.Height);
+            }
+        }
+
+        if (d.Trailer is { } trailer)
+        {
+            var legs = trailer.Legs;
+            list.AddLine(At(legs.Forward, legs.Top), At(legs.Forward, 0f), color, thickness);
+            if (trailer.Coupling.HasDrawbar())
+            {
+                list.AddLine(At(trailer.DrawbarRoot?.Forward ?? trailer.FrameFront(c), trailer.DrawbarRoot?.Height ?? d.FrameTop), At(trailer.CouplerForward, trailer.CouplerHeight), color, thickness);
+            }
+
+            if (c.Neck is { } neck && !d.IsOneVolume)
+            {
+                Box(neck.RearForward(c) + (neck.Length * 0.5f), neck.Length, neck.Bottom, neck.Top);
+            }
+
+            if (trailer.Deck is { Ramps.Stow: RampStow.Upright } deck)
+            {
+                var rear = c.BodyForward - (c.Length * 0.5f);
+                list.AddLine(At(rear, c.BeltHeight), At(rear, c.BeltHeight + deck.Ramps.Length), color, thickness);
+            }
+        }
+
+        if (c.BareFrame > 0f)
+        {
+            Box(c.BodyForward - ((c.Length - c.BareFrame) * 0.5f), c.BareFrame, d.FrameBottom, d.FrameTop);
+        }
+
         foreach (var box in c.Boxes)
         {
             Box(box.Forward, box.Length, box.Bottom, box.Top);
@@ -160,10 +222,48 @@ internal static unsafe class BlueprintList
             var radius = axle.Wheel.Radius * scale;
             list.AddCircleFilled(center, radius, ImGui.GetColorU32(BlueprintColors.Panel with { W = 1f }), 20);
             list.AddCircle(center, radius, color, 20, thickness);
-            list.AddCircle(center, radius * 0.5f, color, 12, thickness);
+            list.AddCircle(center, radius * (d.Cycle != null ? 0.88f : 0.5f), color, 20, thickness);
+        }
+
+        if (d.Cycle is { } bike)
+        {
+            Cycle(bike); // Over its wheels.
         }
 
         Vector2 At(float forward, float height) => origin + new Vector2((front - forward) * scale, -height * scale);
+
+        void Cycle(CycleDefinition cycle)
+        {
+            var frame = cycle.Frame;
+            var crank = At(-cycle.Middle.Z, cycle.Middle.Y);
+            var rear = At(d.Axles[1].Forward, d.Axles[1].Wheel.Radius);
+            var seat = At(frame.SeatTop.Forward, frame.SeatTop.Height);
+            var (top, bottom) = (At(frame.HeadTop.Forward, frame.HeadTop.Height), At(frame.HeadBottom.Forward, frame.HeadBottom.Height));
+            var saddle = At(frame.Saddle.Forward, frame.Saddle.Height);
+            Span<(Vector2 A, Vector2 B)> tubes =
+            [
+                (top, seat), (bottom, crank), (seat, crank), (seat, rear), (crank, rear), (bottom, At(d.Axles[0].Forward, d.Axles[0].Wheel.Radius)),
+                (bottom, At(cycle.Handlebar.Forward, cycle.Handlebar.Height)), (seat, saddle),
+                (saddle - new Vector2(0.12f * scale, 0f), saddle + new Vector2(0.12f * scale, 0f)),
+            ];
+            foreach (var (a, b) in tubes)
+            {
+                list.AddLine(a, b, color, thickness);
+            }
+        }
+
+        // The lines of its left side.
+        void Van()
+        {
+            Span<(Vector3 A, Vector3 B)> outline = stackalloc (Vector3, Vector3)[VanOutline.MostSegments];
+            foreach (var (a, b) in outline[..VanOutline.Build(d, outline)])
+            {
+                if (a.X < 0f && a.X == b.X && a.X == -c.Width * 0.5f)
+                {
+                    list.AddLine(At(-a.Z, a.Y), At(-b.Z, b.Y), color, thickness);
+                }
+            }
+        }
 
         void Box(float forward, float length, float bottom, float top) =>
             list.AddRect(At(forward + (length * 0.5f), top), At(forward - (length * 0.5f), bottom), color, UiTheme.Scaled(1.5f), thickness);
