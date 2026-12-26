@@ -120,7 +120,7 @@ Trailers: ten of them (`src/Slowtrip.App/Assets/Trailers`) wait in their own par
 
 | Trailer | Hitch | Fitted to |
 |---|---|---|
-| Compact, 0.9 t of goods | ball, or combined | compact SUV; combined on the independent pickup and the starting heavy pickup |
+| Compact, 0.9 t of goods | ball, or combined | compact SUV, panel van; combined on the independent pickup, the starting heavy pickup and the 4x4 camper van |
 | Utility, 4.5 t | hook, or combined | the other heavy pickup, 6x6 truck, 10x10; same combined ones |
 | Gooseneck camper, to live in, 0.3 t of goods | ball in the bed | the other heavy pickup, which keeps its hook |
 | Central-axle, 13 t, 2.87 m high inside | any hook, underslung or not | road train's 6x4 truck; every vehicle with a hook |
