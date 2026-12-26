@@ -37,6 +37,7 @@ public static class VehicleDefinitionLoader
             ValidateDriven(d);
         }
 
+        ValidateBoost(d);
         ValidateBody(d);
         ValidateInterior(d);
         ValidateTowing(d);
@@ -112,7 +113,7 @@ public static class VehicleDefinitionLoader
         }
     }
 
-    /// <summary>Two wheels in line, steered at the front and driven at the rear, a rider, and nothing of a motor vehicle.</summary>
+    /// <summary>Two wheels in line, steered at the front and driven at the rear, a rider, and either pedals or an engine.</summary>
     private static void ValidateCycle(VehicleDefinition d, CycleDefinition cycle)
     {
         if (d.Trailer != null || d.Axles.Length != 2 || d.Axles[0].MaxSteer <= 0f || d.Axles[0].Driven || !d.Axles[1].Driven || d.Axles[1].MaxSteer != 0f
@@ -121,29 +122,85 @@ public static class VehicleDefinitionLoader
             throw new InvalidDataException($"{d.Id}: a cycle has two axles of track 0 on independent coil springs, the front one steered, the rear one driven.");
         }
 
-        if (d.Powertrain != PowertrainDefinition.None || d.Engine != EngineDefinition.None || d.Fuel != FuelDefinition.None || d.HasCargo
-            || d.Hitches.Length > 0 || d.Winches.Length > 0 || d.TowPoints.Length > 0 || d.Interior != null)
+        if (d.HasCargo || d.Hitches.Length > 0 || d.Winches.Length > 0 || d.TowPoints.Length > 0 || d.Interior != null || d.Driveline.FourWheelDrive || d.Driveline.DiffLocks
+            || d.Driveline.LowRangeRatio != 0f)
         {
-            throw new InvalidDataException($"{d.Id}: a cycle has no engine, fuel, cargo, hitch, winch, tow point nor interior.");
+            throw new InvalidDataException($"{d.Id}: a cycle has no cargo, hitch, winch, tow point, interior nor driveline options.");
         }
 
-        if (cycle.RiderMass <= 0f || cycle.MaxLean is not (> 0f and <= 45f) || cycle.Cornering is not (> 0f and <= 1.5f) || cycle.RestLean is not (>= 0f and <= 20f) || cycle.Power <= 0f
-            || cycle.SprintPower < cycle.Power || cycle.CrankTorque <= 0f || cycle.HopHeight is not (>= 0f and <= 1f) || cycle.Gears.Length == 0 || cycle.Gears[0] <= 0f)
+        if (cycle.RiderMass <= 0f || cycle.MaxLean is not (> 0f and <= 45f) || cycle.Cornering is not (> 0f and <= 1.5f) || cycle.RestLean is not (>= 0f and <= 20f)
+            || cycle.HopHeight is not (>= 0f and <= 1f) || cycle.Frame.HeadTop.Height <= cycle.Frame.HeadBottom.Height)
         {
-            throw new InvalidDataException($"{d.Id}: a cycle needs a positive riderMass, power, crankTorque and gears, sprintPower >= power, 0 < maxLean <= 45, 0 < cornering <= 1.5 0 <= restLean <= 20 and 0 <= hopHeight <= 1.");
+            throw new InvalidDataException($"{d.Id}: a cycle needs a positive riderMass, 0 < maxLean <= 45, 0 < cornering <= 1.5, 0 <= restLean <= 20, 0 <= hopHeight <= 1 and a head tube going up.");
         }
 
-        for (var i = 1; i < cycle.Gears.Length; i++)
+        switch (cycle.Pedals, cycle.Motor)
         {
-            if (cycle.Gears[i] <= cycle.Gears[i - 1])
+            case ({ } pedals, null):
+                ValidatePedals(d, pedals);
+                break;
+            case (null, { } motor):
+                ValidateMotorcycle(d, cycle, motor);
+                break;
+            default:
+                throw new InvalidDataException($"{d.Id}: a cycle has either pedals or a motor.");
+        }
+    }
+
+    private static void ValidatePedals(VehicleDefinition d, PedalDefinition pedals)
+    {
+        if (d.Powertrain != PowertrainDefinition.None || d.Engine != EngineDefinition.None || d.Fuel != FuelDefinition.None || d.Boost != null)
+        {
+            throw new InvalidDataException($"{d.Id}: a bicycle has no engine, fuel nor boost.");
+        }
+
+        if (pedals.Power <= 0f || pedals.SprintPower < pedals.Power || pedals.CrankTorque <= 0f || pedals.Gears.Length == 0 || pedals.Gears[0] <= 0f)
+        {
+            throw new InvalidDataException($"{d.Id}: pedals need a positive power, crankTorque and gears, and sprintPower >= power.");
+        }
+
+        for (var i = 1; i < pedals.Gears.Length; i++)
+        {
+            if (pedals.Gears[i] <= pedals.Gears[i - 1])
             {
                 throw new InvalidDataException($"{d.Id}: the gears of a cycle go from the easiest to the hardest.");
             }
         }
 
-        if (cycle.Crank.Length <= 0f || cycle.Crank.Height <= cycle.Crank.Length || cycle.Frame.HeadTop.Height <= cycle.Frame.HeadBottom.Height)
+        if (pedals.Crank.Length <= 0f || pedals.Crank.Height <= pedals.Crank.Length)
         {
-            throw new InvalidDataException($"{d.Id}: the pedals of a cycle must clear the ground, and its head tube go up.");
+            throw new InvalidDataException($"{d.Id}: the pedals of a cycle must clear the ground.");
+        }
+    }
+
+    private static void ValidateMotorcycle(VehicleDefinition d, CycleDefinition cycle, MotorcycleDefinition motor)
+    {
+        if (d.Powertrain == PowertrainDefinition.None || d.Engine == EngineDefinition.None || d.Fuel == FuelDefinition.None || d.Powertrain.Gears.Length == 0)
+        {
+            throw new InvalidDataException($"{d.Id}: a motorcycle needs a powertrain with gears, an engine and fuel.");
+        }
+
+        if (motor.Pivot.Height <= 0f || motor.Pegs.Height <= 0f || motor.PegOffset <= 0f || motor.DiscRadius <= 0f || !cycle.Frame.SuspensionFork || !cycle.Frame.RearShock
+            || Array.Exists(motor.Panels, p => p.HalfExtents.X <= 0f || p.HalfExtents.Y <= 0f || p.HalfExtents.Z <= 0f))
+        {
+            throw new InvalidDataException($"{d.Id}: a motorcycle needs a pivot and pegs above the ground, a positive pegOffset, discRadius and size of panels, a suspensionFork and a rearShock.");
+        }
+
+        ValidateEngine(d);
+        ValidateFuel(d);
+    }
+
+    /// <summary>Only an engine is boosted.</summary>
+    private static void ValidateBoost(VehicleDefinition d)
+    {
+        if (d.Powertrain.ShiftDuration <= 0f)
+        {
+            throw new InvalidDataException($"{d.Id}: powertrain.shiftDuration must be positive.");
+        }
+
+        if (d.Boost is { } boost && (!d.HasEngine || boost.Torque <= 1f || boost.Rise <= 0f))
+        {
+            throw new InvalidDataException($"{d.Id}: boost needs an engine, torque > 1 and a positive rise.");
         }
     }
 
@@ -550,7 +607,10 @@ public static class VehicleDefinitionLoader
             }
         }
 
-        ValidateFiller(d);
+        if (d.Cycle == null) // On a motorcycle, the cap is on the tank.
+        {
+            ValidateFiller(d);
+        }
 
         if (fuel.ShapeVolume < fuel.Capacity || fuel.ShapeVolume > MostSpare * fuel.Capacity)
         {

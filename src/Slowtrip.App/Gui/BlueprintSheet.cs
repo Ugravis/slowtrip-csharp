@@ -58,7 +58,7 @@ internal static unsafe class BlueprintSheet
                 attach = Hitching(rig, catalog, partners);
             }
 
-            if (live is { IsCycle: false } && (other == null || rig != null))
+            if (live is { IsPedalled: false } && (other == null || rig != null))
             {
                 State(live);
             }
@@ -123,8 +123,13 @@ internal static unsafe class BlueprintSheet
     {
         Header(TextId.BlueprintNow);
         Span<byte> text = stackalloc byte[32];
-        Utf8.TryWrite(text, $"{MathF.Min(v.DamageLevel, 1f) * 100f:F0} %", out var n);
-        Gauge(TextId.HudDamage, text[..n], v.DamageLevel, v.DamageLevel >= Vehicle.WornLevel ? UiTheme.Danger : BlueprintColors.Dimension);
+        int n;
+        if (v.IsTrailer || v.Definition.TakesDamage)
+        {
+            Utf8.TryWrite(text, $"{MathF.Min(v.DamageLevel, 1f) * 100f:F0} %", out n);
+            Gauge(TextId.HudDamage, text[..n], v.DamageLevel, v.DamageLevel >= Vehicle.WornLevel ? UiTheme.Danger : BlueprintColors.Dimension);
+        }
+
         if (!v.IsTrailer)
         {
             Utf8.TryWrite(text, $"{v.Fuel:F0} / {v.Definition.Fuel.Capacity:F0} L", out n);
@@ -200,7 +205,7 @@ internal static unsafe class BlueprintSheet
             Rows(TextId.TrailerHitch, a, b);
         }
 
-        if (a.Definition.Cycle != null && (b == null || b.Definition.Cycle != null))
+        if (a.Definition.Cycle?.Pedals != null && (b == null || b.Definition.Cycle?.Pedals != null))
         {
             return; // Nothing to carry anything.
         }
@@ -283,16 +288,18 @@ internal static unsafe class BlueprintSheet
     private static void Mechanics(VehicleBlueprint a, VehicleBlueprint? b)
     {
         Header(TextId.BlueprintMechanics);
-        if (a.Definition.Cycle != null && (b == null || b.Definition.Cycle != null))
+        if (a.Definition.Cycle?.Pedals != null && (b == null || b.Definition.Cycle?.Pedals != null))
         {
-            Row(TextId.BlueprintGears, a, b, static (text, v) => Utf8.TryWrite(text, $"{v.Definition.Cycle!.Gears.Length}", out var n) ? n : 0);
+            Row(TextId.BlueprintGears, a, b, static (text, v) => Utf8.TryWrite(text, $"{v.Definition.Cycle!.Pedals!.Gears.Length}", out var n) ? n : 0);
             return;
         }
 
-        Row(TextId.BlueprintTorque, a, b, static (text, v) => !v.Definition.HasEngine ? None(text) : Utf8.TryWrite(text, $"{v.Definition.Powertrain.MaxTorque:F0} N·m", out var n) ? n : 0);
+        Row(TextId.BlueprintTorque, a, b, static (text, v) => !v.Definition.HasEngine ? None(text) : Utf8.TryWrite(text, $"{v.Definition.PeakTorque:F0} N·m", out var n) ? n : 0);
         Row(TextId.BlueprintRevs, a, b, static (text, v) => !v.Definition.HasEngine ? None(text) : Utf8.TryWrite(text, $"{v.Definition.Powertrain.IdleRpm:F0}–{v.Definition.Powertrain.MaxRpm:F0}", out var n) ? n : 0);
-        Row(TextId.BlueprintGears, a, b, static (text, v) => v.Definition.Trailer != null ? None(text) : Utf8.TryWrite(text, $"{v.Definition.Cycle?.Gears.Length ?? v.Definition.Powertrain.Gears.Length}", out var n) ? n : 0);
-        Row(TextId.BlueprintDrive, a, b, static (text, v) => !v.Definition.HasEngine ? None(text) : v.MaxDrivenWheels > v.DrivenWheels
+        Row(TextId.BlueprintGears, a, b, static (text, v) => v.Definition.Trailer != null ? None(text) : Utf8.TryWrite(text, $"{v.Definition.Cycle?.Pedals?.Gears.Length ?? v.Definition.Powertrain.Gears.Length}", out var n) ? n : 0);
+        Row(TextId.BlueprintDrive, a, b, static (text, v) => !v.Definition.HasEngine ? None(text)
+            : v.Definition.Cycle != null ? Utf8.TryWrite(text, $"{v.Definition.Axles.Length}×{v.DrivenWheels / 2}", out var single) ? single : 0 // Each wheel is simulated as two halves.
+            : v.MaxDrivenWheels > v.DrivenWheels
             ? Utf8.TryWrite(text, $"{v.Definition.WheelCount}×{v.DrivenWheels}/{v.Definition.WheelCount}×{v.MaxDrivenWheels}", out var both) ? both : 0
             : Utf8.TryWrite(text, $"{v.Definition.WheelCount}×{v.DrivenWheels}", out var n) ? n : 0);
     }

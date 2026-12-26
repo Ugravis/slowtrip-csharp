@@ -10,6 +10,7 @@ namespace Slowtrip.Vehicles.Simulation;
 /// </summary>
 public sealed partial class Vehicle
 {
+    private const float QuickLeanRate = 11f; // The same of a motorcycle, which leans much further.
     private const float LeanRate = 8f; // rad/s: how lively the lean follows what the turn asks for, critically damped.
     private const float MostLeanPush = 70f; // rad/s² the rider can roll the bike with: a hard hit throws it down.
     private const float LineHold = 9f; // 1/s: how firmly the rider keeps the heading on the line steered...
@@ -25,7 +26,18 @@ public sealed partial class Vehicle
     private const float NoseOver = -0.95f; // rad of pitch.
     private const float LoopOut = 1.2f;
     private const float ThrowingHit = 4.5f; // m/s lost at once, along the ground.
-    private const float HardestLanding = 9f; // m/s, on the wheels: off about 6 m.
+    private const float LongEnoughJump = 0.15f; // s in the air that make what follows a landing...
+    private const float GoodLanding = 0.57f; // ...good if no further than 55° from upright, cosine...
+    private const float LandingGrace = 0.7f; // ...and over after this, s.
+    private const float LandingPush = 3f; // g the suspension stops a landing with, over most of its travel. What is left of the fall is taken off at once.
+    private const float BounceShare = 0.4f; // Of the speed over that of a small one: the bike comes back up...
+    private const float HighestBounce = 3.4f; // ...at most this fast, m/s: 60 cm.
+    private const float BounceTime = 0.12f; // s to squeeze first.
+    private const float SquatFrom = 3.2f; // m/s: from there, more than a hop, a landing bends the legs...
+    private const float DeepestAt = 9f; // ...and all the way from here.
+    private const float SquatRate = 1.8f; // 1/s: how fast they stretch again.
+    private const float LowThrowingHit = 22f; // The same against something low, a rock, a log.
+    private const float HeavyHit = 0.5f; // Of its mass: what is lighter does not stop it.
     private const float SaveTime = 0.25f; // s
     private const float FallTurning = 2.5f; // rad/s it keeps of its tumbling...
     private const float FallSliding = 0.6f; // ...and share of its speed.
@@ -45,20 +57,33 @@ public sealed partial class Vehicle
     private const float LevelEnough = 0.94f; // Cosine: 20°.
     private const float Touch = 0.3f; // m/s taken in a step: the bike met something.
 
+    private const float RoundTread = 0.03f; // m: half of what touches the ground of a wide round tire, however it leans.
+
     private static readonly Vector3 LyingInertiaBox = new(0.5f, 0.8f, 1.2f);
 
     private float _lost; // m/s taken by the current hit.
-    private float _landed; // The same of a landing on the wheels.
+    private float _airborneFor; // s with nothing under it.
+    private float _bounce; // m/s to come back up with, once the suspension is squeezed.
+    private float _bounceIn; // s until then, at most.
+    private float _squat; // How far the rider's legs bend to land, 0 to 1.
+    private float _landing; // s left to a landing: whatever it shakes, the rider holds on.
     private float _overFor; // s, pitched or rolled too far.
     private Vector3 _ridingAt; // Velocity a step ago.
+    private Vector3 _steadyVelocity; // Before the current hit, if any.
     private bool _fallen;
     private float _lift; // -1 the rear wheel, 1 the front one: the rider's weight, thrown forwards or back.
+
+    /// <summary>Half the flat width of a tire's tread: all of it, but for the round ones of a two-wheeler, which roll from one side to the other.</summary>
+    private float TreadHalfWidth(WheelDefinition wheel) => IsCycle ? MathF.Min(wheel.Width * 0.5f, RoundTread) : wheel.Width * 0.5f;
 
     /// <summary>It lies on the ground.</summary>
     public bool Fallen => _fallen;
 
     /// <summary>It threw its rider off since it was last taken: nobody is on it any more. Whoever drives it has to be put on foot.</summary>
     public bool RiderFell { get; private set; }
+
+    /// <summary>Of the bike before the blow that threw its rider last, m/s.</summary>
+    public Vector3 ThrownVelocity { get; private set; }
 
     /// <summary>
     /// Rolls the body to the lean the turn asks for, turns it along the line steered, and shifts the rider's weight against a wheel that lifts. Parked,
@@ -92,13 +117,14 @@ public sealed partial class Vehicle
         var most = cycle.MaxLean * Rad;
         asked = _drift > 0f ? float.Lerp(asked, _steer * MathF.Atan(cycle.Cornering), _drift) : asked; // The front wheel points the other way.
         asked = float.Lerp(Math.Clamp(asked * share, -most, most), -cycle.RestLean * Rad, FootDown);
-        var push = (LeanRate * LeanRate * (asked - lean)) - (2f * LeanRate * Vector3.Dot(spin, forward));
+        var rate = IsMotorcycle ? QuickLeanRate : LeanRate;
+        var push = (rate * rate * (asked - lean)) - (2f * rate * Vector3.Dot(spin, forward));
         Body.AddTorque(forward * (rollInertia * Math.Clamp(push, -MostLeanPush, MostLeanPush)));
 
         var yawInertia = 1f / Vector3.Dot(up, Vector3.TransformNormal(up, inverse));
         var line = contacts > 0 ? -ForwardSpeed * turn : 0f; // To the left.
         var hold = Math.Clamp(LineHold * (line - Vector3.Dot(spin, up)), -MostLinePush, MostLinePush);
-        Body.AddTorque(up * (yawInertia * hold * (1f - _drift)));
+        Body.AddTorque(up * (yawInertia * hold * (1f - (IsMotorcycle ? SlideHeld : _drift))));
 
         // Positive about the right axis: nose up.
         var pitchInertia = 1f / Vector3.Dot(right, Vector3.TransformNormal(right, inverse));
@@ -159,20 +185,134 @@ public sealed partial class Vehicle
         var velocity = Body.LinearVelocity;
         var rolling = _wheels[0].InContact || _wheels[2].InContact;
         var change = velocity - _ridingAt;
-        var landing = MathF.Abs(change.Y);
-        change.Y = 0f; // Coming down on the wheels, however hard, is what legs are for: only what stops the bike throws.
+        foreach (var force in _tireForce)
+        {
+            change -= force * (dt / Mass); // Turning, braking or sliding, however hard, is no blow.
+        }
+
+        // Nor is coming down on the wheels, or meeting a ramp: what pushes mostly upwards is ground, only what stops the bike throws.
+        change = change.Y > GoodLanding * change.Length() ? Vector3.Zero : change with { Y = 0f };
         _lost = _stepTime > 0f ? MathF.Max(_lost + change.Length() - (ImpactMeter.Fade * dt), 0f) : 0f;
-        _landed = _stepTime > 0f && rolling ? MathF.Max(_landed + landing - (ImpactMeter.Fade * dt), 0f) : 0f;
+        var before = _ridingAt;
+        _steadyVelocity = _lost > 0f ? _steadyVelocity : _ridingAt;
         _ridingAt = velocity;
 
         // Every force of the last step is known: what else changed its velocity is the frame, or the rider, on something.
         var struck = _stepTime > 0f && Vector3.Distance(velocity, _freeVelocity) > Touch;
-        var over = IsDown(rotation) || (!Frozen && (pitch < NoseOver || pitch > LoopOut));
+        if (!rolling && !struck)
+        {
+            _airborneFor += dt;
+        }
+        else
+        {
+            // About on its wheels is good enough, from any height.
+            if (_airborneFor > LongEnoughJump && Vector3.Transform(Vector3.UnitY, rotation).Y > GoodLanding)
+            {
+                _landing = LandingGrace;
+                var ground = _wheels[0].InContact ? _wheels[0].ContactNormal : _wheels[2].InContact ? _wheels[2].ContactNormal : Vector3.UnitY;
+                TakeLanding(-Vector3.Dot(before, ground));
+            }
+
+            _airborneFor = 0f;
+        }
+
+        _landing = MathF.Max(_landing - dt, 0f);
+        if (_landing > 0f)
+        {
+            _lost = _overFor = 0f;
+            return;
+        }
+
+        var over = (IsDown(rotation) && !(IsMotorcycle && rolling)) || // Its wheels on the ground, a motorcycle is always picked up out of a turn.
+            (!Frozen && (pitch < NoseOver || pitch > LoopOut));
         _overFor = over && (rolling || struck || Frozen) ? _overFor + dt : 0f;
         var lost = _overFor > (struck || Frozen ? 0f : SaveTime); // On its wheels, there is a moment to save it. In the air anything goes.
-        if (lost || (!Frozen && (_lost > ThrowingHit || _landed > HardestLanding)))
+        var blow = !Frozen && _lost > ThrowingHit;
+        if (blow && _lost < LowThrowingHit && !HitSomethingHigh())
+        {
+            blow = false;
+            _lost = 0f;
+        }
+
+        if (lost || blow)
         {
             Fall();
+        }
+    }
+
+    /// <summary>
+    /// Rare: only a hit asks. What stopped the bike is as high as its rider, or is a vehicle: over a rock, a log or a kerb they hold on.
+    /// </summary>
+    private bool HitSomethingHigh()
+    {
+        const float Chest = 1f; // m over the wheels.
+        const float Ahead = 1f; // m past the front wheel.
+        if (_hitWorld is not { } world || world.TouchesMovable(Body, HeavyHit * Mass))
+        {
+            return true;
+        }
+
+        var way = _steadyVelocity with { Y = 0f };
+        way = way.LengthSquared() > 1e-4f ? Vector3.Normalize(way) : Vector3.Transform(-Vector3.UnitZ, Body.Rotation);
+        var from = Body.Position + new Vector3(0f, Chest, 0f);
+        var front = Definition.Axles[0];
+        return world.CastRayStatic(from, way * (front.Forward + front.Wheel.Radius + Ahead), out var hit) && hit.Normal.Y < GoodLanding;
+    }
+
+    /// <summary>From high enough, the legs bend, then the bike comes back up a little.</summary>
+    /// <param name="speed">Into the ground, m/s.</param>
+    private void TakeLanding(float speed)
+    {
+        var hard = MathF.Max(speed - SquatFrom, 0f);
+        _squat = MathF.Max(_squat, MathF.Min(hard / (DeepestAt - SquatFrom), 1f));
+        _bounce = MathF.Min(hard * BounceShare, HighestBounce);
+        _bounceIn = BounceTime;
+    }
+
+    /// <summary>
+    /// The legs of the rider, once a wheel meets ground faster than the suspension can take: what is too much goes, along the ground's normal only.
+    /// The bike keeps its way along the ground, off a jump as at the foot of a ramp.
+    /// </summary>
+    private void AbsorbLanding(float dt)
+    {
+        const float Travel = 0.8f; // Share of it used.
+        if (_fallen || Frozen)
+        {
+            _bounce = _squat = 0f;
+            return;
+        }
+
+        _squat = MathF.Max(_squat - (SquatRate * dt), 0f);
+        if (_bounce > 0f)
+        {
+            _bounceIn -= dt;
+            if (_bounceIn <= 0f)
+            {
+                // Up from where the suspension is squeezed to: the softer, the lower.
+                var squeezed = MathF.Max(((_wheels[0].Compression + _wheels[2].Compression) - (_layout[0].StaticCompression + _layout[2].StaticCompression)) * 0.5f, 0f);
+                var back = MathF.Sqrt((_bounce * _bounce) + (2f * Gravity * squeezed));
+                Body.AddForce(Vector3.UnitY * (Mass * MathF.Max(back - Body.LinearVelocity.Y, 0f) / dt));
+                _bounce = 0f;
+            }
+        }
+
+        for (var i = 0; i < _wheels.Length; i += 2)
+        {
+            ref readonly var w = ref _wheels[i];
+            if (!w.InContact || w.OnEdge || w.ContactNormal.Y < GoodLanding)
+            {
+                continue;
+            }
+
+            var travel = MathF.Min(Definition.Axles[0].Suspension.Travel, Definition.Axles[1].Suspension.Travel) * Travel;
+            var taken = MathF.Sqrt(2f * LandingPush * Gravity * travel);
+            var closing = -Vector3.Dot(VelocityOver(w.Platform, w.ContactPoint), w.ContactNormal);
+            var falling = MathF.Min(closing, -Vector3.Dot(Body.LinearVelocity, w.ContactNormal)); // Of the bike, not of a wheel swinging down.
+            if (falling > taken)
+            {
+                Body.AddForce(w.ContactNormal * (Mass * (falling - taken) / dt));
+                return;
+            }
         }
     }
 
@@ -190,6 +330,7 @@ public sealed partial class Vehicle
         sliding.Y = MathF.Min(sliding.Y, 0f);
         Freeze();
         RiderFell = ridden;
+        ThrownVelocity = _steadyVelocity;
         // The wheels, which are only cast on the ground, now lie on it.
         ColliderBox[] lying = [.. _colliders, .. Array.ConvertAll(_wheelColliders, w => w with { HalfExtents = w.HalfExtents * new Vector3(1f, LyingWheel, LyingWheel) })];
         PhysicsWorld.SetColliders(Body, lying, []);
@@ -212,7 +353,7 @@ public sealed partial class Vehicle
     private void ForgetFall()
     {
         RiderFell = false;
-        _lost = _landed = _overFor = _lift = _hop = _hopFor = 0f;
+        _lost = _airborneFor = _landing = _bounce = _squat = _overFor = _lift = _hop = _hopFor = 0f;
         _hopPhase = HopPhase.None;
         if (_fallen)
         {
@@ -238,8 +379,16 @@ public sealed partial class Vehicle
         }
 
         var level = (right * MathF.Cos(lean)) + (up * MathF.Sin(lean)); // Horizontal, to the right.
+        var inwards = level;
+        var way = Body.LinearVelocity with { Y = 0f };
+        if (way.LengthSquared() > 0.25f)
+        {
+            way = Vector3.Normalize(way);
+            inwards -= way * Vector3.Dot(level, way); // It only turns the bike: in a tight turn, the frame is aslant to its way, and would be pushed along it.
+        }
+
         var wanted = Math.Clamp(Mass * g * MathF.Tan(Math.Clamp(lean, -FallenAngle, FallenAngle)), -grip, grip);
-        Body.AddForce(level * (wanted - (load * MathF.Sin(lean))));
+        Body.AddForce((inwards * wanted) - (level * (load * MathF.Sin(lean))));
 
         // Lengthwise, the ground pushes square to itself, however the bike is pitched: a wheelie is no slope.
         var ahead = Vector3.Cross(Vector3.UnitY, right);

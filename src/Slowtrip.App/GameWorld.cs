@@ -211,6 +211,7 @@ public sealed unsafe partial class GameWorld : IDisposable
         if (_active.TakeFall())
         {
             _player.OnThrown();
+            _fallToast.Show();
         }
 
         if (_rescueToast.Notice(_active.Fleet))
@@ -235,6 +236,7 @@ public sealed unsafe partial class GameWorld : IDisposable
     private readonly TrailerToast _trailerToast = new();
     private readonly StrappedToast _strappedToast = new();
     private readonly RescueToast _rescueToast = new();
+    private readonly FallToast _fallToast = new();
     private float _frameTime; // s, last shown frame's.
 
     /// <summary>Scene buffers of the frame: vehicles, lights, debug lines. Also while paused.</summary>
@@ -280,7 +282,7 @@ public sealed unsafe partial class GameWorld : IDisposable
 
         if (hud)
         {
-            if (!_quickMenu.IsOpen && ((_cameraMode == CameraMode.Fly && _cameraController.Captured) || (_cameraMode == CameraMode.Player && _player.Captured && !UsingInteractable)))
+            if (!_quickMenu.IsOpen && ((_cameraMode == CameraMode.Fly && _cameraController.Captured) || (_cameraMode == CameraMode.Player && _player.Captured && !_player.Tumbling && !UsingInteractable)))
             {
                 Crosshair.Draw();
             }
@@ -288,6 +290,7 @@ public sealed unsafe partial class GameWorld : IDisposable
             // Overlay first: the vehicle panels stack under it, at this frame's height.
             _overlay.Draw(frameStats, _gpu, _active.TerrainRenderer, camera);
             _overlay.DrawChunkInfo(_chunkDebug, Terrain, camera);
+            _fallToast.Draw(HudPanel.Margin);
             if (HandsFree)
             {
                 DrawHotbar();
@@ -696,6 +699,11 @@ public sealed unsafe partial class GameWorld : IDisposable
     {
         var player = _cameraMode == CameraMode.Player;
         var driving = player && !_active.OnFoot;
+        if (player && _player.Tumbling)
+        {
+            return; // Nothing to do until they are up.
+        }
+
         if (player && _player.HandleKey(key, mod))
         {
             return;
@@ -844,10 +852,10 @@ public sealed unsafe partial class GameWorld : IDisposable
     {
         HudPanel.BeginColumn(_overlay.LeftColumnBottom, hidden);
         VehicleTelemetryHud.Draw(vehicle);
-        var cycle = vehicle.IsCycle; // Of the panels below, only the tires.
+        var cycle = vehicle.IsCycle; // Of the panels below, only the tires, and the condition of a motorcycle.
         var driveline = cycle ? default : DrivelineHud.Draw(vehicle);
         var pressurePicked = TirePressureHud.Draw(vehicle, out var pressure);
-        if (!cycle)
+        if (vehicle.Definition.HasEngine)
         {
             ConditionHud.Draw(vehicle);
         }

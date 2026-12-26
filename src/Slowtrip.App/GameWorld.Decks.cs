@@ -145,7 +145,7 @@ public sealed unsafe partial class GameWorld
         return position + Vector3.Transform(nearest, rotation);
     }
 
-    /// <summary>Dev option: those vehicles on the trailer attached, one behind the other from the front of its floor, strapped.</summary>
+    /// <summary>Dev option: those vehicles on the trailer attached, one behind the other from the front of its floor, two-wheelers in pairs, strapped.</summary>
     private void StartLoaded(ReadOnlySpan<string> vehicleIds)
     {
         const float Gap = 0.4f;
@@ -159,6 +159,8 @@ public sealed unsafe partial class GameWorld
         var c = deck.Definition.Chassis;
         var incline = deck.Definition.Trailer!.Deck!.NeckRampLength;
         var front = c.LowerForward + (c.LowerLength * 0.5f) - (incline > 0f ? incline : HeadGap);
+        var ramps = deck.Definition.Trailer.Deck.Ramps;
+        var right = false; // Of a pair, the next one.
         foreach (var id in vehicleIds)
         {
             var index = fleet.IndexOf(id);
@@ -175,8 +177,9 @@ public sealed unsafe partial class GameWorld
                 throw new ArgumentException($"No room left for '{id}'.");
             }
 
-            load.Teleport(deck.Body.Position + Vector3.Transform(new Vector3(0f, c.BeltHeight + 0.05f, -forward), deck.Body.Rotation), deck.Body.Rotation);
-            front -= body.Length + Gap;
+            load.Teleport(deck.Body.Position + Vector3.Transform(new Vector3(!load.IsCycle ? 0f : right ? ramps.Offset : -ramps.Offset, c.BeltHeight + 0.05f, -forward), deck.Body.Rotation), deck.Body.Rotation);
+            right = load.IsCycle && !right;
+            front -= right ? 0f : body.Length + Gap;
         }
 
         for (var i = 0; i < 2.0 / SimStep; i++)

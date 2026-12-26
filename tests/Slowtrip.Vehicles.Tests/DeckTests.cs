@@ -149,6 +149,59 @@ public class DeckTests
         Assert.InRange(Lean(cargo), 0f, 2f);
     }
 
+    /// <summary>Two-wheelers, side by side anywhere across the floor, either way round: each is held by straps of its own, on what there is of floor.</summary>
+    [Theory]
+    [InlineData("pickup_hd_coil_leaf", "trailer_car", -0.8f, 0.8f, 0f)]
+    [InlineData("pickup_hd_coil_leaf", "trailer_car", -0.7f, 0.9f, 180f)]
+    [InlineData("tractor_6x4", "semi_flatbed", -1.1f, 0.2f, 0f)]
+    [InlineData("tractor_6x4", "semi_flatbed", 0f, 1.15f, 180f)]
+    [InlineData("tractor_6x4", "semi_flatbed", -0.6f, 0.5f, 12f)]
+    public void TwoWheelers_AreStrappedWhereTheyStand(string tow, string trailer, float left, float right, float turn)
+    {
+        using var yard = new Yard(tow, trailer, loads: ["bike_road", "moto_road"]);
+        var (fleet, deck) = (yard.Fleet, yard.Deck);
+        var c = deck.Definition.Chassis;
+        var turned = Quaternion.CreateFromAxisAngle(Vector3.UnitY, turn * MathF.PI / 180f);
+        for (var i = 0; i < 2; i++)
+        {
+            var place = new Vector3(i == 0 ? left : right, c.BeltHeight + 0.03f, -c.BodyForward);
+            fleet.Vehicles[i + 1].Teleport(deck.Body.Position + Vector3.Transform(place, deck.Body.Rotation), Quaternion.Normalize(deck.Body.Rotation * turned));
+        }
+
+        yard.Run(3f);
+        Assert.Equal(StrapVerdict.Ready, fleet.ToggleStraps(deck));
+        Assert.Equal(8, deck.Straps.Count);
+        var gap = deck.Definition.Trailer!.Deck!.OpenHalfWidth;
+        for (var i = 0; i < 8; i++)
+        {
+            var load = deck.Loads[i / 4];
+            var strap = deck.Straps[i];
+            var bike = yard.PlaceOnDeck(load);
+            var onBike = Vector3.Transform(strap.Load - bike, Quaternion.Conjugate(turned));
+            var d = load.Definition;
+            Assert.True(Vector3.Distance(d.Cycle!.StrapHook(d.Axles[0], i % 4 > 1, i % 2 == 0 ? -1f : 1f), onBike) < 0.02f, $"{onBike}"); // On its fork and its frame.
+            Assert.InRange(Vector3.Dot(Vector3.Transform(Vector3.UnitY, load.Body.Rotation), Vector3.Transform(Vector3.UnitY, deck.Body.Rotation)), 0.9999f, 1.0001f); // Straight up.
+            Assert.InRange(Vector3.Distance(strap.Load, strap.Floor), 0.5f, 1.3f);
+            Assert.InRange(MathF.Abs(strap.Floor.X), gap, c.Width * 0.5f);
+            Assert.True(MathF.Abs(strap.Floor.X - bike.X) < 0.7f);
+            Assert.Equal(c.BeltHeight, strap.Floor.Y, 0.01f);
+        }
+
+        yard.DriveAround();
+        Assert.Same(deck, fleet.Vehicles[1].StrappedTo);
+
+        // Let go, back on their stands.
+        fleet.Leave();
+        yard.Run(3f);
+        fleet.ToggleStraps(deck);
+        yard.Run(3f);
+        for (var i = 1; i < 3; i++)
+        {
+            Assert.False(fleet.Vehicles[i].Fallen);
+            Assert.InRange(yard.PlaceOnDeck(fleet.Vehicles[i]).Y, c.BeltHeight - 0.05f, c.BeltHeight + 0.05f);
+        }
+    }
+
     [Fact]
     public void SeveralVehicles_AndOneWithATrailer_GoTogether()
     {
@@ -706,7 +759,7 @@ public class DeckTests
         public Yard(string tow, string trailer, float slope = 0f, string[]? loads = null, string[]? trailers = null, float behind = 0f)
         {
             _world = new TestWorld(slope);
-            VehicleDefinition[] vehicles = [TestWorld.Load(tow), .. (loads ?? []).Select(TestWorld.Load)];
+            VehicleDefinition[] vehicles = [TestWorld.Load(tow), .. (loads ?? []).Select(id => id.StartsWith("bike_", StringComparison.Ordinal) || id.StartsWith("moto_", StringComparison.Ordinal) ? TestWorld.LoadCycle(id) : TestWorld.Load(id))];
             VehicleDefinition[] towed = [TestWorld.LoadTrailer(trailer), .. (trailers ?? []).Select(TestWorld.LoadTrailer)];
             Fleet = new VehicleFleet(_world.World, vehicles, Row(vehicles.Length, 60f), (_, z) => _world.GroundHeight(z), towed, Row(towed.Length, 100f));
             Fleet.Enter();

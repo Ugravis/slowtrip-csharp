@@ -180,9 +180,9 @@ public sealed partial class VehicleBlueprint
         var axles = definition.Axles;
         var width = definition.Chassis.Width;
         var clearance = definition.Chassis.CollisionBottom;
-        if (definition.Cycle is { } cycle)
+        if (definition.Cycle?.Pedals is { } pedals)
         {
-            clearance = MathF.Min(clearance, cycle.Crank.Height - cycle.Crank.RingRadius);
+            clearance = MathF.Min(clearance, pedals.Crank.Height - pedals.Crank.RingRadius);
         }
 
         foreach (var box in definition.Chassis.Boxes)

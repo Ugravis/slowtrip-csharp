@@ -241,13 +241,13 @@ public sealed unsafe class DevPanel
         }
 
         var damage = vehicle.Damage;
-        if ((UiWidgets.Slider(UiText.Label(TextId.VehicleDamage), ref damage, 0f, vehicle.Definition.Durability, "F0") & SliderResult.Changed) != 0)
+        if (vehicle.Definition.TakesDamage && (UiWidgets.Slider(UiText.Label(TextId.VehicleDamage), ref damage, 0f, vehicle.Definition.Durability, "F0") & SliderResult.Changed) != 0)
         {
             vehicle.SetDamage(damage);
         }
 
         var cargo = vehicle.Cargo.Level * 100f;
-        if ((UiWidgets.Slider(UiText.Label(TextId.VehicleCargo), ref cargo, 0f, 100f, "F0") & SliderResult.Changed) != 0)
+        if (vehicle.Definition.HasCargo && (UiWidgets.Slider(UiText.Label(TextId.VehicleCargo), ref cargo, 0f, 100f, "F0") & SliderResult.Changed) != 0)
         {
             vehicle.Cargo.FillTo(cargo / 100f);
         }

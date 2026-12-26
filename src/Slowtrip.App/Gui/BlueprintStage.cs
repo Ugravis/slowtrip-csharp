@@ -193,7 +193,7 @@ internal sealed class BlueprintStage(Hologram hologram, Hologram? smoke = null, 
         ref var frame = ref hologram.Frame;
         frame.ViewProjection = View.ViewProjection;
         frame.EyeTime = new Vector4(View.Eye, pose.Time);
-        frame.Source = new Vector4(Vector3.Transform(Blueprint.Definition.Cycle?.Crank.Position ?? Blueprint.Layout.Engine.Center, ride?.Body ?? Placement), pose.Flow);
+        frame.Source = new Vector4(Vector3.Transform(Blueprint.Definition.Cycle?.Pedals?.Crank.Position ?? Blueprint.Layout.Engine.Center, ride?.Body ?? Placement), pose.Flow);
         frame.Screen.Z = LineWidth;
         frame.Screen.W = _formed >= whole ? float.MaxValue : _formed;
         var window = io.DisplaySize;

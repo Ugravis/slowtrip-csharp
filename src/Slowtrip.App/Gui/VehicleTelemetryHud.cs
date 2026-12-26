@@ -74,7 +74,7 @@ public static unsafe class VehicleTelemetryHud
     {
         DrawPanel("hud-tilt"u8, TextId.HudTilt, Panel.Tilt, vehicle);
         DrawPanel("hud-wheels"u8, TextId.HudWheels, Panel.Wheels, vehicle);
-        DrawPanel("hud-gearbox"u8, vehicle.IsCycle ? TextId.HudPedals : TextId.HudGearbox, Panel.Gearbox, vehicle);
+        DrawPanel("hud-gearbox"u8, vehicle.IsPedalled ? TextId.HudPedals : TextId.HudGearbox, Panel.Gearbox, vehicle);
     }
 
     private static void DrawPanel(ReadOnlySpan<byte> id, TextId title, Panel panel, Vehicle vehicle)
@@ -89,7 +89,7 @@ public static unsafe class VehicleTelemetryHud
                 Panel.Tilt => DrawTilt(draw, vehicle, origin, width),
                 Panel.Wheels when vehicle.IsCycle => DrawCycleWheels(draw, vehicle, origin, width),
                 Panel.Wheels => DrawWheels(draw, vehicle, origin, width),
-                Panel.Gearbox when vehicle.IsCycle => DrawPedals(draw, vehicle, vehicle.Definition.Cycle!, origin, width),
+                Panel.Gearbox when vehicle.IsPedalled => DrawPedals(draw, vehicle, vehicle.Definition.Cycle!.Pedals!, origin, width),
                 _ => DrawGearbox(draw, vehicle, origin, width),
             };
             ImGui.SetCursorScreenPos(origin);
@@ -351,7 +351,7 @@ public static unsafe class VehicleTelemetryHud
     }
 
     /// <summary>Cadence and gear of all gears, then a bar of the cadence, the rider's shift points ticked.</summary>
-    private static float DrawPedals(ImDrawListPtr draw, Vehicle vehicle, CycleDefinition cycle, Vector2 origin, float width)
+    private static float DrawPedals(ImDrawListPtr draw, Vehicle vehicle, PedalDefinition pedals, Vector2 origin, float width)
     {
         const float FullScale = 130f; // rpm.
         var line = ImGui.GetTextLineHeight();
@@ -360,7 +360,7 @@ public static unsafe class VehicleTelemetryHud
         Utf8.TryWrite(buf, $"{MathF.Round(vehicle.Cadence):F0}", out var n);
         ImGui.PushFont(UiFonts.Bold, 0f);
         var end = Text(draw, buf[..n], origin, 0f, UiTheme.TextU32);
-        Utf8.TryWrite(buf, $"{vehicle.CycleGear} / {cycle.Gears.Length}", out n);
+        Utf8.TryWrite(buf, $"{vehicle.CycleGear} / {pedals.Gears.Length}", out n);
         Text(draw, buf[..n], origin + new Vector2(width, 0f), 1f, UiTheme.TextU32);
         ImGui.PopFont();
         Text(draw, " rpm"u8, new Vector2(end, origin.Y), 0f, UiTheme.TextDimU32);
@@ -371,7 +371,7 @@ public static unsafe class VehicleTelemetryHud
         Tick(draw, MathF.Round(origin.X + (width * PedalDrive.ShiftDownRpm / FullScale)), y, bar);
         Tick(draw, MathF.Round(origin.X + (width * PedalDrive.ShiftUpRpm / FullScale)), y, bar);
         y += bar + MathF.Round(UiTheme.Scaled(9f));
-        return y + DrawSprockets(draw, cycle.Gears, vehicle.CycleGear - 1, new Vector2(origin.X, y), width) - origin.Y;
+        return y + DrawSprockets(draw, pedals.Gears, vehicle.CycleGear - 1, new Vector2(origin.X, y), width) - origin.Y;
     }
 
     /// <summary>The cassette from above: a bar per sprocket, as tall as it is large, the easiest on the left; the chain is on the lit one.</summary>

@@ -113,7 +113,7 @@ public sealed partial class Vehicle
                 _driveRadius = axle.Wheel.Radius;
             }
 
-            _wheelShapes[a] = world.CreateWheelShape(axle.Wheel.Radius, axle.Wheel.Width * 0.5f);
+            _wheelShapes[a] = world.CreateWheelShape(axle.Wheel.Radius, TreadHalfWidth(axle.Wheel));
             var linkHeight = axle.Suspension.IsBeam ? axle.Wheel.Radius : 0.1f;
             _rollCenterHeight[a] = axle.Suspension.RollCenterHeight ?? linkHeight;
             _pitchCenterHeight[a] = AntiPitch * linkHeight; // Tuning the roll leaves squat, dive and climbing alone.
@@ -513,13 +513,13 @@ public sealed partial class Vehicle
         Body.Wake(); // Settles under the handbrake, then Jolt puts it to sleep.
     }
 
-    /// <summary>A driver takes the wheel; the vehicle stays parked until they start it. A bicycle is ready to go.</summary>
+    /// <summary>A driver takes the wheel; the vehicle stays parked until they start it. A two-wheeler comes off its stand.</summary>
     public void Unfreeze()
     {
         Frozen = false;
         if (IsCycle)
         {
-            HandbrakeEngaged = false; // Off its stand: nothing to start.
+            HandbrakeEngaged = false; // Off its stand: a motorcycle starts as it is asked to go.
             RiderFell = false;
             if (_fallen || IsDown(Body.Rotation))
             {
@@ -540,6 +540,7 @@ public sealed partial class Vehicle
         _powertrain.EngineRpm = 0f;
         _fuel = Definition.Fuel.Capacity;
         _pedals = default;
+        Boost = 0f;
         FuelRate = 0f;
         Repair();
         ResetCargo();

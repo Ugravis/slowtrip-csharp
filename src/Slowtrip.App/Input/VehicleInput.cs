@@ -6,7 +6,7 @@ namespace Slowtrip.App.Input;
 
 /// <summary>
 /// Reads driving keys into <see cref="VehicleControls"/>. Scancodes are physical positions: ZQSD on
-/// AZERTY is WASD on QWERTY. Arrow keys work too. Either Shift, held, drifts, or sprints on a bicycle; I, held, insists on the starter.
+/// AZERTY is WASD on QWERTY. Arrow keys work too. Either Shift, held, drifts, or sprints on a bicycle, or boosts a motorcycle; I, held, insists on the starter.
 /// </summary>
 public static unsafe class VehicleInput
 {
@@ -25,6 +25,7 @@ public static unsafe class VehicleInput
             Ignition = keys[(int)SDL_Scancode.SDL_SCANCODE_I],
             Drift = shift,
             Sprint = shift,
+            Boost = twoWheeler && shift, // Elsewhere it only drifts, for now.
         };
     }
 

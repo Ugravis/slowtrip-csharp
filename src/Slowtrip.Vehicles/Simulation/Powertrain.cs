@@ -24,6 +24,9 @@ public struct PowertrainState
     /// <summary>Share of the torque a damaged engine has lost, 0..1.</summary>
     public float PowerLoss;
 
+    /// <summary>Extra torque asked for, as a share of the usual one (<see cref="BoostDefinition"/>): the load then goes past 1.</summary>
+    public float Boost;
+
     /// <summary>The clutch has just closed on an engine revving above the driveline: its flywheel gives its extra spin to the wheels.</summary>
     public bool Launching;
 
@@ -46,7 +49,6 @@ public static class Powertrain
 {
     private const float RadPerSecToRpm = 60f / (2f * MathF.PI);
     private const float EngineResponse = 6f; // 1/s, how fast the engine speed follows its target.
-    private const float ShiftDuration = 0.35f;
     private const float ShiftTorqueFactor = 0.3f;
     private const float FreeRevOvershoot = 1.1f; // Full throttle, clutch open: revs head past the limiter, which bounces them...
     private const float FuelCutAt = 0.97f; // ...between these shares of MaxRpm...
@@ -146,7 +148,7 @@ public static class Powertrain
         // the wheels) fades in as the throttle closes, so lifting off has no step. Near idle there is
         // neither drag nor creep: off the throttle, the vehicle does not pull.
         var limiter = Math.Clamp((d.MaxRpm - s.EngineRpm) / (LimiterFade * d.MaxRpm), 0f, 1f);
-        var engineTorque = throttle * limiter * (1f - s.PowerLoss) * d.MaxTorque * TorqueCurve(s.EngineRpm, d);
+        var engineTorque = throttle * limiter * (1f - s.PowerLoss) * (1f + s.Boost) * d.MaxTorque * TorqueCurve(s.EngineRpm, d);
         var drag = drivelineRpm > d.IdleRpm * 1.3f ? (1f - throttle) * EngineBraking(drivelineRpm, d) : 0f;
         if (s.ShiftTimer > 0f)
         {
@@ -218,13 +220,13 @@ public static class Powertrain
             && NextGearHolds(s, d, MathF.Min(drivelineRpm, roadRpm * RoadSlip), upRpm, loadInertia, ratio))
         {
             s.Gear++;
-            s.ShiftTimer = ShiftDuration;
+            s.ShiftTimer = d.ShiftDuration;
         }
         else if (s.Gear > 1 && drivelineRpm < d.ShiftDownRpm
             && drivelineRpm * d.Gears[s.Gear - 2] / d.Gears[s.Gear - 1] < upRpm * DownshiftMargin)
         {
             s.Gear--;
-            s.ShiftTimer = ShiftDuration;
+            s.ShiftTimer = d.ShiftDuration;
         }
     }
 
@@ -237,9 +239,9 @@ public static class Powertrain
         var step = d.Gears[s.Gear] / d.Gears[s.Gear - 1];
         ratio *= step;
         var rpm = wheelRpm * step;
-        var pull = (1f - s.PowerLoss) * d.MaxTorque * ratio * d.Efficiency;
+        var pull = (1f - s.PowerLoss) * (1f + s.Boost) * d.MaxTorque * ratio * d.Efficiency;
         var missing = MathF.Max(0f, s.Resistance - (ShiftTorqueFactor * TorqueCurve(rpm, d) * pull));
-        rpm -= missing * ShiftDuration / (loadInertia + (d.EngineInertia * ratio * ratio)) * ratio * RadPerSecToRpm;
+        rpm -= missing * d.ShiftDuration / (loadInertia + (d.EngineInertia * ratio * ratio)) * ratio * RadPerSecToRpm;
         return (rpm > d.ShiftDownRpm || rpm / step > upRpm * DownshiftMargin) && TorqueCurve(rpm, d) * pull > s.Resistance;
     }
 

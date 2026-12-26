@@ -332,7 +332,7 @@ public sealed class MapSession : IDisposable
         }
     }
 
-    /// <summary>True once after a bicycle threw the player off: they are on foot beside it.</summary>
+    /// <summary>True once after a two-wheeler threw the player off: they are on foot beside it.</summary>
     public bool TakeFall()
     {
         var fell = _fell;
@@ -504,7 +504,7 @@ public sealed class MapSession : IDisposable
     /// <summary>Index of an interactable in range that <paramref name="action"/> is for, or -1.</summary>
     public int InteractableFor(VehicleAction action)
     {
-        if (Fleet.Active.IsCycle)
+        if (Fleet.Active.IsPedalled)
         {
             return -1; // No tank, damage nor goods.
         }

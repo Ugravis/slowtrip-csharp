@@ -33,7 +33,7 @@ public sealed class VehicleCatalog
     /// <summary>The motor vehicles, lightest first.</summary>
     public VehicleDefinition[] Definitions { get; }
 
-    /// <summary>Bicycles, lightest first.</summary>
+    /// <summary>Two-wheelers, lightest first.</summary>
     public VehicleDefinition[] Cycles { get; }
 
     /// <summary>Lightest first.</summary>

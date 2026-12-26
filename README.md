@@ -121,11 +121,21 @@ back; the gears (11 on the road bike, 7 on the other, on the HUD's cassette) shi
 sprints: the rider stands on the pedals, hands on the drops of the road bike, and the view widens as when running; off the pedals, steering with it slides
 the tail. The down arrow lifts the front wheel and the up arrow the rear one (they drive other vehicles): let go in time, or go over; in a jump they turn the bike. Space hops (`hopHeight`: 14 cm on the road
 bike, 42 cm on the other). They also stand to climb slowly, and lie on the extensions of the road bike above 32 km/h, or bend a little over the bar of the other as it gets faster (`RiderPosture`). A hard blow, a
-slide or going over the bar throws them off: the player is on foot beside the bike, which lies there until someone takes it. There is no engine,
+slide or going over the bar throws them off: the player is then on foot, and the bike lies there until someone takes it. There is no engine,
 fuel, damage, cargo, winch nor hitch. The tires are inflated and deflated from the "Tires" panel
 or the quick menu, like those of the others, each kind within its own range (`PressureDefinition`, `tire.pressure` in the JSON): 3 to 8 bar on the road bike, 0.9 to 3 on the other. A bicycle is a `Vehicle` whose definition has a `cycle` (`CycleDefinition`: rider, power, gears,
 frame): it shares the suspension, the tires and the cameras with the others, at two wheel casts a step; the balance and the falls, those of any
 two-wheeler, are in `Vehicle.Balance.cs`, the rider in `Vehicle.Cycle.cs`, the legs in `PedalDrive`, the pose of the rider in `CyclePose`, the look in `CycleMesh`. Its blueprint has a film of its own (`CycleRide`, `CycleTrack`, `RibbonHologram`, `CycleFilm`): the wheels roll in alone, the rest finds its place on them, then banked turns, rollers, a loop, a trick over a jump and a wheelie on a ribbon of light.
+
+Motorcycles, in the same row: a road superbike (300 km/h, leans 45°, turns at 1.4 g) and a motocross bike (140 km/h, 310 mm of travel). They are two-wheelers with a `cycle.motor`
+(`MotorcycleDefinition`: stance, swingarm pivot, footpegs, bodywork) instead of `cycle.pedals` (`PedalDefinition`), and the powertrain, engine, fuel, ignition of
+any other vehicle; hits do not damage them. Forward starts the engine, then rides; back brakes, then walks the bike back. Without insisting they give about 70 % of their torque; Shift (held) gives
+the rest, for the fuel it burns: `boost` (`BoostDefinition`, `Vehicle.Boost.cs`) works on any vehicle with an engine, no other has one yet. The view widens with it and with the
+speed (`BoostView`). The rider bends down with the speed, lies on the tank or stands on the pegs under boost, and goes to the inside of a turn, knee or leg out
+(`RiderPosture`, `Vehicle.Motorcycle.cs`). Off boost, the rider eases the throttle in fast turns. Turning and sliding never throw them. Slowly, they turn about upright, within a few metres (`CorneringAtSpeed`). Traction control keeps the rear tire from spinning; the front wheel only lifts when asked to (down arrow). They do not hop.
+On any two-wheeler, coming down about on the wheels (within 55° of upright) always holds, from any height (`AbsorbLanding`); only a high obstacle (a wall, a vehicle: over
+rocks and logs they hold on, `HitSomethingHigh`), going over the bar or landing on its side throws the rider, whose eyes go down to the ground, then back up on foot, longer the harder the fall (`FallView`, `FallToast`). From high enough, the bike bounces once. Soft tires are shown flatter than they are
+(`TireSquash`). Strapped on a trailer, they stand straight up, wherever they are across its floor (`HoldUpright`, `TieCycle`). Their own look is in `CycleMesh.Motor.cs`: upside-down fork, single shock on the swingarm.
 
 Trailers: ten of them (`src/Slowtrip.App/Assets/Trailers`) wait in their own parking row, 15 m behind the vehicles. Each goes on the hitches made for it
 (`Couplings.Accepts`), which says nothing of the power to pull it:

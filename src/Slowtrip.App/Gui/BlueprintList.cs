@@ -235,7 +235,7 @@ internal static unsafe class BlueprintList
         void Cycle(CycleDefinition cycle)
         {
             var frame = cycle.Frame;
-            var crank = At(cycle.Crank.Forward, cycle.Crank.Height);
+            var crank = At(-cycle.Middle.Z, cycle.Middle.Y);
             var rear = At(d.Axles[1].Forward, d.Axles[1].Wheel.Radius);
             var seat = At(frame.SeatTop.Forward, frame.SeatTop.Height);
             var (top, bottom) = (At(frame.HeadTop.Forward, frame.HeadTop.Height), At(frame.HeadBottom.Forward, frame.HeadBottom.Height));

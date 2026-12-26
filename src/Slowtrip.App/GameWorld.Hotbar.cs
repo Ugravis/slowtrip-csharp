@@ -14,7 +14,7 @@ public sealed unsafe partial class GameWorld
     private HeldItemMotion _heldMotion;
 
     /// <summary>On foot or flying: there are hands to hold something.</summary>
-    private bool HandsFree => _cameraMode == CameraMode.Fly || (_cameraMode == CameraMode.Player && _active.OnFoot);
+    private bool HandsFree => _cameraMode == CameraMode.Fly || (_cameraMode == CameraMode.Player && _active.OnFoot && !_player.Tumbling);
 
     /// <summary>The tow bar is in hand until it is fitted.</summary>
     private HeldItem Held => !HandsFree ? HeldItem.None

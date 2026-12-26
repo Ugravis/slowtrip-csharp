@@ -59,7 +59,8 @@ public sealed partial class Vehicle
         {
             WatchBalance(dt);
         }
-        else
+
+        if (Definition.HasEngine)
         {
             UpdateIgnition(dt);
             BurnFuel(dt);
@@ -156,14 +157,19 @@ public sealed partial class Vehicle
         meanOmega /= Math.Max(drivenWheels, 1);
         var torque = 0f;
         var reflected = 0f;
-        if (Definition.Cycle is { } cycle)
+        if (Definition.Cycle?.Pedals is { } pedals)
         {
-            torque = PedalDrive.Step(ref _pedals, cycle, Throttle, Sprinting, meanOmega, dt) - PushBack(meanOmega);
+            torque = PedalDrive.Step(ref _pedals, pedals, Throttle, Sprinting, meanOmega, dt) - PushBack(meanOmega);
         }
         else if (!IsTrailer)
         {
             UpdateLaunch(dt);
+            UpdateBoost(dt);
             torque = Powertrain.Step(ref _powertrain, Definition.Powertrain, Throttle, meanOmega, ForwardSpeed / _driveRadius, TotalMass * _driveRadius * _driveRadius, TransferRatio, TopGear, HandbrakeEngaged, dt, out reflected);
+            if (IsCycle)
+            {
+                torque = HoldTraction(torque) - PushBack(meanOmega);
+            }
         }
 
         for (var i = 0; i < _wheels.Length; i++)
@@ -191,6 +197,7 @@ public sealed partial class Vehicle
         if (IsCycle)
         {
             Balance(world.Gravity, forward, right, up, contacts);
+            AbsorbLanding(dt);
         }
 
         var speed = velocity.Length();
@@ -511,6 +518,7 @@ public sealed partial class Vehicle
         var downforce = Downforce / (Mass * Gravity);
         var tip = MathF.Min(_tipThreshold, Trailer?._tipThreshold ?? float.MaxValue);
         var lateral = MathF.Min(tire.Friction * (1f + downforce), Definition.Handling.SteerTipShare * tip); // In g.
+        lateral *= IsMotorcycle ? CorneringAtSpeed : 1f;
         var turn = MathF.Atan((front.Forward - SteerPivot) * lateral * Gravity / MathF.Max(ForwardSpeed * ForwardSpeed, 1f));
         var slip = IsCycle ? 0f : lateral / tire.LateralStiffness; // Leaning, a tire pushes sideways without any.
         return MathF.Min((turn + slip) / (front.MaxSteer * (MathF.PI / 180f)), 1f);
@@ -714,6 +722,11 @@ public sealed partial class Vehicle
             input.DriveTorque = _spinTorque[i];
             TireModel.Solve(ref w, input, Grip(i), omega, _spins[i].Force(omega), dt, out var forceX, out var forceY);
             var n = w.ContactNormal;
+            if (IsMotorcycle)
+            {
+                n = Vector3.Normalize(n - (right * Vector3.Dot(n, right))); // In the plane of the bike, where its centre of mass is: it leans too far to do without.
+            }
+
             var force = (_contactX[i] * forceX) + (_contactY[i] * forceY);
             // Side forces reach the body at the roll centre; drive and brake forces much lower, so the body
             // squats and dives.

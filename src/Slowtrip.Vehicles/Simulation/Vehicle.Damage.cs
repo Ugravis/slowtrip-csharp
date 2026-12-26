@@ -46,10 +46,10 @@ public sealed partial class Vehicle
     public float Damage => _damage;
 
     /// <summary>Damage as a share of the durability, 0..1.</summary>
-    public float DamageLevel => !Definition.HasEngine ? 0f : _damage / Definition.Durability;
+    public float DamageLevel => !Definition.TakesDamage ? 0f : _damage / Definition.Durability;
 
     /// <summary>The engine is dead: it does not start until <see cref="Repair"/>.</summary>
-    public bool EngineBroken => Definition.HasEngine && _damage >= Definition.Durability;
+    public bool EngineBroken => Definition.TakesDamage && _damage >= Definition.Durability;
 
     /// <summary>The damaged engine stopped by itself, and was not started since.</summary>
     public bool Stalled { get; private set; }
@@ -161,7 +161,7 @@ public sealed partial class Vehicle
     /// </summary>
     private void MeasureDamage()
     {
-        if (!Body.IsActive || _stepTime <= 0f || !Definition.HasEngine) // Nothing to break.
+        if (!Body.IsActive || _stepTime <= 0f || !Definition.TakesDamage) // Nothing to break.
         {
             _quiet = ImpactTime + 1f; // Asleep or just placed: the impact is over.
             return;

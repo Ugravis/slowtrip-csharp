@@ -13,8 +13,9 @@ public sealed partial class Vehicle
     private const float FootFrom = 1.6f; // m/s. Below, a foot goes out...
     private const float FootDownAt = 0.4f; // ...and is on the ground here.
     private const float FootRate = 4f; // 1/s: how fast it goes.
-    private const float BackwardsSpeed = 1f; // m/s, pushing with the feet...
-    private const float BackwardsForce = 90f; // ...at most this hard, N.
+    private const float BackwardsSpeed = 1.8f; // m/s, pushing with the feet...
+    private const float BackwardsForce = 140f; // ...at most this hard, N.
+    private const float WalkingPush = 1.4f; // m/s²: a motorcycle takes more, by its mass.
     private const float HoldBrakes = 0.5f;
     private const float PostureRate = 3f; // 1/s: how fast the rider sits up, stands or lies down.
     private const float SteepClimb = 0.1f; // Sine of a slope climbed standing...
@@ -29,8 +30,11 @@ public sealed partial class Vehicle
     private float _crankPose; // At the last step and the one before.
     private float _previousCrankPose;
 
-    /// <summary>A bicycle.</summary>
+    /// <summary>A two-wheeler, bicycle or motorcycle.</summary>
     public bool IsCycle => Definition.Cycle != null;
+
+    /// <summary>A bicycle.</summary>
+    public bool IsPedalled => Definition.Cycle?.Pedals != null;
 
     /// <summary>Turns of the cranks per minute, 0 while freewheeling.</summary>
     public float Cadence => _pedals.Speed * (30f / MathF.PI);
@@ -61,7 +65,7 @@ public sealed partial class Vehicle
         _crankPose = _pedals.Angle;
     }
 
-    /// <summary>Forwards pedals, backwards brakes, then pushes the bike back with the feet.</summary>
+    /// <summary>Forwards pedals, or opens the throttle; backwards brakes, then pushes the bike back with the feet.</summary>
     private void UpdateRider(float drive, float dt)
     {
         if (drive != 0f || HandbrakeEngaged)
@@ -79,12 +83,20 @@ public sealed partial class Vehicle
             brake = HoldBrakes; // Left while rolling.
         }
 
-        var throttle = HandbrakeEngaged ? 0f : MathF.Max(drive, 0f) * (brake > 0f ? 0f : 1f);
+        // An engine revs under the handbrake, its clutch open.
+        var throttle = Frozen || (IsPedalled ? HandbrakeEngaged : !EngineRunning) ? 0f : MathF.Max(drive, 0f) * (brake > 0f ? 0f : 1f);
+        throttle *= IsMotorcycle ? ThrottleInTurn : 1f;
         Throttle = Approach(Throttle, throttle, (throttle > Throttle ? ThrottleRise : ThrottleFall) * dt);
         Brake = Approach(Brake, brake, BrakeRate * dt);
-        var foot = throttle > 0f ? 0f : Math.Clamp((FootFrom - MathF.Abs(ForwardSpeed)) / (FootFrom - FootDownAt), 0f, 1f);
+        var foot = throttle > 0f && !HandbrakeEngaged ? 0f : Math.Clamp((FootFrom - MathF.Abs(ForwardSpeed)) / (FootFrom - FootDownAt), 0f, 1f);
         FootDown = Approach(FootDown, foot, FootRate * dt);
         UpdateLift(dt);
+        if (Definition.Cycle!.Motor is { } motor)
+        {
+            UpdateMotorcyclePosture(motor, dt);
+            return;
+        }
+
         UpdateHop(dt);
         UpdatePosture(throttle, dt);
     }
@@ -105,12 +117,12 @@ public sealed partial class Vehicle
             Approach(Posture.Low, Sprinting ? 1f : 0f, step),
             Approach(Posture.Aero, aero ? 1f : 0f, step),
             _lift,
-            _hop,
+            _squat > 0f ? MathF.Min(_hop, -_squat) : _hop,
             Approach(Posture.Fast, fast, step));
     }
 
     /// <summary>Drag area with the rider as they are, m².</summary>
-    private float DragArea => Definition.Chassis.DragArea * (1f - (AeroDrag * Posture.Aero));
+    private float DragArea => Definition.Chassis.DragArea * (1f - (AeroDrag * (IsMotorcycle ? Posture.Low : Posture.Aero)));
 
     /// <summary>Torque at the rear wheel of a rider walking the bike back, N·m, 0 the rest of the time.</summary>
     private float PushBack(float wheelSpeed)
@@ -121,14 +133,14 @@ public sealed partial class Vehicle
         }
 
         var speed = -wheelSpeed * _driveRadius;
-        return BackwardsForce * _driveRadius * -Controls.Drive * Math.Clamp((BackwardsSpeed - speed) / BackwardsSpeed, 0f, 1f);
+        return MathF.Max(BackwardsForce, IsMotorcycle ? Mass * WalkingPush : 0f) * _driveRadius * -Controls.Drive * Math.Clamp((BackwardsSpeed - speed) / BackwardsSpeed, 0f, 1f);
     }
 
     /// <summary>The frame between the wheels, and the handlebar. The rider goes through things.</summary>
     private static DynamicBodyDesc CycleBodyDesc(VehicleDefinition d, CycleDefinition cycle, ColliderBox[] wheels)
     {
-        const float FrameHalfWidth = 0.06f;
         const float BarHalfHeight = 0.05f;
+        var half = cycle.Motor != null ? 0.12f : 0.06f; // Of the frame.
         var c = d.Chassis;
         var frame = cycle.Frame;
         var bar = cycle.Handlebar;
@@ -136,17 +148,17 @@ public sealed partial class Vehicle
         var rear = frame.Saddle.Forward;
         ColliderBox[] boxes =
         [
-            new(new Vector3(0f, (c.CollisionBottom + c.BeltHeight) * 0.5f, -(front + rear) * 0.5f), new Vector3(FrameHalfWidth, (c.BeltHeight - c.CollisionBottom) * 0.5f, (front - rear) * 0.5f)),
+            new(new Vector3(0f, (c.CollisionBottom + c.BeltHeight) * 0.5f, -(front + rear) * 0.5f), new Vector3(half, (c.BeltHeight - c.CollisionBottom) * 0.5f, (front - rear) * 0.5f)),
             new(bar.Position, new Vector3(bar.HalfWidth, BarHalfHeight, BarHalfHeight)),
             .. Array.ConvertAll(d.Axles, WallBox),
-            new(new Vector3(0f, (c.BeltHeight + frame.Saddle.Height) * 0.5f, -rear), new Vector3(FrameHalfWidth, (frame.Saddle.Height - c.BeltHeight) * 0.5f, 0.12f)),
+            new(new Vector3(0f, (c.BeltHeight + frame.Saddle.Height) * 0.5f, -rear), new Vector3(half, (frame.Saddle.Height - c.BeltHeight) * 0.5f, 0.12f)),
         ];
         return new DynamicBodyDesc(
             Boxes: boxes,
             WheelBoxes: wheels,
             CenterOfMass: c.CenterOfMass,
             Mass: d.RunningMass,
-            InertiaBoxSize: new Vector3(0.45f, 1.3f, 0.9f), // Of a rider crouched over the bike, about.
+            InertiaBoxSize: cycle.Motor != null ? new Vector3(0.5f, 1.1f, 1.5f) : new Vector3(0.45f, 1.3f, 0.9f), // Of a rider crouched over the bike, about.
             Friction: 0.6f,
             Thin: true);
 
@@ -160,12 +172,13 @@ public sealed partial class Vehicle
     }
 }
 
-/// <summary>How a rider holds themselves on a bicycle, each 0 to 1 but <paramref name="Lift"/> and <paramref name="Hop"/>, -1 to 1.</summary>
+/// <summary>How a rider holds themselves on a two-wheeler, each 0 to 1 but <paramref name="Lift"/>, <paramref name="Hop"/> and <paramref name="Hang"/>, -1 to 1.</summary>
 /// <param name="FootDown">Stopped, a foot on the ground.</param>
 /// <param name="Standing">On the pedals, off the saddle.</param>
-/// <param name="Low">Crouched in a sprint, hands down on the drops of a road bar.</param>
+/// <param name="Low">Crouched in a sprint, hands down on the drops of a road bar; lying on the tank of a motorcycle.</param>
 /// <param name="Aero">Lying on the extensions of a road bar.</param>
 /// <param name="Hop">Legs and arms bent, -1, to stretched, 1.</param>
 /// <param name="Lift">Weight thrown forwards, -1, to back, 1.</param>
 /// <param name="Fast">Bent down over a bar without extensions, at speed.</param>
-public readonly record struct RiderPosture(float FootDown, float Standing, float Low, float Aero, float Lift, float Hop, float Fast);
+/// <param name="Hang">On a motorcycle: moved to the inside of a turn, -1 to the left, 1 to the right.</param>
+public readonly record struct RiderPosture(float FootDown, float Standing, float Low, float Aero, float Lift, float Hop, float Fast, float Hang = 0f);

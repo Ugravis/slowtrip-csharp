@@ -94,7 +94,7 @@ public class CycleTests
 
         Assert.InRange(bike.ForwardSpeed * 3.6f, least, most);
         Assert.InRange(bike.Cadence, PedalDrive.ShiftDownRpm, 110f);
-        Assert.True(bike.CycleGear >= bike.Definition.Cycle!.Gears.Length - 3);
+        Assert.True(bike.CycleGear >= bike.Definition.Cycle!.Pedals!.Gears.Length - 3);
         Assert.InRange(Lean(bike), -1f, 1f);
         Assert.InRange(bike.Body.Position.X, -1f, 1f);
 
@@ -161,7 +161,7 @@ public class CycleTests
         var bike = Mount(world, id);
         bike.Controls = new VehicleControls { Drive = -1f };
         world.Run(bike, 5f);
-        Assert.InRange(bike.ForwardSpeed, -1.1f, -0.5f);
+        Assert.InRange(bike.ForwardSpeed, -1.9f, -1.3f);
     }
 
     [Theory]
@@ -306,6 +306,139 @@ public class CycleTests
         world.Run(bike, 4f);
         Assert.False(bike.Fallen);
         Assert.True(bike.ForwardSpeed > 4f);
+    }
+
+    /// <summary>However high the jump: what counts is to come down about on the wheels.</summary>
+    [Theory]
+    [InlineData("bike_road", 8f, 12f, 0f, 0f)]
+    [InlineData("bike_road", 20f, 25f, 15f, 0f)]
+    [InlineData("bike_road", 45f, 30f, -20f, 0f)]
+    [InlineData("bike_road", 12f, 15f, 0f, 25f)]
+    [InlineData("bike_road", 12f, 15f, 30f, -20f)]
+    [InlineData("bike_mtb", 8f, 12f, 0f, 0f)]
+    [InlineData("bike_mtb", 20f, 25f, 15f, 0f)]
+    [InlineData("bike_mtb", 45f, 30f, -20f, 0f)]
+    [InlineData("bike_mtb", 12f, 15f, 0f, 25f)]
+    [InlineData("bike_mtb", 12f, 15f, 30f, -20f)]
+    [InlineData("moto_road", 8f, 12f, 0f, 0f)]
+    [InlineData("moto_road", 20f, 25f, 15f, 0f)]
+    [InlineData("moto_road", 45f, 30f, -20f, 0f)]
+    [InlineData("moto_road", 12f, 15f, 0f, 25f)]
+    [InlineData("moto_road", 12f, 15f, 30f, -20f)]
+    [InlineData("moto_cross", 8f, 12f, 0f, 0f)]
+    [InlineData("moto_cross", 20f, 25f, 15f, 0f)]
+    [InlineData("moto_cross", 45f, 30f, -20f, 0f)]
+    [InlineData("moto_cross", 12f, 15f, 0f, 25f)]
+    [InlineData("moto_cross", 12f, 15f, 30f, -20f)]
+    public void Landing_FromAnyHeight_IsRiddenOut(string id, float height, float speed, float pitch, float lean)
+    {
+        using var world = new TestWorld();
+        var bike = Mount(world, id);
+        if (bike.Definition.HasEngine)
+        {
+            bike.ToggleEngine();
+        }
+
+        RollAt(world, bike, 10f);
+        bike.Teleport(new Vector3(0f, height, 0f), Quaternion.CreateFromAxisAngle(Vector3.UnitX, pitch * Rad) * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, lean * Rad));
+        bike.Body.SetVelocity(new Vector3(0f, 0f, -speed), Vector3.Zero);
+        bike.Controls = new VehicleControls { Drive = 1f };
+        world.Run(bike, MathF.Sqrt(2f * height / 9.81f) + 3f);
+        Assert.False(bike.Fallen);
+        Assert.InRange(bike.Body.Position.Y, -0.1f, 0.1f);
+        Assert.InRange(Lean(bike), -3f, 3f);
+        Assert.True(bike.ForwardSpeed > speed * 0.5f);
+    }
+
+    /// <summary>Up a steep ramp and off its end, as fast as each goes.</summary>
+    [Theory]
+    [InlineData("bike_road", 12f, 25f)]
+    [InlineData("bike_mtb", 14f, 25f)]
+    [InlineData("moto_road", 40f, 15f)]
+    [InlineData("moto_road", 25f, 30f)]
+    [InlineData("moto_cross", 35f, 25f)]
+    [InlineData("moto_cross", 20f, 40f)]
+    public void Ramp_IsJumpedAndLanded(string id, float speed, float slope)
+    {
+        using var world = new TestWorld();
+        var bike = Mount(world, id);
+        if (bike.Definition.HasEngine)
+        {
+            bike.ToggleEngine();
+        }
+
+        const float Length = 12f;
+        var foot = -((speed * speed / 24f) + 15f);
+        var turn = Quaternion.CreateFromAxisAngle(Vector3.UnitX, slope * Rad);
+        AddBox(world, new Vector3(0f, 0f, foot) + Vector3.Transform(new Vector3(0f, -3f, -Length * 0.5f), turn), new Vector3(20f, 3f, Length * 0.5f), turn);
+        RollAt(world, bike, speed);
+        var highest = 0f;
+        for (var i = 0; i < 12 * 120; i++)
+        {
+            world.Run(bike, TestWorld.Step);
+            highest = MathF.Max(highest, bike.Body.Position.Y);
+            Assert.False(bike.Fallen, $"at {bike.Body.Position}, {bike.ThrownVelocity}, up {Vector3.Transform(Vector3.UnitY, bike.Body.Rotation)}");
+        }
+
+        Assert.True(highest > Length * MathF.Sin(slope * Rad), $"{highest} m");
+        Assert.InRange(bike.Body.Position.Y, -0.1f, 0.1f);
+    }
+
+    /// <summary>The higher, the more it comes back up, once, and the deeper the legs bend. A small one does not.</summary>
+    [Theory]
+    [MemberData(nameof(Cycles))]
+    [InlineData("moto_road")]
+    [InlineData("moto_cross")]
+    public void Landing_FromHigh_BouncesOnce(string id)
+    {
+        var (small, _) = Land(0.25f);
+        var (medium, bent) = Land(4f);
+        var (high, deep) = Land(15f);
+        Assert.True(small < 0.12f, $"{small}");
+        Assert.InRange(medium, small + 0.05f, 0.6f);
+        Assert.InRange(high, medium + 0.1f, 1f);
+        Assert.True(bent < -0.3f && deep < -0.95f);
+
+        (float Back, float Bent) Land(float height)
+        {
+            using var world = new TestWorld();
+            var bike = Mount(world, id);
+            RollAt(world, bike, 8f);
+            bike.Teleport(new Vector3(0f, height, 0f), Quaternion.Identity);
+            bike.Body.SetVelocity(new Vector3(0f, 0f, -8f), Vector3.Zero);
+            while (!bike.Wheels[0].InContact)
+            {
+                world.Run(bike, TestWorld.Step);
+            }
+
+            var (lowest, back, bent) = (0f, 0f, 0f);
+            for (var i = 0; i < 180; i++)
+            {
+                world.Run(bike, TestWorld.Step);
+                lowest = MathF.Min(lowest, bike.Body.Position.Y);
+                back = i > 10 ? MathF.Max(back, bike.Body.Position.Y) : 0f;
+                bent = MathF.Min(bent, bike.Posture.Hop);
+            }
+
+            world.Run(bike, 2f);
+            Assert.False(bike.Fallen);
+            Assert.InRange(bike.Body.Position.Y, -0.05f, 0.05f);
+            Assert.Equal(0f, bike.Posture.Hop);
+            return (back, bent);
+        }
+    }
+
+    /// <summary>Upside down is no landing.</summary>
+    [Theory]
+    [InlineData("bike_mtb")]
+    [InlineData("moto_cross")]
+    public void Landing_OnTheHead_Throws(string id)
+    {
+        using var world = new TestWorld();
+        var bike = Mount(world, id);
+        bike.Teleport(new Vector3(0f, 4f, 0f), Quaternion.CreateFromAxisAngle(Vector3.UnitZ, 170f * Rad));
+        world.Run(bike, 3f);
+        Assert.True(bike.RiderFell);
     }
 
     [Theory]
