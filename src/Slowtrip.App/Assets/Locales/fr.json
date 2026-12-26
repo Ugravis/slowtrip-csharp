@@ -362,6 +362,7 @@
   "ControlHandbrake": "Frein à main",
   "ControlOtherHandbrake": "Frein à main de l'autre véhicule",
   "ControlHeadlights": "Phares",
+  "ControlFlashlight": "Lampe torche",
   "ControlWinch": "Treuil : ouvrir, détacher, fermer",
   "ControlWinchSelect": "Treuils : l'un, l'autre, tous ceux accrochés",
   "ControlView": "Changer de vue",

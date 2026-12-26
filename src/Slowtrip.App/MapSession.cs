@@ -155,7 +155,7 @@ public sealed class MapSession : IDisposable
         _groundHeight = Course != null ? ProbeGround : Terrain.SampleHeight;
         Fleet = new VehicleFleet(Physics, definitions, ParkingLayout.Create(_footprints, ParkingCenter(), SlotMargin), _groundHeight,
             trailers, ParkingLayout.Create(_trailerFootprints, TrailerParkingCenter(), SlotMargin));
-        Fleet.MaxLitVehicles = SceneLights.MaxSpots / 2; // Two headlamps each.
+        Fleet.MaxLitVehicles = (SceneLights.MaxSpots - 1) / 2; // Two headlamps each, and the flashlight.
         StartVehicleIndex = Math.Max(Fleet.IndexOf(VehicleCatalog.StartVehicleId), 0);
         Fleet.Select(StartVehicleIndex);
         var boxCount = 0;
@@ -624,6 +624,7 @@ public sealed class MapSession : IDisposable
         Fleet.Reset(StartVehicleIndex);
         Fleet.Enter();
         OnFoot = false;
+        Pedestrian.FlashlightOn = false;
         Inside = -1;
         foreach (var site in _cargoSites)
         {

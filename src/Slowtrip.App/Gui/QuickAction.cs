@@ -21,6 +21,7 @@ public enum QuickAction
     Engine,
     Handbrake,
     Headlights,
+    Flashlight,
     Winch,
     TowBar,
     OtherHandbrake,
@@ -96,7 +97,7 @@ internal static class QuickActions
 
     /// <summary>A state the player flips back and forth: may be run by dragging across it. Others change the view or the vehicle.</summary>
     public static bool IsToggle(QuickAction action) => action < QuickAction.Trailer
-        || action is QuickAction.Engine or QuickAction.Handbrake or QuickAction.Headlights or QuickAction.Winch or QuickAction.TowBar or QuickAction.OtherHandbrake;
+        || action is QuickAction.Engine or QuickAction.Handbrake or QuickAction.Headlights or QuickAction.Flashlight or QuickAction.Winch or QuickAction.TowBar or QuickAction.OtherHandbrake;
 
     public static TextId Label(QuickAction action, bool on) => action switch
     {
@@ -116,6 +117,7 @@ internal static class QuickActions
         QuickAction.Engine => on ? TextId.QuickEngineStop : TextId.QuickEngineStart,
         QuickAction.Handbrake => TextId.ControlHandbrake,
         QuickAction.Headlights => TextId.ControlHeadlights,
+        QuickAction.Flashlight => TextId.ControlFlashlight,
         QuickAction.Winch => TextId.QuickWinch,
         QuickAction.TowBar => TextId.QuickTowBar,
         QuickAction.OtherHandbrake => TextId.QuickOtherHandbrake,
@@ -152,6 +154,7 @@ internal static class QuickActions
         QuickAction.Engine => LucideIcons.Power,
         QuickAction.Handbrake => LucideIcons.ParkingSquare,
         QuickAction.Headlights => LucideIcons.Lightbulb,
+        QuickAction.Flashlight => LucideIcons.Flashlight,
         QuickAction.Winch => LucideIcons.Anchor,
         QuickAction.TowBar => LucideIcons.Triangle,
         QuickAction.OtherHandbrake => LucideIcons.ParkingSquare,
@@ -190,7 +193,7 @@ internal static class QuickActions
             QuickAction.ToRear => SDL_Scancode.SDL_SCANCODE_C,
             QuickAction.Engine => SDL_Scancode.SDL_SCANCODE_I,
             QuickAction.Handbrake or QuickAction.OtherHandbrake => SDL_Scancode.SDL_SCANCODE_P,
-            QuickAction.Headlights => SDL_Scancode.SDL_SCANCODE_L,
+            QuickAction.Headlights or QuickAction.Flashlight => SDL_Scancode.SDL_SCANCODE_L,
             QuickAction.Winch => SDL_Scancode.SDL_SCANCODE_T,
             QuickAction.TowBar => SDL_Scancode.SDL_SCANCODE_U,
             QuickAction.View => SDL_Scancode.SDL_SCANCODE_V,

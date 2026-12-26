@@ -3,6 +3,7 @@ using Hexa.NET.ImGui;
 using SDL;
 using Slowtrip.App.Gui;
 using Slowtrip.App.Input;
+using Slowtrip.Render.Props;
 using Slowtrip.Vehicles.Interiors;
 using Slowtrip.Vehicles.Simulation;
 using static SDL.SDL3;
@@ -97,7 +98,7 @@ public sealed unsafe partial class GameWorld
         _quickMenu.Draw(QuickMenuOptions(), backdrop, CursorCaptured);
     }
 
-    /// <summary>At the wheel: the vehicle's own options. On foot or flying: getting in, flying, changing vehicle.</summary>
+    /// <summary>At the wheel: the vehicle's own options. On foot or flying: the hotbar's items, getting in, flying, changing vehicle.</summary>
     private QuickMenuContent QuickMenuOptions()
     {
         var content = default(QuickMenuContent);
@@ -119,6 +120,8 @@ public sealed unsafe partial class GameWorld
             content.Add(QuickAction.GetIn);
         }
 
+        content.Add(QuickAction.Flashlight, Held == HeldItem.Flashlight);
+        AddTowBarOptions(ref content);
         if (_cameraMode == CameraMode.Fly)
         {
             content.Add(QuickAction.DropHere);
@@ -131,7 +134,6 @@ public sealed unsafe partial class GameWorld
         else
         {
             AddDeckOptions(ref content);
-            AddTowBarOptions(ref content);
             content.Add(QuickAction.Fly);
             content.Add(QuickAction.NextVehicle);
         }
