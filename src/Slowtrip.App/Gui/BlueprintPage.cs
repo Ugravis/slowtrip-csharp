@@ -73,7 +73,7 @@ public sealed class BlueprintPage : IDisposable
     /// <summary>To draw under the page: see <see cref="FrameRenderer.Hologram"/>.</summary>
     public HologramRenderer Hologram => _holograms;
 
-    /// <summary>Shows the vehicle driven in the game, as it is now, or the last one shown. The view and every choice start afresh.</summary>
+    /// <summary>Shows the vehicle driven in the game, as it is now, or the last one shown. The view and every choice but the theme start afresh.</summary>
     /// <param name="driven">Must hold still while the page is open. Null for none.</param>
     public void Open(Vehicle? driven = null)
     {
@@ -87,6 +87,7 @@ public sealed class BlueprintPage : IDisposable
         _filter.Clear();
         _legend.Reset();
         BlueprintFilterBar.Close();
+        BlueprintCorner.Close();
         _compared = -1;
         _fullScreen = _dragging = false;
         _scale = 0f;
@@ -122,10 +123,10 @@ public sealed class BlueprintPage : IDisposable
         _driven = null;
     }
 
-    /// <summary>Closes the filters, or leaves the full screen; false if there is nothing to leave but the page.</summary>
+    /// <summary>Closes the themes or the filters, or leaves the full screen; false if there is nothing to leave but the page.</summary>
     public bool Back()
     {
-        if (!_fullScreen && BlueprintFilterBar.Close())
+        if (BlueprintCorner.Close() || (!_fullScreen && BlueprintFilterBar.Close()))
         {
             return true;
         }
@@ -318,10 +319,9 @@ public sealed class BlueprintPage : IDisposable
             Attach(attach);
         }
 
-        if (BlueprintControls.FullScreen(_fullScreen, new Vector2(right, margin)))
-        {
-            _fullScreen = !_fullScreen;
-        }
+        var theme = _holograms.Theme;
+        BlueprintCorner.Draw(ref theme, ref _fullScreen, new Vector2(right, margin));
+        _holograms.Theme = theme;
 
         var bottom = MathF.Max(display.Y - barHeight - (2f * margin), margin + 1f);
         _framed.Y = bottom - margin;

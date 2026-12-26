@@ -5,7 +5,17 @@ struct HologramFrame
     float4 EyeTime; // xyz: eye. w: seconds.
     float4 Source; // xyz: where the power comes from. w: how much of its flow shows.
     float4 Screen; // xy: viewport, px. z: half width of the lines, px. w: height up to which the hologram is formed, m.
+    float4 Pass; // x: HologramPass (HologramRenderer.cs).
 };
+
+static const float DepthPass = 1.0; // From here on, the clean theme.
+static const float HiddenPass = 2.0;
+
+// Depth in the clean theme: a part that is pointed at comes before all the others, whatever hides it. Reversed-Z, the others stay well below 0.5.
+float CleanDepth(float4 clip, float4 state)
+{
+    return state.x > 0.5 ? 0.5 * (clip.z + clip.w) : clip.z;
+}
 
 // The hologram appears from the ground up, under a bright edge. Returns its glow, below 0 where nothing shows yet.
 float FormingEdge(float height, float formed)

@@ -19,6 +19,9 @@ public struct HologramFrame
 
     /// <summary>xy: viewport in pixels, set by the renderer. z: half width of the lines in pixels. w: height up to which it is formed.</summary>
     public Vector4 Screen;
+
+    /// <summary>x: <see cref="HologramPass"/>, set by the renderer.</summary>
+    internal Vector4 Pass;
 }
 
 /// <summary>State of one part. Layout must match <c>hologram_parts.hlsli</c>.</summary>
@@ -30,8 +33,40 @@ public struct HologramPart
     /// <summary>rgb, and how much it shows.</summary>
     public Vector4 Color;
 
-    /// <summary>x: pointed at, y: carries the engine's power, z: opacity of its faces, w: 1 for the floor.</summary>
+    /// <summary>x: pointed at, y: carries the engine's power, z: opacity of its faces, w: 1 for the floor, <see cref="Hides"/> or <see cref="Clear"/> for a part.</summary>
     public Vector4 State;
+
+    /// <summary>In <see cref="HologramTheme.Clean"/>, lines behind the part are faint...</summary>
+    public const float Hides = -1f;
+
+    /// <summary>...or not: it holds other parts.</summary>
+    public const float Clear = -2f;
+}
+
+/// <summary>How holograms look.</summary>
+public enum HologramTheme
+{
+    /// <summary>Glowing faces and lines, all adding up, scan lines.</summary>
+    Hologram,
+
+    /// <summary>Plain lines only, faint where a part hides them.</summary>
+    Clean,
+}
+
+/// <summary>What is being drawn of a hologram. Values as in <c>hologram.hlsli</c>.</summary>
+internal enum HologramPass
+{
+    /// <summary>All of it, without depth.</summary>
+    Glow = 0,
+
+    /// <summary>Clean: the depth of the faces only...</summary>
+    Depth = 1,
+
+    /// <summary>...every line, faint...</summary>
+    Hidden = 2,
+
+    /// <summary>...then the lines in sight, the beams and the smoke.</summary>
+    Visible = 3,
 }
 
 /// <summary>
@@ -86,7 +121,9 @@ public sealed unsafe class Hologram
         }
     }
 
-    internal void Draw(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, uint width, uint height, SDL_GPUGraphicsPipeline* fill, SDL_GPUGraphicsPipeline* line)
+    /// <param name="fill">Null: no faces.</param>
+    /// <param name="line">Null: no lines.</param>
+    internal void Draw(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, uint width, uint height, HologramPass step, SDL_GPUGraphicsPipeline* fill, SDL_GPUGraphicsPipeline* line)
     {
         var left = (int)(Math.Clamp(Clip.X, 0f, 1f) * width);
         var top = (int)(Math.Clamp(Clip.Y, 0f, 1f) * height);
@@ -100,6 +137,7 @@ public sealed unsafe class Hologram
         var frame = _frame;
         frame.Screen.X = width;
         frame.Screen.Y = height;
+        frame.Pass.X = (float)step;
         SDL_PushGPUVertexUniformData(cmd, 0, (IntPtr)(&frame), (uint)sizeof(HologramFrame));
         SDL_PushGPUFragmentUniformData(cmd, 0, (IntPtr)(&frame), (uint)sizeof(HologramFrame));
         fixed (HologramPart* parts = _parts)
@@ -108,14 +146,14 @@ public sealed unsafe class Hologram
         }
 
         var binding = new SDL_GPUBufferBinding { buffer = _faces };
-        if (_faceCount > 0)
+        if (_faceCount > 0 && fill != null)
         {
             SDL_BindGPUGraphicsPipeline(pass, fill);
             SDL_BindGPUVertexBuffers(pass, 0, &binding, 1);
             SDL_DrawGPUPrimitives(pass, _faceCount, 1, 0, 0);
         }
 
-        if (_lineCount == 0)
+        if (_lineCount == 0 || line == null)
         {
             return;
         }
@@ -160,7 +198,7 @@ public sealed unsafe class Hologram
 
 /// <summary>
 /// Draws holograms: light added over the background, so in any order and without depth. Each has its own geometry,
-/// view and part of the window. Two draws per hologram at most.
+/// view and part of the window. Two draws per hologram at most, four in <see cref="HologramTheme.Clean"/>, which has depth.
 /// </summary>
 public sealed unsafe class HologramRenderer : IDisposable
 {
@@ -173,13 +211,19 @@ public sealed unsafe class HologramRenderer : IDisposable
     private readonly GpuContext _gpu;
     private readonly SDL_GPUGraphicsPipeline* _fillPipeline;
     private readonly SDL_GPUGraphicsPipeline* _linePipeline;
+    private readonly SDL_GPUGraphicsPipeline* _depthPipeline;
+    private readonly SDL_GPUGraphicsPipeline* _visibleFillPipeline;
+    private readonly SDL_GPUGraphicsPipeline* _visibleLinePipeline;
     private readonly Hologram[] _holograms;
 
     public HologramRenderer(GpuContext gpu, int count = 1)
     {
         _gpu = gpu;
-        _fillPipeline = CreatePipeline(gpu, lines: false);
-        _linePipeline = CreatePipeline(gpu, lines: true);
+        _fillPipeline = CreatePipeline(gpu, lines: false, HologramPass.Glow);
+        _linePipeline = CreatePipeline(gpu, lines: true, HologramPass.Glow);
+        _depthPipeline = CreatePipeline(gpu, lines: false, HologramPass.Depth);
+        _visibleFillPipeline = CreatePipeline(gpu, lines: false, HologramPass.Visible);
+        _visibleLinePipeline = CreatePipeline(gpu, lines: true, HologramPass.Visible);
         _holograms = new Hologram[count];
         for (var i = 0; i < count; i++)
         {
@@ -189,6 +233,9 @@ public sealed unsafe class HologramRenderer : IDisposable
 
     /// <summary>False: none is drawn, whatever their own setting.</summary>
     public bool Visible { get; set; }
+
+    /// <summary>Of them all.</summary>
+    public HologramTheme Theme { get; set; }
 
     public Hologram this[int index] => _holograms[index];
 
@@ -202,16 +249,31 @@ public sealed unsafe class HologramRenderer : IDisposable
 
     public void Draw(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, uint width, uint height)
     {
-        foreach (var hologram in _holograms)
+        if (Theme == HologramTheme.Clean)
         {
-            if (hologram.Visible)
-            {
-                hologram.Draw(cmd, pass, width, height, _fillPipeline, _linePipeline);
-            }
+            // Pass after pass, for all: one may hide another.
+            DrawAll(cmd, pass, width, height, HologramPass.Depth, _depthPipeline, null);
+            DrawAll(cmd, pass, width, height, HologramPass.Hidden, null, _linePipeline);
+            DrawAll(cmd, pass, width, height, HologramPass.Visible, _visibleFillPipeline, _visibleLinePipeline);
+        }
+        else
+        {
+            DrawAll(cmd, pass, width, height, HologramPass.Glow, _fillPipeline, _linePipeline);
         }
 
         var whole = new SDL_Rect { w = (int)width, h = (int)height };
         SDL_SetGPUScissor(pass, &whole);
+    }
+
+    private void DrawAll(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, uint width, uint height, HologramPass step, SDL_GPUGraphicsPipeline* fill, SDL_GPUGraphicsPipeline* line)
+    {
+        foreach (var hologram in _holograms)
+        {
+            if (hologram.Visible)
+            {
+                hologram.Draw(cmd, pass, width, height, step, fill, line);
+            }
+        }
     }
 
     public void Dispose()
@@ -223,9 +285,12 @@ public sealed unsafe class HologramRenderer : IDisposable
 
         SDL_ReleaseGPUGraphicsPipeline(_gpu.Device, _fillPipeline);
         SDL_ReleaseGPUGraphicsPipeline(_gpu.Device, _linePipeline);
+        SDL_ReleaseGPUGraphicsPipeline(_gpu.Device, _depthPipeline);
+        SDL_ReleaseGPUGraphicsPipeline(_gpu.Device, _visibleFillPipeline);
+        SDL_ReleaseGPUGraphicsPipeline(_gpu.Device, _visibleLinePipeline);
     }
 
-    private static SDL_GPUGraphicsPipeline* CreatePipeline(GpuContext gpu, bool lines)
+    private static SDL_GPUGraphicsPipeline* CreatePipeline(GpuContext gpu, bool lines, HologramPass step)
     {
         var name = lines ? "hologram_line" : "hologram_fill";
         var vs = gpu.LoadShader($"{name}.vert", SDL_GPUShaderStage.SDL_GPU_SHADERSTAGE_VERTEX, uniformBuffers: 2, samplers: 0);
@@ -258,10 +323,10 @@ public sealed unsafe class HologramRenderer : IDisposable
             {
                 enable_blend = true,
                 src_color_blendfactor = SDL_GPUBlendFactor.SDL_GPU_BLENDFACTOR_ONE,
-                dst_color_blendfactor = SDL_GPUBlendFactor.SDL_GPU_BLENDFACTOR_ONE,
+                dst_color_blendfactor = SDL_GPUBlendFactor.SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA, // Light has no alpha: it adds up.
                 color_blend_op = SDL_GPUBlendOp.SDL_GPU_BLENDOP_ADD,
                 src_alpha_blendfactor = SDL_GPUBlendFactor.SDL_GPU_BLENDFACTOR_ONE,
-                dst_alpha_blendfactor = SDL_GPUBlendFactor.SDL_GPU_BLENDFACTOR_ONE,
+                dst_alpha_blendfactor = SDL_GPUBlendFactor.SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA,
                 alpha_blend_op = SDL_GPUBlendOp.SDL_GPU_BLENDOP_ADD,
             },
         };
@@ -281,6 +346,12 @@ public sealed unsafe class HologramRenderer : IDisposable
             {
                 fill_mode = SDL_GPUFillMode.SDL_GPU_FILLMODE_FILL,
                 cull_mode = SDL_GPUCullMode.SDL_GPU_CULLMODE_NONE, // The far side shows through.
+            },
+            depth_stencil_state = new SDL_GPUDepthStencilState
+            {
+                compare_op = SDL_GPUCompareOp.SDL_GPU_COMPAREOP_GREATER_OR_EQUAL, // Reversed-Z.
+                enable_depth_test = step != HologramPass.Glow,
+                enable_depth_write = step == HologramPass.Depth,
             },
             target_info = new SDL_GPUGraphicsPipelineTargetInfo
             {

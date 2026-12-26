@@ -326,7 +326,7 @@ internal sealed class BlueprintStage(Hologram hologram, Hologram? smoke = null, 
             }
 
             state.Color = new Vector4(color, _shown[i]);
-            state.State = new Vector4(_pointed[i], carries ? 1f : 0f, opacity, 0f);
+            state.State = new Vector4(_pointed[i], carries ? 1f : 0f, opacity, BlueprintColors.IsShell(part.Kind) ? HologramPart.Clear : HologramPart.Hides);
         }
     }
 }

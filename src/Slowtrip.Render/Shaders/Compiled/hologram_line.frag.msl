@@ -9,6 +9,7 @@ struct HologramFrame
     float4 EyeTime;
     float4 Source;
     float4 Screen;
+    float4 Pass;
 };
 
 struct Frame
@@ -31,19 +32,35 @@ struct main0_in
     float2 input_Kind [[user(locn5), flat]];
 };
 
-fragment main0_out main0(main0_in in [[stage_in]], constant Frame& _95 [[buffer(0)]])
+fragment main0_out main0(main0_in in [[stage_in]], constant Frame& _105 [[buffer(0)]])
 {
     main0_out out = {};
-    float _346 = _95.frame.Screen.w - in.input_World.y;
-    float _261 = (in.input_State.w > 0.5) ? 0.0 : ((_346 < 0.0) ? (-1.0) : exp(_346 * (-14.0)));
-    if ((_261 < 0.0) || ((in.input_Kind.x > 0.5) && (fract(in.input_Along * 9.0) > 0.550000011920928955078125)))
+    float4 _630;
+    do
     {
-        discard_fragment();
-    }
-    float4 _379 = _95.frame.EyeTime;
-    float4 _380 = _95.frame.Source;
-    float3 _335 = ((mix(in.input_Color.xyz, float3(1.0), float3(fast::clamp((_261 * 0.60000002384185791015625) + (in.input_State.x * 0.3499999940395355224609375), 0.0, 1.0))) * in.input_Color.w) * (((in.input_Kind.y * (1.0 + (0.800000011920928955078125 * in.input_State.x))) + (((in.input_State.y * _380.w) * powr(0.5 + (0.5 * cos(6.283185482025146484375 * ((distance(in.input_World, _95.frame.Source.xyz) * 0.60000002384185791015625) - (_379.w * 0.89999997615814208984375)))), 6.0)) * 0.699999988079071044921875)) + (_261 * 0.800000011920928955078125))) * fast::clamp(((_95.frame.Screen.z * (1.0 + (0.800000011920928955078125 * in.input_State.x))) + 0.5) - abs(in.input_Side), 0.0, 1.0);
-    out._entryPointOutput = float4(_335, 0.0);
+        bool _350 = _105.frame.Pass.x >= 1.0;
+        float _454 = _105.frame.Screen.w - in.input_World.y;
+        float _359 = ((in.input_State.w > 0.5) || _350) ? 0.0 : ((_454 < 0.0) ? (-1.0) : exp(_454 * (-14.0)));
+        if ((_359 < 0.0) || ((in.input_Kind.x > 0.5) && (fract(in.input_Along * 9.0) > 0.550000011920928955078125)))
+        {
+            discard_fragment();
+        }
+        float _386 = fast::clamp(((_105.frame.Screen.z * (1.0 + (0.800000011920928955078125 * in.input_State.x))) + 0.5) - abs(in.input_Side), 0.0, 1.0);
+        if (_350)
+        {
+            float4 _567 = _105.frame.EyeTime;
+            float4 _568 = _105.frame.Source;
+            float _509 = (fast::clamp(in.input_Color.w * in.input_Kind.y, 0.0, 1.0) * _386) * ((_105.frame.Pass.x > 2.0) ? 1.0 : 0.1599999964237213134765625);
+            _630 = float4(mix(in.input_Color.xyz, float3(1.0), float3(fast::clamp((in.input_State.x * 0.3499999940395355224609375) + (((in.input_State.y * _568.w) * powr(0.5 + (0.5 * cos(6.283185482025146484375 * ((distance(in.input_World, _105.frame.Source.xyz) * 0.60000002384185791015625) - (_567.w * 0.89999997615814208984375)))), 6.0)) * 0.800000011920928955078125), 0.0, 1.0))) * _509, _509);
+            break;
+        }
+        float4 _588 = _105.frame.EyeTime;
+        float4 _589 = _105.frame.Source;
+        float3 _441 = ((mix(in.input_Color.xyz, float3(1.0), float3(fast::clamp((_359 * 0.60000002384185791015625) + (in.input_State.x * 0.3499999940395355224609375), 0.0, 1.0))) * in.input_Color.w) * (((in.input_Kind.y * (1.0 + (0.800000011920928955078125 * in.input_State.x))) + (((in.input_State.y * _589.w) * powr(0.5 + (0.5 * cos(6.283185482025146484375 * ((distance(in.input_World, _105.frame.Source.xyz) * 0.60000002384185791015625) - (_588.w * 0.89999997615814208984375)))), 6.0)) * 0.699999988079071044921875)) + (_359 * 0.800000011920928955078125))) * _386;
+        _630 = float4(_441, 0.0);
+        break;
+    } while(false);
+    out._entryPointOutput = _630;
     return out;
 }
 

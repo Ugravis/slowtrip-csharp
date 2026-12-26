@@ -531,4 +531,7 @@ public enum TextId
     BlueprintMaxLoad,
     BlueprintTotalLength,
     BlueprintTotalMass,
+    BlueprintTheme,
+    BlueprintThemeHologram,
+    BlueprintThemeClean,
 }
