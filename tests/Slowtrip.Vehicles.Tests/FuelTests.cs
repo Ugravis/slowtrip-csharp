@@ -28,7 +28,7 @@ public class FuelTests
     [InlineData(true, true, true, TirePressure.Min, 2.10f)]
     public void Options_AddUp_ExceptAtIdle(bool fourWheelDrive, bool diffLocked, bool lowRange, float pressure, float expected)
     {
-        var surcharge = FuelConsumption.Surcharge(fourWheelDrive, diffLocked, lowRange, pressure);
+        var surcharge = FuelConsumption.Surcharge(fourWheelDrive, diffLocked, lowRange, new PressureDefinition().Softness(pressure));
         foreach (var power in (float[])[10f, 100f])
         {
             Assert.Equal(expected, FuelConsumption.Rate(Fuel, power, surcharge) / FuelConsumption.Rate(Fuel, power, 0f), precision: 3);

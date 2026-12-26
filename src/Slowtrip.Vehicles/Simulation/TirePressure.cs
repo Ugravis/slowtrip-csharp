@@ -14,11 +14,12 @@ public enum TirePressurePreset
 }
 
 /// <summary>
-/// Inflation pressure and its effects on a tire, relative to <see cref="Reference"/> (road pressure,
+/// Inflation pressure and its effects on a tire, relative to <see cref="PressureDefinition.Road"/> (the reference,
 /// at which every <see cref="TireDefinition"/> value is given). Pure arithmetic: allocation-free.
 /// </summary>
 public static class TirePressure
 {
+    // Those of a car, the defaults of PressureDefinition.
     public const float Min = 0.6f;
     public const float Max = 3.0f;
     public const float Reference = 2.4f;
@@ -29,15 +30,6 @@ public static class TirePressure
     private const float SandGripShare = 1.2f;
     private const float SoilRollingShare = 0.5f;
     private const float SandRollingShare = -0.12f;
-
-    public static float PresetValue(TirePressurePreset preset) => preset switch
-    {
-        TirePressurePreset.Gravel => 1.8f,
-        TirePressurePreset.Mud => 1.3f,
-        TirePressurePreset.Rock => 1.1f,
-        TirePressurePreset.Sand => 0.9f,
-        _ => Reference,
-    };
 
     /// <summary>Moves <paramref name="pressure"/> towards <paramref name="target"/> at the inflation system's rates.</summary>
     public static float Approach(float pressure, float target, TireDefinition tire, float dt) =>
@@ -58,12 +50,12 @@ public static class TirePressure
             SurfaceKind.Sand => SandGripShare,
             _ => 1f,
         };
-        return 1f + Curve(pressure, tire.LowPressureGrip * share, tire.HighPressureGrip, squared: false);
+        return 1f + Curve(tire.Pressure, pressure, tire.LowPressureGrip * share, tire.HighPressureGrip, squared: false);
     }
 
     /// <summary>Lateral stiffness multiplier: vaguer when soft, crisper when hard.</summary>
     public static float LateralFactor(TireDefinition tire, float pressure) =>
-        1f + Curve(pressure, tire.LowPressureLateral, tire.HighPressureLateral, squared: false);
+        1f + Curve(tire.Pressure, pressure, tire.LowPressureLateral, tire.HighPressureLateral, squared: false);
 
     /// <summary>
     /// Rolling resistance multiplier. On firm ground it climbs steeply as the tire softens (flexing
@@ -77,7 +69,7 @@ public static class TirePressure
             SurfaceKind.Sand => SandRollingShare,
             _ => 1f,
         };
-        return 1f + Curve(pressure, tire.LowPressureRolling * share, tire.HighPressureRolling, squared: true);
+        return 1f + Curve(tire.Pressure, pressure, tire.LowPressureRolling * share, tire.HighPressureRolling, squared: true);
     }
 
     /// <summary>
@@ -85,17 +77,17 @@ public static class TirePressure
     /// <paramref name="ratedStiffness"/> is the rate at the reference pressure.
     /// </summary>
     public static float Stiffness(TireDefinition tire, float ratedStiffness, float pressure) =>
-        ratedStiffness * (tire.CarcassStiffness + ((1f - tire.CarcassStiffness) * MathF.Max(pressure, 0f) / Reference));
+        ratedStiffness * (tire.CarcassStiffness + ((1f - tire.CarcassStiffness) * MathF.Max(pressure, 0f) / tire.Pressure.Road));
 
-    /// <summary>0 at the reference pressure, <paramref name="low"/> at <see cref="Min"/>, <paramref name="high"/> at <see cref="Max"/>.</summary>
-    private static float Curve(float pressure, float low, float high, bool squared)
+    /// <summary>0 at the reference pressure, <paramref name="low"/> at the lowest, <paramref name="high"/> at the highest.</summary>
+    private static float Curve(PressureDefinition range, float pressure, float low, float high, bool squared)
     {
-        if (pressure >= Reference)
+        if (pressure >= range.Road)
         {
-            return high * MathF.Min((pressure - Reference) / (Max - Reference), 1f);
+            return high * MathF.Min((pressure - range.Road) / (range.Max - range.Road), 1f);
         }
 
-        var t = MathF.Min((Reference - pressure) / (Reference - Min), 1f);
+        var t = range.Softness(pressure);
         return low * (squared ? t * t : t);
     }
 }

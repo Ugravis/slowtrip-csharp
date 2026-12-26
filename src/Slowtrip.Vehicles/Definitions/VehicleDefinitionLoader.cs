@@ -2,6 +2,7 @@ using System.Numerics;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Slowtrip.Sim.Cargo;
+using Slowtrip.Vehicles.Simulation;
 
 namespace Slowtrip.Vehicles.Definitions;
 
@@ -41,6 +42,17 @@ public static class VehicleDefinitionLoader
         ValidateTowing(d);
         ValidateHitches(d);
         ValidateAxles(d);
+        ValidatePressure(d);
+    }
+
+    private static void ValidatePressure(VehicleDefinition d)
+    {
+        var p = d.Tire.Pressure;
+        if (p.Min <= 0f || p.Road <= p.Min || p.Max <= p.Road || Array.Exists(Enum.GetValues<TirePressurePreset>(), preset => p.Of(preset) < p.Min || p.Of(preset) > p.Max)
+            || d.Tire.InflateRate <= 0f || d.Tire.DeflateRate <= 0f)
+        {
+            throw new InvalidDataException($"{d.Id}: tire.pressure needs 0 < min < road < max with every preset in between, and positive inflation rates.");
+        }
     }
 
     /// <summary>What a vehicle that drives has, and a trailer does not.</summary>

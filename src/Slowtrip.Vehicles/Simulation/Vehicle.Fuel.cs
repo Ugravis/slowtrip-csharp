@@ -33,7 +33,7 @@ public sealed partial class Vehicle
         }
 
         var power = FuelConsumption.Power(Definition.Powertrain, EngineRpm, EngineLoad);
-        var surcharge = FuelConsumption.Surcharge(FourWheelDrive, DiffLocked, LowRange, TirePressure);
+        var surcharge = FuelConsumption.Surcharge(FourWheelDrive, DiffLocked, LowRange, Definition.Tire.Pressure.Softness(TirePressure));
         FuelRate = FuelConsumption.Rate(Definition.Fuel, power, surcharge);
         _fuel = Math.Max(_fuel - (FuelRate * (double)dt / 60.0), 0.0);
         if (FuelEmpty)
