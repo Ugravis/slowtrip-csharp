@@ -16,6 +16,7 @@ namespace Slowtrip.Render.Holograms;
 public sealed class VehicleHologram
 {
     private const int ScratchVertices = 40_000; // Largest part: a bogie's springs.
+    private readonly SpringTraces _springs = new();
     private const int PipeSides = 12;
     private const float HeadReach = 6.5f; // m.
     private const float TailReach = 1.3f;
@@ -471,19 +472,21 @@ public sealed class VehicleHologram
 
         var solid = new PropMeshBuilder(_solid);
         var shell = new PropMeshBuilder(_shell);
-        VehicleDevRenderer.AddAxle(ref solid, ref shell, d, axle, blueprint.Wheels, sides, DifferentialMark, Matrix4x4.Identity);
+        _springs.Clear();
+        VehicleDevRenderer.AddAxle(ref solid, ref shell, d, axle, blueprint.Wheels, sides, DifferentialMark, Matrix4x4.Identity, _springs);
         var beam = solid.Count; // A bogie's hubs, in the same colour, go with its springs.
         if (d.BogiePartner(axle) > axle)
         {
             VehicleDevRenderer.AddBogie(ref solid, ref shell, d, axle, blueprint.Wheels, Matrix4x4.Identity);
         }
 
-        const float Brightness = 0.5f;
+        const float Brightness = 0.9f;
         const float Shortest = 0.1f; // Leaves keep their edges, not the joints between their segments.
         var suspension = IndexOf(blueprint, BlueprintPartKind.Suspension, axle);
         mesh.AddSolid(suspension, _solid.AsSpan(0, beam), Brightness, shortest: Shortest, without: [DifferentialPacked, BeamPacked]);
-        mesh.AddSolid(suspension, _solid.AsSpan(beam, solid.Count - beam), Brightness * 0.5f, shortest: Shortest); // Thicker packs.
+        mesh.AddSolid(suspension, _solid.AsSpan(beam, solid.Count - beam), Brightness * 0.6f, shortest: Shortest); // Thicker packs.
         mesh.AddSolid(suspension, _shell.AsSpan(0, shell.Count), Brightness, shortest: Shortest);
+        AddSprings(mesh, suspension);
         if (d.Axles[axle].Suspension.IsBeam)
         {
             var index = IndexOf(blueprint, BlueprintPartKind.AxleBeam, axle);
@@ -500,6 +503,43 @@ public sealed class VehicleHologram
         if (d.HasDifferential(axle))
         {
             mesh.AddSolid(IndexOf(blueprint, BlueprintPartKind.Differential, axle), _solid.AsSpan(0, solid.Count), 0f, only: DifferentialPacked);
+        }
+    }
+
+    /// <summary>A coil as its wire, an air bag as rings joined by four lines.</summary>
+    private void AddSprings(HologramMesh mesh, int index)
+    {
+        const int StepsPerTurn = 16;
+        const int Rings = 5;
+        foreach (var (from, to, radius, turns) in _springs.Items)
+        {
+            var along = to - from;
+            var axis = Vector3.Normalize(along);
+            var u = Vector3.Normalize(Vector3.Cross(axis, MathF.Abs(axis.Y) < 0.9f ? Vector3.UnitY : Vector3.UnitX)) * radius;
+            var v = Vector3.Cross(axis, u);
+            if (turns > 0)
+            {
+                var previous = from + u;
+                for (var i = 1; i <= turns * StepsPerTurn; i++)
+                {
+                    var (sin, cos) = MathF.SinCos(MathF.Tau * i / StepsPerTurn);
+                    var point = from + (along * ((float)i / (turns * StepsPerTurn))) + (u * cos) + (v * sin);
+                    mesh.AddLine(index, previous, point);
+                    previous = point;
+                }
+
+                continue;
+            }
+
+            for (var i = 0; i < Rings; i++)
+            {
+                mesh.AddCircle(index, from + (along * ((float)i / (Rings - 1))), axis, radius, StepsPerTurn);
+            }
+
+            mesh.AddLine(index, from + u, to + u);
+            mesh.AddLine(index, from - u, to - u);
+            mesh.AddLine(index, from + v, to + v);
+            mesh.AddLine(index, from - v, to - v);
         }
     }
 
