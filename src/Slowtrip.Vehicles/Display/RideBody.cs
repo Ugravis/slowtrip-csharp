@@ -3,7 +3,7 @@ using Slowtrip.Vehicles.Definitions;
 
 namespace Slowtrip.Vehicles.Display;
 
-/// <summary>One of those on a <see cref="BlueprintRide"/>, for show: its parts where its body and its wheels take them. Allocates only when created.</summary>
+/// <summary>One of those on a <see cref="BlueprintRide"/> or a <see cref="CycleRide"/>, for show: its parts where its body and its wheels take them. Allocates only when created.</summary>
 public sealed class RideBody
 {
     private const float Rad = MathF.PI / 180f;
@@ -61,6 +61,11 @@ public sealed class RideBody
             _parts[i] = Scatter(part, i, gathered) * Articulate(part, steering, drum) * Body;
         }
     }
+
+    /// <summary>For a ride that places its parts itself, one by one.</summary>
+    internal void Set(in Matrix4x4 body) => Body = body;
+
+    internal void Place(int part, in Matrix4x4 world) => _parts[part] = world;
 
     private float Middle(int axle) => (Lifts[axle * 2] + Lifts[(axle * 2) + 1]) * 0.5f;
 

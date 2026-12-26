@@ -201,12 +201,12 @@ public sealed class BlueprintPage : IDisposable
             _main.Move(region, Middle(region), 1f - MathF.Exp(-EaseRate * dt));
             _film.Update(dt, _main.View, _main.Center, _main.Max - _main.Min, display);
             shown = _film.Options;
-            _beside.Visible = _film.Ride!.Rig != null;
-            _loaded.Visible = _film.Ride.Loaded != null;
+            _beside.Visible = _film.Partner != null;
+            _loaded.Visible = _film.Loaded != null;
         }
 
         _pose.Update(shown, dt, EaseRate);
-        if (_film.Ride is { } ride)
+        if (_film.Playing)
         {
             _pose.Explode = shown.Explode;
             _pose.Lights = _film.Lights;
@@ -218,9 +218,9 @@ public sealed class BlueprintPage : IDisposable
         }
 
         Point(shown);
-        if (_film.Ride is { } film)
+        if (_film.Playing)
         {
-            UpdateFilm(dt, film, shown);
+            UpdateFilm(dt, shown);
             return back;
         }
 
@@ -246,23 +246,22 @@ public sealed class BlueprintPage : IDisposable
     }
 
     /// <summary>Those in the film, all seen by its camera.</summary>
-    private void UpdateFilm(float dt, BlueprintRide ride, in BlueprintOptions shown)
+    private void UpdateFilm(float dt, in BlueprintOptions shown)
     {
-        var body = _main.Blueprint.Definition.Trailer == null ? ride.Driven : ride.Towed!;
-        _main.Update(dt, shown, _pose, _highlight, alone: true, ride: body);
+        _main.Update(dt, shown, _pose, _highlight, alone: true, ride: _film.Star);
         BlueprintOverlay.Draw(_main, shown, _pose.Explode, _fullScreen ? NameOf(_selected) : null, BlueprintColors.Line);
         if (_beside.Visible)
         {
             _beside.View.Share(_main.View);
             var whole = _pose with { Explode = 0f }; // Only the star comes apart, in its own jump.
-            _beside.Update(dt, shown, whole, 0UL, alone: true, ride: body == ride.Driven ? ride.Towed : ride.Driven);
+            _beside.Update(dt, shown, whole, 0UL, alone: true, ride: _film.Partner);
         }
 
         if (_loaded.Visible)
         {
             _loaded.View.Share(_main.View);
             _loaded.Raised = _film.LoadRaised;
-            _loaded.Update(dt, shown, _pose with { Explode = 0f }, 0UL, alone: true, ride: ride.Loaded);
+            _loaded.Update(dt, shown, _pose with { Explode = 0f }, 0UL, alone: true, ride: _film.Loaded);
         }
     }
 
