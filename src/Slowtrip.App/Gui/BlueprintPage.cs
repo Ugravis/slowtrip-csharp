@@ -638,7 +638,7 @@ public sealed class BlueprintPage : IDisposable
 
     private void Show(BlueprintStage stage, int index)
     {
-        stage.Show(BlueprintOf(index), _rig, leads: stage == _main);
+        stage.Show(BlueprintOf(index), _rig, leads: stage == _main || _rig == null); // Compared, each has its floor.
         var id = _catalog.All[index].Id;
         stage.Live = _driven?.Definition.Id == id ? _driven : _driven?.Trailer?.Definition.Id == id ? _driven.Trailer : null;
     }

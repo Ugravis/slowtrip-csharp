@@ -231,13 +231,13 @@ internal sealed class BlueprintStage(Hologram hologram, Hologram? smoke = null, 
             smoke.SetMesh(_smokeMesh);
         }
 
-        var running = _on < _off;
+        var running = _off == float.MaxValue;
         if (options.Running && !running)
         {
             _smokeClock = 0f;
             (_on, _off) = (0f, float.MaxValue);
         }
-        else if (!options.Running && _off == float.MaxValue)
+        else if (!options.Running && running)
         {
             _off = _smokeClock; // What is in the air drifts away.
         }
