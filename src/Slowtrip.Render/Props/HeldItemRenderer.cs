@@ -31,14 +31,20 @@ public sealed unsafe class HeldItemRenderer(GpuContext gpu) : IDisposable
     private static readonly Vector3 BarLeft = new(0.24f, -0.42f, -0.5f);
     private static readonly Vector3 BarRight = new(0.62f, -0.34f, -0.5f);
 
+    private static readonly Vector3 Grip = new(0f, -0.25f, -0.45f); // What items pitch about.
+
     private static readonly Vector3 TorchColor = new(0.16f, 0.17f, 0.19f);
     private static readonly Vector3 TorchBandColor = new(0.95f, 0.42f, 0.06f);
     private static readonly Vector3 LensColor = new(1f, 0.98f, 0.9f);
+    private static readonly Vector3 UnlitLensColor = new(0.45f, 0.46f, 0.48f);
 
     private readonly PropRenderer _solid = new(gpu, Math.Max(4 * PropMeshBuilder.RodVertexCount(Sides), TowBarMesh.VertexCount));
 
     /// <summary>Every frame, with the camera drawn.</summary>
-    public void Build(HeldItem item, in Camera camera)
+    /// <param name="lit">The flashlight shines.</param>
+    /// <param name="offset">From its place in hand, view space (X right, Y up, Z towards the viewer), m.</param>
+    /// <param name="pitch">Radians, positive points up.</param>
+    public void Build(HeldItem item, bool lit, in Camera camera, Vector3 offset = default, float pitch = 0f)
     {
         if (item == HeldItem.None && _solid.Count == 0)
         {
@@ -46,17 +52,18 @@ public sealed unsafe class HeldItemRenderer(GpuContext gpu) : IDisposable
         }
 
         var solid = _solid.BeginMesh();
-        var right = camera.Right;
         var forward = camera.Forward;
+        var right = Vector3.Normalize(Vector3.Cross(forward, camera.Up)); // Roll included.
         var up = Vector3.Cross(right, forward);
         var view = new Matrix4x4(
             right.X, right.Y, right.Z, 0f,
             up.X, up.Y, up.Z, 0f,
             -forward.X, -forward.Y, -forward.Z, 0f,
             camera.Position.X, camera.Position.Y, camera.Position.Z, 1f);
+        view = Matrix4x4.CreateRotationX(pitch, Grip) * Matrix4x4.CreateTranslation(offset) * view;
         if (item == HeldItem.Flashlight)
         {
-            AddTorch(ref solid, view);
+            AddTorch(ref solid, view, lit);
         }
         else if (item == HeldItem.TowBar)
         {
@@ -85,7 +92,7 @@ public sealed unsafe class HeldItemRenderer(GpuContext gpu) : IDisposable
 
     public void Dispose() => _solid.Dispose();
 
-    private static void AddTorch(ref PropMeshBuilder solid, in Matrix4x4 view)
+    private static void AddTorch(ref PropMeshBuilder solid, in Matrix4x4 view, bool lit)
     {
         var tail = Vector3.Transform(TorchTail, view);
         var lens = Vector3.Transform(TorchLens, view);
@@ -93,8 +100,8 @@ public sealed unsafe class HeldItemRenderer(GpuContext gpu) : IDisposable
         solid.AddRod(tail, tail + (span * 0.74f), 0.015f, Sides, TorchColor);
         solid.AddRod(tail + (span * 0.70f), tail + (span * 0.74f), 0.018f, Sides, TorchBandColor);
         solid.AddRod(tail + (span * 0.74f), lens, 0.024f, Sides, TorchColor);
-        solid.Emissive = true;
-        solid.AddRod(lens, lens + (span * 0.01f), 0.021f, Sides, LensColor);
+        solid.Emissive = lit;
+        solid.AddRod(lens, lens + (span * 0.01f), 0.021f, Sides, lit ? LensColor : UnlitLensColor);
         solid.Emissive = false;
     }
 }

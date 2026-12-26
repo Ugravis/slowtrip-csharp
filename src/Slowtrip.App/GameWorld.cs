@@ -651,8 +651,7 @@ public sealed unsafe partial class GameWorld : IDisposable
         _mapCameraController.Cancel();
         if (mode == CameraMode.Fly && _cameraMode == CameraMode.Player)
         {
-            _flyCamera = _player.Camera;
-            _flyCamera.Roll = 0f;
+            _flyCamera = _player.Camera with { Roll = 0f, FovY = _flyCamera.FovY }; // Not widened by a run.
         }
 
         _cameraMode = mode;

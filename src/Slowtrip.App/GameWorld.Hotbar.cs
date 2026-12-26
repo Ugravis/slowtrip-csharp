@@ -1,5 +1,6 @@
 using Slowtrip.App.Gui;
 using Slowtrip.App.Input;
+using Slowtrip.Input;
 using Slowtrip.Render;
 using Slowtrip.Render.Lighting;
 using Slowtrip.Render.Props;
@@ -10,6 +11,7 @@ namespace Slowtrip.App;
 public sealed unsafe partial class GameWorld
 {
     private readonly HeldItemRenderer _heldItem;
+    private HeldItemMotion _heldMotion;
 
     /// <summary>On foot or flying: there are hands to hold something.</summary>
     private bool HandsFree => _cameraMode == CameraMode.Fly || (_cameraMode == CameraMode.Player && _active.OnFoot);
@@ -36,8 +38,18 @@ public sealed unsafe partial class GameWorld
     private void PrepareHeldItem(in Camera camera, ref SceneLights lights)
     {
         var held = Held;
-        _heldItem.Build(held, camera);
-        if (held == HeldItem.Flashlight)
+        if (_cameraMode == CameraMode.Player && _active.OnFoot)
+        {
+            _heldMotion.Update(held, _player.FootMotion, ViewSettings.CameraMotion, _frameTime);
+        }
+        else
+        {
+            _heldMotion.Snap(held); // Flying, nobody walks.
+        }
+
+        var lit = held == HeldItem.Flashlight && _heldMotion.Item == held && _heldMotion.Ready;
+        _heldItem.Build(_heldMotion.Item, lit, camera, _heldMotion.Offset, _heldMotion.Pitch);
+        if (lit)
         {
             Flashlight.AddTo(ref lights, camera);
         }

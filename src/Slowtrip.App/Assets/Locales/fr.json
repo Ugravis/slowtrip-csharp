@@ -336,6 +336,7 @@
   "MenuPlay": "Jouer",
   "MenuResume": "Reprendre",
   "MenuSettings": "Paramètres",
+  "CameraMotion": "Mouv. caméra %",
   "MenuStats": "Statistiques",
   "MenuRestart": "Recommencer",
   "MenuQuit": "Quitter",

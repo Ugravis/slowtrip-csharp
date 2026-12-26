@@ -51,6 +51,7 @@ public sealed unsafe class PlayerController
     private Camera _chaseCamera = Camera.Create(Vector3.Zero, 0f, 0f);
     private Camera _cockpitCamera = Camera.Create(Vector3.Zero, 0f, 0f);
     private Camera _footCamera = Camera.Create(Vector3.Zero, 0f, 0f);
+    private FootCameraMotion _footMotion; // On the camera shown only: picking stays steady.
     private bool _setbackKnown; // False to step back at once: another vehicle, another view.
     private bool _jumpPressed;
     private bool _useArmed = true; // False from getting in with E until E is released: it would work a pump nearby.
@@ -69,7 +70,7 @@ public sealed unsafe class PlayerController
     public bool OnFoot => _session.OnFoot;
 
     /// <summary>The view the player sees now.</summary>
-    public Camera Camera => OnFoot ? _footCamera : View == VehicleView.Cockpit ? _cockpitCamera : _chaseCamera;
+    public Camera Camera => OnFoot ? _footMotion.Apply(_footCamera, ViewSettings.CameraMotion) : View == VehicleView.Cockpit ? _cockpitCamera : _chaseCamera;
 
     /// <summary>Seen from the driver's eyes, inside the vehicle.</summary>
     public bool InCockpit => !OnFoot && View == VehicleView.Cockpit;
@@ -89,6 +90,9 @@ public sealed unsafe class PlayerController
     /// <summary>The vehicle or trailer that <see cref="Use"/> is about; null for none.</summary>
     public Vehicle? UseVehicle => _useVehicle >= 0 ? _session.Fleet.All[_useVehicle] : null;
 
+    /// <summary>The steps of whoever is on foot.</summary>
+    public ref readonly FootCameraMotion FootMotion => ref _footMotion;
+
     private Vehicle Vehicle => _session.Fleet.Active;
 
     /// <summary>The vehicle it pulls on a tow bar; null for none.</summary>
@@ -105,6 +109,7 @@ public sealed unsafe class PlayerController
         _setbackKnown = false;
         _chase.Reset();
         _cockpit.Reset();
+        _footMotion = default;
         ClearTargets();
         if (session.OnFoot)
         {
@@ -248,6 +253,7 @@ public sealed unsafe class PlayerController
         _footCamera.Pitch = 0f;
         _footCamera.Roll = 0f;
         _footCamera.Position = _session.Pedestrian.InterpolatedEye(1f);
+        _footMotion = default;
         _crouchArmed = false;
         ClearTargets();
         Capture();
@@ -260,6 +266,7 @@ public sealed unsafe class PlayerController
         _session.PlaceOnFoot(view.Position - new Vector3(0f, pedestrian.Settings.Height - pedestrian.Settings.EyeBelowTop, 0f));
         _footCamera = view;
         _footCamera.Roll = 0f;
+        _footMotion = default;
         ClearTargets();
     }
 
@@ -424,6 +431,7 @@ public sealed unsafe class PlayerController
         {
             _footCamera.Yaw += _session.TakeCarriedYaw();
             _footCamera.Position = _session.Pedestrian.InterpolatedEye(alpha);
+            _footMotion.Update(_session.Pedestrian.Velocity, _session.Pedestrian.Grounded, dt);
             _picker.Update(_footCamera.Position, _footCamera.Forward, _session.VehicleBoxes, _session.VehicleBoxOwners);
             PickUse(_footCamera);
             if (_session.Inside >= 0)
