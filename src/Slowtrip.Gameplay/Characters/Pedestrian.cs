@@ -53,11 +53,14 @@ public sealed class Pedestrian
     /// <summary>No height to stand up where they are: crouched whatever the <see cref="Input"/>.</summary>
     public bool KeepLow { get; set; }
 
+    /// <summary>World XZ rectangle they cannot leave, corner to corner; null for none.</summary>
+    public (Vector2 Min, Vector2 Max)? Area { get; set; }
+
     /// <summary>Puts the feet at <paramref name="feet"/>, at rest and standing, or <see cref="KeepLow"/>; falls from there if in the air.</summary>
     public void Place(Vector3 feet, bool low = false)
     {
         KeepLow = low;
-        Position = _previousPosition = feet;
+        Position = _previousPosition = KeepIn(feet);
         Velocity = Vector3.Zero;
         Height = _previousHeight = low ? Settings.CrouchHeight : Settings.Height;
         Grounded = false;
@@ -148,6 +151,8 @@ public sealed class Pedestrian
         var velocity3 = new Vector3(horizontal.X, vertical, horizontal.Y);
         var grounded = PushOut(ref feet, ref velocity3, obstacles);
 
+        feet = KeepIn(feet);
+
         // Terrain last: it always wins. Feet stay glued to it walking downhill.
         var terrain = groundHeight(feet.X, feet.Z);
         var snaps = wasGrounded && !grounded && velocity3.Y <= 0f && feet.Y - terrain <= s.StepHeight;
@@ -162,6 +167,10 @@ public sealed class Pedestrian
         Position = feet;
         Velocity = velocity3;
     }
+
+    /// <summary>The nearest point of <see cref="Area"/>, at the same height.</summary>
+    public Vector3 KeepIn(Vector3 feet) => Area is not { } area ? feet
+        : new Vector3(Math.Clamp(feet.X, area.Min.X, area.Max.X), feet.Y, Math.Clamp(feet.Z, area.Min.Y, area.Max.Y));
 
     /// <summary>
     /// Moves the body (a vertical capsule) out of every box it overlaps, and removes the velocity into
