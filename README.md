@@ -115,6 +115,17 @@ Rolling over: an anti-roll bar (`antiRoll`) holds the body up to the point where
 load like the springs. `rollAssist` takes a share of the overturning moment off, whole as long as half of the wheels are on the ground. Fully loaded, a road train
 or a semi-trailer takes full lock at 70 km/h; banks, obstacles and more speed still turn it over.
 
+Bicycles: a carbon road bike and a full-suspension mountain bike (`src/Slowtrip.App/Assets/Cycles`) wait in a third row, 15 m behind the
+trailers, on their stands. They are entered and left like any vehicle, and come after them with Tab. Forward pedals, back brakes, then walks the bike
+back; the gears (11 on the road bike, 7 on the other, on the HUD's cassette) shift by themselves to keep a cadence between 66 and 92 rpm. Shift (held)
+sprints: the rider stands on the pedals, hands on the drops of the road bike, and the view widens as when running; off the pedals, steering with it slides
+the tail. The down arrow lifts the front wheel and the up arrow the rear one (they drive other vehicles): let go in time, or go over; in a jump they turn the bike. Space hops (`hopHeight`: 14 cm on the road
+bike, 42 cm on the other). They also stand to climb slowly, and lie on the extensions of the road bike above 32 km/h, or bend a little over the bar of the other as it gets faster (`RiderPosture`). A hard blow, a
+slide or going over the bar throws them off: the player is on foot beside the bike, which lies there until someone takes it. There is no engine,
+fuel, damage, cargo, winch nor hitch. A bicycle is a `Vehicle` whose definition has a `cycle` (`CycleDefinition`: rider, power, gears,
+frame): it shares the suspension, the tires and the cameras with the others, at two wheel casts a step; the balance and the falls, those of any
+two-wheeler, are in `Vehicle.Balance.cs`, the rider in `Vehicle.Cycle.cs`, the legs in `PedalDrive`, the pose of the rider in `CyclePose`, the look in `CycleMesh`. Its blueprint has a film of its own (`CycleRide`, `CycleTrack`, `RibbonHologram`, `CycleFilm`): the wheels roll in alone, the rest finds its place on them, then banked turns, rollers, a loop, a trick over a jump and a wheelie on a ribbon of light.
+
 Trailers: ten of them (`src/Slowtrip.App/Assets/Trailers`) wait in their own parking row, 15 m behind the vehicles. Each goes on the hitches made for it
 (`Couplings.Accepts`), which says nothing of the power to pull it:
 
@@ -271,7 +282,7 @@ dotnet publish src/Slowtrip.App -c Release -r <rid>   # win-x64, osx-arm64
 |---|---|
 | `src/Slowtrip.Sim` | Simulation. No reference to rendering, SDL or UI. Testable headless. |
 | `src/Slowtrip.Physics` | Jolt rigid-body physics (JoltPhysicsSharp): world, bodies, ray casts, terrain collider. No SDL, rendering or UI. |
-| `src/Slowtrip.Vehicles` | Vehicle simulation: JSON definitions (`src/Slowtrip.App/Assets/Vehicles`, `Trailers`), suspensions, tires, powertrain, fuel, cargo, damage, towing, parking. Testable headless. |
+| `src/Slowtrip.Vehicles` | Vehicle simulation: JSON definitions (`src/Slowtrip.App/Assets/Vehicles`, `Cycles`, `Trailers`), suspensions, tires, powertrain, fuel, cargo, damage, towing, parking. Testable headless. |
 | `src/Slowtrip.Gameplay` | Player-scale gameplay: walking character (terrain, obstacle boxes), interaction targeting. Pure math, testable headless. |
 | `src/Slowtrip.Render` | SDL_GPU rendering (terrain, props, dev vehicles, Dear ImGui). Reads sim state, never writes it. |
 | `src/Slowtrip.App` | Entry point, window, main loop, input, debug overlay. |
