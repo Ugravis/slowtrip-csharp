@@ -48,7 +48,17 @@ public static unsafe class VehicleHud
             var height = MathF.Max(chip, ImGui.GetTextLineHeight());
             Span<byte> mass = stackalloc byte[48];
             Span<byte> speed = stackalloc byte[16];
-            System.Text.Unicode.Utf8.TryWrite(mass, $"{vehicle.Mass / 1000f:F1} t", out var massLength);
+            var bike = vehicle.IsCycle;
+            var massLength = 0;
+            if (bike)
+            {
+                System.Text.Unicode.Utf8.TryWrite(mass, $"{vehicle.Definition.Mass:0.#} kg", out massLength);
+            }
+            else
+            {
+                System.Text.Unicode.Utf8.TryWrite(mass, $"{vehicle.Mass / 1000f:F1} t", out massLength);
+            }
+
             var onBar = vehicle.TowBar is { } bar && bar.Tow == vehicle ? bar.Towed.TotalMass : 0f;
             if (vehicle.Trailer != null || onBar > 0f)
             {
@@ -62,7 +72,8 @@ public static unsafe class VehicleHud
             var nameWidth = TextWidth(name);
             var massWidth = TextWidth(mass[..massLength]);
             var speedWidth = TextWidth(speedText);
-            var width = nameWidth + massWidth + speedWidth + (4f * chip) + (3f * gap) + (3f * space);
+            var lights = bike ? 3f : 4f; // No engine.
+            var width = nameWidth + massWidth + speedWidth + (lights * chip) + (3f * gap) + ((lights - 1f) * space);
 
             // Lights blink while the driver asks to move but the engine is off or the handbrake on; steady red when nothing can be done about it, strapped.
             var asking = vehicle.Controls.Drive != 0f;
@@ -83,8 +94,16 @@ public static unsafe class VehicleHud
             Divider(draw, x - (gap * 0.5f), origin.Y, height);
 
             var lightY = origin.Y + ((height - chip) * 0.5f);
-            ImGui.SetCursorScreenPos(new Vector2(x, lightY));
-            actions |= Light("##hud-engine"u8, LucideIcons.Engine, engineFill, chip, UiText.Text(TextId.HudEngine)) ? VehicleHudActions.Engine : 0;
+            if (bike)
+            {
+                x -= chip + space;
+            }
+            else
+            {
+                ImGui.SetCursorScreenPos(new Vector2(x, lightY));
+                actions |= Light("##hud-engine"u8, LucideIcons.Engine, engineFill, chip, UiText.Text(TextId.HudEngine)) ? VehicleHudActions.Engine : 0;
+            }
+
             ImGui.SetCursorScreenPos(new Vector2(x + chip + space, lightY));
             actions |= Light("##hud-handbrake"u8, "P"u8, handbrakeLit ? HandbrakeOnU32 : 0u, chip, UiText.Text(TextId.HudHandbrake)) ? VehicleHudActions.Handbrake : 0;
             ImGui.SetCursorScreenPos(new Vector2(x + (2f * (chip + space)), lightY));

@@ -4,23 +4,25 @@ using Slowtrip.Vehicles.Definitions;
 
 namespace Slowtrip.App.Vehicles;
 
-/// <summary>Every vehicle and trailer definition shipped with the game (embedded Assets/Vehicles/*.json and Assets/Trailers/*.json), in parking order.</summary>
+/// <summary>Every vehicle, cycle and trailer definition shipped with the game (embedded Assets/Vehicles/*.json, Assets/Cycles/*.json and Assets/Trailers/*.json), in parking order.</summary>
 public sealed class VehicleCatalog
 {
     /// <summary>The vehicle the player starts in.</summary>
     public const string StartVehicleId = "pickup_hd_coil_leaf";
 
     private const string VehiclePrefix = "Vehicles/";
+    private const string CyclePrefix = "Cycles/";
     private const string TrailerPrefix = "Trailers/";
 
     private readonly Dictionary<string, TextId> _names = new(StringComparer.Ordinal);
 
-    private VehicleCatalog(VehicleDefinition[] definitions, VehicleDefinition[] trailers)
+    private VehicleCatalog(VehicleDefinition[] definitions, VehicleDefinition[] cycles, VehicleDefinition[] trailers)
     {
         Definitions = definitions;
+        Cycles = cycles;
         Trailers = trailers;
-        All = [.. definitions, .. trailers];
-        foreach (var d in definitions.Concat(trailers))
+        All = [.. definitions, .. cycles, .. trailers];
+        foreach (var d in All)
         {
             _names[d.Id] = Enum.TryParse<TextId>(d.NameKey, out var id)
                 ? id
@@ -28,19 +30,22 @@ public sealed class VehicleCatalog
         }
     }
 
-    /// <summary>Those that can be driven, lightest first.</summary>
+    /// <summary>The motor vehicles, lightest first.</summary>
     public VehicleDefinition[] Definitions { get; }
+
+    /// <summary>Bicycles, lightest first.</summary>
+    public VehicleDefinition[] Cycles { get; }
 
     /// <summary>Lightest first.</summary>
     public VehicleDefinition[] Trailers { get; }
 
-    /// <summary>The vehicles, then the trailers.</summary>
+    /// <summary>The vehicles, the cycles, then the trailers.</summary>
     public VehicleDefinition[] All { get; }
 
     public TextId NameOf(VehicleDefinition definition) => _names[definition.Id];
 
     /// <summary>Loads and validates every embedded definition. Startup only: allocates.</summary>
-    public static VehicleCatalog Load() => new(Load(VehiclePrefix), Load(TrailerPrefix));
+    public static VehicleCatalog Load() => new(Load(VehiclePrefix), Load(CyclePrefix), Load(TrailerPrefix));
 
     private static VehicleDefinition[] Load(string prefix)
     {

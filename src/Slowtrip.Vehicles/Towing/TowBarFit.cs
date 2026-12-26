@@ -95,7 +95,7 @@ public readonly record struct TowBarFit(Vehicle Tow, int TowPoint, Vehicle Towed
             && Vector3.Dot(pull, outwards.Outward()) >= LeastTowCos * new Vector2(pull.X, pull.Z).Length();
     }
 
-    private static bool IsFree(Vehicle vehicle) => !vehicle.IsTrailer && vehicle.TowBar == null && vehicle.StrappedTo == null && !vehicle.Dropping;
+    private static bool IsFree(Vehicle vehicle) => vehicle.Definition.HasEngine && vehicle.TowBar == null && vehicle.StrappedTo == null && !vehicle.Dropping;
 
     private static Vector3 ToWorld(Vehicle vehicle, Vector3 local) => vehicle.Body.Position + Vector3.Transform(local, vehicle.Body.Rotation);
 }

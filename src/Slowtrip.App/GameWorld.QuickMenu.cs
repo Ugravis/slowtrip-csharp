@@ -230,7 +230,11 @@ public sealed unsafe partial class GameWorld
             content.Add(QuickAction.ToRear);
         }
 
-        content.Add(QuickAction.Engine, vehicle.EngineRunning || vehicle.Cranking);
+        if (vehicle.Definition.HasEngine)
+        {
+            content.Add(QuickAction.Engine, vehicle.EngineRunning || vehicle.Cranking);
+        }
+
         content.Add(QuickAction.Handbrake, vehicle.HandbrakeEngaged);
         content.Add(QuickAction.Headlights, vehicle.HeadlightsOn);
         if (OwnWinches.Length > 0)
@@ -238,12 +242,21 @@ public sealed unsafe partial class GameWorld
             content.Add(QuickAction.Winch, _winchPanel.IsOpen);
         }
 
-        AddTowBarOptions(ref content);
+        if (!vehicle.IsCycle)
+        {
+            AddTowBarOptions(ref content);
+        }
+
         content.Add(QuickAction.View);
         content.Add(QuickAction.Recover);
         content.Add(QuickAction.Exit);
         content.Add(QuickAction.Fly);
         content.Add(QuickAction.NextVehicle);
+
+        if (vehicle.IsCycle)
+        {
+            return; // No central inflation.
+        }
 
         content.SetTires(vehicle.TirePressure, vehicle.TirePressureTarget);
         for (var i = 0; i < QuickActions.PresetCount; i++)

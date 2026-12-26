@@ -152,11 +152,17 @@ public sealed class HologramView
     /// <param name="center">Where <paramref name="target"/> shows in the window.</param>
     public void Shoot(Vector3 eye, Vector3 target, float roll, float fov, Vector2 center, Vector2 window)
     {
-        const float Closest = 0.05f; // m: it goes through the parts.
-        Eye = eye;
         var ahead = Vector3.Normalize(target - eye);
         var up = Vector3.Transform(MathF.Abs(ahead.Y) < 0.999f ? Vector3.UnitY : -Vector3.UnitZ, Quaternion.CreateFromAxisAngle(ahead, roll));
-        SetProjection(Matrix4x4.CreateLookTo(eye, ahead, up) * Camera.ReversedInfinitePerspective(fov, window.X / window.Y, Closest), center, window);
+        Shoot(eye, target, up, fov, center, window);
+    }
+
+    /// <summary>The same with <paramref name="up"/> anywhere but along the way it looks.</summary>
+    public void Shoot(Vector3 eye, Vector3 target, Vector3 up, float fov, Vector2 center, Vector2 window)
+    {
+        const float Closest = 0.05f; // m: it goes through the parts.
+        Eye = eye;
+        SetProjection(Matrix4x4.CreateLookTo(eye, target - eye, up) * Camera.ReversedInfinitePerspective(fov, window.X / window.Y, Closest), center, window);
     }
 
     /// <summary>Where a point shows in the window; false behind the eye.</summary>

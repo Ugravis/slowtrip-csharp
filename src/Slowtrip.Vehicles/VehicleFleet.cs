@@ -9,7 +9,7 @@ using Slowtrip.Vehicles.Winching;
 namespace Slowtrip.Vehicles;
 
 /// <summary>
-/// Every vehicle of a map, in parking order (lightest first), the one the player drives, and the trailers.
+/// Every vehicle of a map, in parking order (lightest first), the cycles, the one the player drives, and the trailers.
 /// Owns the physics stepping: vehicle forces, one Jolt step, pose snapshots.
 /// </summary>
 public sealed partial class VehicleFleet
@@ -27,8 +27,9 @@ public sealed partial class VehicleFleet
     /// <summary>Default of <see cref="MaxLitVehicles"/>.</summary>
     public const int DefaultMaxLitVehicles = 4;
 
-    private readonly Vehicle[] _all; // The vehicles, then the trailers.
-    private readonly int _drivable;
+    private readonly Vehicle[] _all; // The motor vehicles, the cycles, then the trailers.
+    private readonly int _motorized;
+    private readonly int _drivable; // With the cycles.
     private readonly TrailerCoupler _coupler = new();
     private readonly Vehicle[] _decks; // The trailers that carry vehicles.
     private readonly PhysicsWorld _world;
@@ -38,17 +39,21 @@ public sealed partial class VehicleFleet
     /// <param name="definitions">In parking order: see <see cref="ParkingOrder"/>.</param>
     /// <param name="groundHeight">Terrain height at a world XZ position.</param>
     /// <param name="trailers">In parking order too, in their own row.</param>
-    public VehicleFleet(PhysicsWorld world, ReadOnlySpan<VehicleDefinition> definitions, ParkingLayout parking, Func<float, float, float> groundHeight, ReadOnlySpan<VehicleDefinition> trailers = default, ParkingLayout? trailerParking = null)
+    /// <param name="cycles">Driven like the vehicles, and after them; in their own row.</param>
+    public VehicleFleet(PhysicsWorld world, ReadOnlySpan<VehicleDefinition> definitions, ParkingLayout parking, Func<float, float, float> groundHeight, ReadOnlySpan<VehicleDefinition> trailers = default, ParkingLayout? trailerParking = null,
+        ReadOnlySpan<VehicleDefinition> cycles = default, ParkingLayout? cycleParking = null)
     {
         _world = world;
         Parking = parking;
         TrailerParking = trailerParking;
         GroundHeight = groundHeight;
-        _drivable = definitions.Length;
-        _all = new Vehicle[definitions.Length + trailers.Length];
+        CycleParking = cycleParking;
+        _motorized = definitions.Length;
+        _drivable = definitions.Length + cycles.Length;
+        _all = new Vehicle[_drivable + trailers.Length];
         for (var i = 0; i < _all.Length; i++)
         {
-            var definition = i < _drivable ? definitions[i] : trailers[i - _drivable];
+            var definition = i < _motorized ? definitions[i] : i < _drivable ? cycles[i - _motorized] : trailers[i - _drivable];
             _all[i] = new Vehicle(definition, world, ParkedPosition(i, definition), ParkedRotation);
         }
 
@@ -61,10 +66,15 @@ public sealed partial class VehicleFleet
     /// <summary>The trailers' row; null without any.</summary>
     public ParkingLayout? TrailerParking { get; }
 
+    /// <summary>The cycles' row; null without any.</summary>
+    public ParkingLayout? CycleParking { get; }
+
     public Func<float, float, float> GroundHeight { get; set; }
 
-    /// <summary>Those that can be driven.</summary>
+    /// <summary>Those that can be driven: the motor vehicles, then the <see cref="Cycles"/>.</summary>
     public ReadOnlySpan<Vehicle> Vehicles => _all.AsSpan(0, _drivable);
+
+    public ReadOnlySpan<Vehicle> Cycles => _all.AsSpan(_motorized, _drivable - _motorized);
 
     public ReadOnlySpan<Vehicle> Trailers => _all.AsSpan(_drivable);
 
@@ -593,7 +603,10 @@ public sealed partial class VehicleFleet
     private Vector3 ParkedPosition(int slot, VehicleDefinition definition)
     {
         var middle = definition.Trailer?.MiddleForward(definition.Chassis) ?? definition.Chassis.BodyForward;
-        var c = (slot < _drivable ? Parking.SlotCenters[slot] : TrailerParking!.SlotCenters[slot - _drivable]) - new Vector2(0f, middle);
+        var row = slot < _motorized ? Parking.SlotCenters[slot]
+            : slot < _drivable ? CycleParking!.SlotCenters[slot - _motorized]
+            : TrailerParking!.SlotCenters[slot - _drivable];
+        var c = row - new Vector2(0f, middle);
         return new Vector3(c.X, GroundHeight(c.X, c.Y) + SpawnLift, c.Y);
     }
 }

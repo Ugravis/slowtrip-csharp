@@ -57,7 +57,7 @@ public readonly struct UnderbodyPart
     public static UnderbodyPart[] Build(VehicleDefinition d, ReadOnlySpan<WheelLayout> layout)
     {
         var parts = new List<UnderbodyPart>();
-        for (var a = 0; a < d.Axles.Length; a++)
+        for (var a = 0; d.Cycle == null && a < d.Axles.Length; a++) // Nothing between the wheels of a bicycle.
         {
             var axle = d.Axles[a];
             ref readonly var wheel = ref layout[a * 2];

@@ -15,6 +15,7 @@ public static class VehicleIcon
     private const uint Hub = 0x9AA6B4;
     private const uint Glass = 0x9AD4F5;
     private const uint Frame = 0x4E5863;
+    private const uint CycleFrame = 0x2FA7A0;
 
     /// <summary>Draws the picture at the cursor, centred on a line of <paramref name="lineHeight"/> pixels, the next item beside it.</summary>
     public static void Draw(VehicleCategory category, float size, float lineHeight)
@@ -66,6 +67,20 @@ public static class VehicleIcon
                 pen.Quad(0.62f, 0.54f, 0.90f, 0.54f, 0.94f, 0.61f, 0.58f, 0.61f, Hub); // The fifth wheel.
                 Wheel(pen, 0.22f, 0.77f, 0.14f);
                 Wheel(pen, 0.78f, 0.77f, 0.14f);
+                break;
+            case VehicleCategory.Cycle:
+                pen.Ellipse(0.23f, 0.68f, 0.20f, 0.20f, Tire);
+                pen.Ellipse(0.23f, 0.68f, 0.15f, 0.15f, Hub);
+                pen.Ellipse(0.77f, 0.68f, 0.20f, 0.20f, Tire);
+                pen.Ellipse(0.77f, 0.68f, 0.15f, 0.15f, Hub);
+                pen.Line(0.23f, 0.68f, 0.33f, 0.28f, 0.05f, Frame); // Fork.
+                pen.Line(0.32f, 0.38f, 0.50f, 0.70f, 0.06f, CycleFrame);
+                pen.Line(0.32f, 0.36f, 0.62f, 0.38f, 0.05f, CycleFrame);
+                pen.Line(0.50f, 0.70f, 0.64f, 0.28f, 0.05f, CycleFrame);
+                pen.Line(0.50f, 0.70f, 0.77f, 0.68f, 0.04f, CycleFrame);
+                pen.Line(0.62f, 0.40f, 0.77f, 0.68f, 0.04f, CycleFrame);
+                pen.Line(0.55f, 0.27f, 0.72f, 0.27f, 0.06f, Frame); // Saddle.
+                pen.Line(0.20f, 0.26f, 0.36f, 0.26f, 0.05f, Frame); // Bar.
                 break;
             default:
                 pen.Quad(0.22f, 0.32f, 0.99f, 0.32f, 0.99f, 0.62f, 0.22f, 0.62f, 0xB98246);

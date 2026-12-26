@@ -37,6 +37,11 @@ public sealed unsafe partial class GameWorld
     /// <summary>U, or the quick menu: starts choosing where the bar goes, gives it up, or takes the bar away.</summary>
     private void ToggleTowBar()
     {
+        if (AtTheWheel && ActiveVehicle.IsCycle)
+        {
+            return; // Nothing to hook one to.
+        }
+
         if (!_towBarAiming && TowBarInCharge is { } bar)
         {
             _active.Fleet.DetachTowBar(bar.Tow);

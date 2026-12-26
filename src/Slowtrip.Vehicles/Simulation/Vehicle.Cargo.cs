@@ -56,7 +56,7 @@ public sealed partial class Vehicle
 
         _loadsChanged = false;
         _weighedCargo = Cargo.Contents.Version;
-        var empty = Definition.Mass;
+        var empty = Definition.RunningMass;
         float goods = Cargo.Contents.Weight;
         var (center, half) = Definition.Cargo.Filled(Cargo.VolumeShare);
         var emptyCenter = Definition.Chassis.CenterOfMass;
@@ -105,7 +105,7 @@ public sealed partial class Vehicle
                 // Its valves hold the ride height, loaded or relieved: rate, pressure and load go together.
                 stiffer = damping = MathF.Max(laden / MathF.Max(empty, 1f), LeastPressure);
             }
-            else if ((Mass > Definition.Mass || added > 0f) && laden > empty)
+            else if ((Mass > Definition.RunningMass || added > 0f) && laden > empty)
             {
                 stiffer = laden / (empty + ((1f - Leveling) * (laden - empty)));
                 damping = MathF.Sqrt(stiffer * laden / MathF.Max(empty, 1f)); // Critical damping goes with √(rate × mass).
@@ -173,8 +173,8 @@ public sealed partial class Vehicle
         var forward = -CenterOfMass.Z;
         var toAxle = MathF.Min(MathF.Abs(Definition.Axles[0].Forward - forward), MathF.Abs(Definition.Axles[^1].Forward - forward));
         FullBraking = braking;
-        _tipThreshold = halfTrack / height;
-        RollTipAngle = MathF.Atan(_tipThreshold);
+        _tipThreshold = Definition.Cycle is { } cycle ? cycle.Cornering : halfTrack / height; // A rider leans.
+        RollTipAngle = Definition.Cycle != null ? FallenAngle : MathF.Atan(_tipThreshold);
         PitchTipAngle = MathF.Atan(toAxle / height);
         NominalWheelLoad = Mass * Gravity / Definition.WheelCount;
     }

@@ -71,7 +71,7 @@ public readonly record struct DynamicBodyDesc(
     Vector3 CenterOfMass,
     float Mass,
     Vector3 InertiaBoxSize,
-    float Friction);
+    float Friction, bool Thin = false);
 
 /// <summary>
 /// One Jolt physics scene: bodies, broad phase, job system. Owns every body it creates.
@@ -225,7 +225,7 @@ public sealed class PhysicsWorld : IDisposable
         var shapes = new BoxShape[boxes.Length];
         for (var i = 0; i < shapes.Length; i++)
         {
-            shapes[i] = new BoxShape(boxes[i].HalfExtents, 0.02f);
+            shapes[i] = new BoxShape(boxes[i].HalfExtents, MathF.Min(0.02f, MathF.Min(boxes[i].HalfExtents.X, MathF.Min(boxes[i].HalfExtents.Y, boxes[i].HalfExtents.Z)) * 0.9f)); // A bicycle's wheel is thinner.
         }
 
         var shape = Compound(boxes, shapes);
@@ -258,7 +258,8 @@ public sealed class PhysicsWorld : IDisposable
             Friction = desc.Friction,
             LinearDamping = 0f,
             AngularDamping = 0.05f,
-            MotionQuality = MotionQuality.LinearCast,
+            // Swept, a thin body takes its wheel boxes along, whatever they are meant to meet: a kerb would stop it dead.
+            MotionQuality = desc.Thin ? MotionQuality.Discrete : MotionQuality.LinearCast,
         };
         var body = _system.BodyInterface.CreateBody(creation);
         _system.BodyInterface.AddBody(body, Activation.Activate);

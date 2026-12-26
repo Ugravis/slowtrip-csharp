@@ -95,8 +95,11 @@ internal static unsafe class BlueprintOverlay
         var z = middle.Z + (end * half.Z);
         Utf8.TryWrite(buf, $"{size.X:F2} m", out n);
         Dimension(list, view, new Vector3(-half.X, 0f, z), new Vector3(half.X, 0f, z), new Vector3(0f, 0f, end * Far) + far, buf[..n], 0.5f + apart, alpha);
-        Utf8.TryWrite(buf, $"{axle.Track:F2} m", out n);
-        Dimension(list, view, new Vector3(-axle.Track * 0.5f, 0f, z), new Vector3(axle.Track * 0.5f, 0f, z), new Vector3(0f, 0f, end * Near) + near, buf[..n], 0.5f - apart, alpha);
+        if (axle.Track > 0f)
+        {
+            Utf8.TryWrite(buf, $"{axle.Track:F2} m", out n);
+            Dimension(list, view, new Vector3(-axle.Track * 0.5f, 0f, z), new Vector3(axle.Track * 0.5f, 0f, z), new Vector3(0f, 0f, end * Near) + near, buf[..n], 0.5f - apart, alpha);
+        }
 
         var corner = new Vector3(-side * half.X, 0f, z); // The other corner: clear of the rest.
         Utf8.TryWrite(buf, $"{size.Y:F2} m", out n);
@@ -280,6 +283,18 @@ internal static unsafe class BlueprintOverlay
         var written = 0;
         switch (part.Kind)
         {
+            case BlueprintPartKind.Cranks:
+                Utf8.TryWrite(buf, $"{d.Cycle!.Crank.Length * 1000f:F0} mm · {d.Cycle.Power:F0} W", out written);
+                break;
+            case BlueprintPartKind.Chain:
+                Utf8.TryWrite(buf, $"{d.Cycle!.Gears.Length} · {d.Cycle.Gears[0]:F2} – {d.Cycle.Gears[^1]:F2}", out written);
+                break;
+            case BlueprintPartKind.Handlebar:
+                Utf8.TryWrite(buf, $"{d.Cycle!.Handlebar.HalfWidth * 200f:F0} cm", out written);
+                break;
+            case BlueprintPartKind.Fork when d.Cycle!.Frame.SuspensionFork:
+                Utf8.TryWrite(buf, $"{d.Axles[0].Suspension.Travel * 1000f:F0} mm", out written);
+                break;
             case BlueprintPartKind.Engine:
                 Utf8.TryWrite(buf, $"{p.MaxTorque:F0} N·m · {p.PeakTorqueRpm:F0} rpm", out written);
                 break;

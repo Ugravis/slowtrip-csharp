@@ -34,6 +34,8 @@ public sealed class CockpitCameraLogic
     private const float LeftLeanEnd = 2.5f;
     private const float RightLeanStart = 1.2f;
     private const float RightLeanEnd = 2.7f;
+    private const float TiltUntil = 0.5f; // Head yaw from which HeadMount.Tilt fades...
+    private const float TiltGone = 1.5f; // ...and is gone.
     private const float DownLeanStart = 0.35f; // Head pitch, downwards.
     private const float DownLeanEnd = 1.1f;
 
@@ -96,7 +98,8 @@ public sealed class CockpitCameraLogic
         }
 
         var (sy, cy) = MathF.SinCos(HeadYaw);
-        var (sp, cp) = MathF.SinCos(HeadPitch);
+        var ahead = 1f - SmoothStep(TiltUntil, TiltGone, MathF.Abs(HeadYaw));
+        var (sp, cp) = MathF.SinCos(MathF.Max(HeadPitch + (head.Tilt * ahead), -MaxHeadPitchDown));
         var forward = new Vector3(-sy * cp, sp, -cy * cp); // Same convention as Camera.Forward.
         var up = new Vector3(sy * sp, cp, cy * sp); // Perpendicular to forward, no roll in the cab.
         camera.Near = NearPlane;

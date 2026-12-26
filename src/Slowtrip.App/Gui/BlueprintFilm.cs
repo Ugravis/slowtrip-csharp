@@ -50,6 +50,7 @@ internal sealed partial class BlueprintFilm(Hologram ground, Hologram smoke)
 
     private bool _free; // The camera may go under the ground.
     private BlueprintRide? _ride;
+    private CycleFilm? _cycle; // Of a bicycle, instead.
     private HologramMesh? _smokeMesh; // The same for every vehicle.
     private float _smokeShown; // Eased: with the exhaust, 0 to 1.
 
@@ -62,16 +63,22 @@ internal sealed partial class BlueprintFilm(Hologram ground, Hologram smoke)
     public bool Held { get; set; }
 
     /// <summary>Since its start, s.</summary>
-    public float Time => _ride?.Time ?? 0f;
+    public float Time => _cycle?.Ride.Time ?? _ride?.Time ?? 0f;
 
     /// <summary>s.</summary>
-    public float Duration => _ride?.Duration ?? 1f;
+    public float Duration => _cycle?.Ride.Duration ?? _ride?.Duration ?? 1f;
 
     /// <summary>How bright the lamps are now, 0 to 1.</summary>
     public float Lights { get; private set; }
 
-    /// <summary>Null when it is not playing.</summary>
-    public BlueprintRide? Ride => Playing ? _ride : null;
+    /// <summary>The star...</summary>
+    public RideBody Star => _cycle != null ? _cycle.Ride.Body : _blueprint!.Definition.Trailer == null ? _ride!.Driven : _ride!.Towed!;
+
+    /// <summary>...what tows it or what it tows, null for none...</summary>
+    public RideBody? Partner => _cycle != null || _ride!.Rig == null ? null : Star == _ride.Driven ? _ride.Towed : _ride.Driven;
+
+    /// <summary>...and what drives up onto the trailer, null for nothing.</summary>
+    public RideBody? Loaded => _cycle != null ? null : _ride!.Loaded;
 
     /// <summary>What shows now, instead of the user's choices.</summary>
     public BlueprintOptions Options { get; private set; }
@@ -83,6 +90,18 @@ internal sealed partial class BlueprintFilm(Hologram ground, Hologram smoke)
     /// <param name="load">Driven up onto the trailer, null for none.</param>
     public void Start(VehicleBlueprint blueprint, BlueprintRig? rig = null, VehicleBlueprint? load = null)
     {
+        if (blueprint.Definition.Cycle != null)
+        {
+            _cycle = _cycle?.Blueprint == blueprint ? _cycle : new CycleFilm(blueprint);
+            _cycle.Restart(ground);
+            _blueprint = null; // The ground is no longer its own.
+            Playing = ground.Visible = true;
+            Paused = Held = smoke.Visible = false;
+            LoadRaised = 0f;
+            return;
+        }
+
+        _cycle = null;
         if (_blueprint != blueprint || _rig != rig || _load != load)
         {
             (_blueprint, _rig, _load) = (blueprint, rig, load);
@@ -105,13 +124,29 @@ internal sealed partial class BlueprintFilm(Hologram ground, Hologram smoke)
     public void Stop() => Playing = ground.Visible = smoke.Visible = false;
 
     /// <summary>Goes to a moment, s; clamped to the film.</summary>
-    public void Seek(float time) => _ride!.Seek(time);
+    public void Seek(float time)
+    {
+        if (_cycle != null)
+        {
+            _cycle.Ride.Seek(time);
+            return;
+        }
+
+        _ride!.Seek(time);
+    }
 
     /// <summary>One frame on: the ride, the ground and the camera.</summary>
     /// <param name="center">Of the free part of the window...</param>
     /// <param name="region">...and its size.</param>
     public void Update(float dt, HologramView view, Vector2 center, Vector2 region, Vector2 window)
     {
+        if (_cycle != null)
+        {
+            _cycle.Update(Paused || Held ? 0f : dt, view, center, window, ground);
+            (Options, Lights) = (_cycle.Options, _cycle.Lights);
+            return;
+        }
+
         var ride = _ride!;
         if (!Paused && !Held)
         {
