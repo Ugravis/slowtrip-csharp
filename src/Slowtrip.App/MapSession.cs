@@ -197,6 +197,7 @@ public sealed class MapSession : IDisposable
         _targetBoxes = new OrientedBox[targets];
         _targetOwners = new int[targets];
         Pedestrian = new Pedestrian(new PedestrianSettings { Height = MannequinMesh.Height });
+        SetBounds();
 
         TerrainRenderer = new TerrainRenderer(gpu, Map.Terrain);
         var coneVertices = (Cones?.Bodies.Length ?? 0) * PropMeshBuilder.ConeVertexCount(ConeSegments);
@@ -568,6 +569,7 @@ public sealed class MapSession : IDisposable
         var vehicle = Fleet.Active;
         Fleet.Leave();
         var feet = vehicle.Body.Position + Vector3.Transform(vehicle.Definition.DriverExitPoint(ExitClearance), vehicle.Body.Rotation);
+        feet = Pedestrian.KeepIn(feet);
         feet.Y = _groundHeight(feet.X, feet.Z);
         PlaceOnFoot(feet);
     }
@@ -601,6 +603,7 @@ public sealed class MapSession : IDisposable
         Map.Regenerate(WithParking(settings));
         Physics.ClearStatic();
         BuildStatics();
+        SetBounds();
         Fleet.ResetToParking();
         ResetCones();
         if (OnFoot)
@@ -758,6 +761,15 @@ public sealed class MapSession : IDisposable
                 _boxes[b++] = OrientedBox.FromBody(position, rotation, walkway.Center, walkway.HalfExtents) with { Rotation = rotation * walkway.Rotation };
             }
         }
+    }
+
+    /// <summary>Vehicles that fall off the terrain come back, and the player on foot stops at its edge.</summary>
+    private void SetBounds()
+    {
+        const float WalkMargin = 0.5f; // m
+        var bounds = Terrain.Bounds;
+        Fleet.Bounds = bounds;
+        Pedestrian.Area = (bounds.Min + new Vector2(WalkMargin), bounds.Max - new Vector2(WalkMargin));
     }
 
     /// <summary>Collision of the terrain, the course's obstacles and the interactables, which are placed on that ground.</summary>

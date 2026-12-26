@@ -267,6 +267,7 @@ public enum TextId
     DeckNotWhole,
     StrappedNoStart,
     StrappedHandbrake,
+    NoticeRescued,
     HitchBall,
     HitchHook,
     HitchCombined,

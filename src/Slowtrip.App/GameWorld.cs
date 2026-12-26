@@ -196,6 +196,11 @@ public sealed unsafe partial class GameWorld : IDisposable
             RecordStats((float)SimStep);
         }
 
+        if (_rescueToast.Notice(_active.Fleet))
+        {
+            _player.OnVehicleChanged(); // Cameras jump with the vehicle.
+        }
+
         _player.UpdateCameras((float)_clock.Alpha, dt, _cameraMode == CameraMode.Player);
         if (_cameraMode == CameraMode.Fly)
         {
@@ -212,6 +217,7 @@ public sealed unsafe partial class GameWorld : IDisposable
     private readonly IgnitionToast _ignitionToast = new();
     private readonly TrailerToast _trailerToast = new();
     private readonly StrappedToast _strappedToast = new();
+    private readonly RescueToast _rescueToast = new();
     private float _frameTime; // s, last shown frame's.
 
     /// <summary>Scene buffers of the frame: vehicles, lights, debug lines. Also while paused.</summary>
@@ -757,6 +763,8 @@ public sealed unsafe partial class GameWorld : IDisposable
             bottom = _trailerToast.Draw(_active.Fleet, top);
             top = Under(bottom, top);
             bottom = _strappedToast.Draw(ActiveVehicle, top);
+            top = Under(bottom, top);
+            bottom = _rescueToast.Draw(top);
             _damageNotice.Draw(ActiveVehicle, _active.Repairs, Under(bottom, top));
             DrawWinchUi(camera);
         }
