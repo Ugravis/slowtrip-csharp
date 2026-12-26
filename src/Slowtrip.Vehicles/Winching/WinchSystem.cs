@@ -33,7 +33,8 @@ internal static class WinchSystem
             vehicle.WinchPulling = any && PullsItself(vehicles, vehicle);
             vehicle.WinchAnchoring = any && vehicle == driven && !vehicle.WinchPulling && ReelsIn(vehicles, vehicle);
             var towed = vehicle.Assist.Active;
-            vehicle.Assist = any && vehicle != driven && vehicle.TowedBy == null && TryGetTowing(vehicles, vehicle, out var towing) ? AssistFor(vehicle, towing, dt) : default;
+            vehicle.Assist = vehicle.TowBar is { } bar && bar.Towed == vehicle ? (vehicle != driven ? bar.Assist() : default)
+                : any && vehicle != driven && vehicle.TowedBy == null && TryGetTowing(vehicles, vehicle, out var towing) ? AssistFor(vehicle, towing, dt) : default;
             if (towed && !vehicle.Assist.Active && vehicle != driven && vehicle.TowedBy == null)
             {
                 vehicle.HandbrakeEngaged = true; // Unhooked with nobody at the wheel: it stays there.

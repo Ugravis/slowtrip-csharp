@@ -169,6 +169,7 @@ public sealed partial class Vehicle
 
         var dt = _stepTime;
         var pulled = Trailer != null ? _joint!.Impulse / Mass : Vector3.Zero; // By its trailer: no hit.
+        pulled += TowBar != null ? TowBar.ImpulseFrom(this) / Mass : Vector3.Zero; // Nor by a tow bar.
         var hit = Vector3.Distance(Body.LinearVelocity, _freeVelocity - pulled);
         if (hit > ImpactMeter.Fade * dt && _hitWorld!.TouchesMovable(Body, LightProp * Mass)) // Rare: only a hit asks.
         {

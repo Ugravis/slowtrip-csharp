@@ -4,6 +4,7 @@ using Slowtrip.Sim.Cargo;
 using Slowtrip.Sim.Terrain;
 using Slowtrip.Vehicles.Definitions;
 using Slowtrip.Vehicles.Interiors;
+using Slowtrip.Vehicles.Towing;
 using Slowtrip.Vehicles.Winching;
 
 namespace Slowtrip.Vehicles.Simulation;
@@ -48,6 +49,7 @@ public sealed partial class Vehicle
     private Quaternion _previousRotation;
     private readonly ColliderBox[] _colliders;
     private readonly ColliderBox[] _wheelColliders;
+    private ColliderBox[] _barColliders = [];
     private int _restSnapshots; // EndStep calls since the body fell asleep, capped at 2.
     private readonly PhysicsBody _wheelProxy; // Wheel boxes that push loose props: the wheels themselves are swept cylinders.
     private bool _wheelProxyMoving;
@@ -202,9 +204,19 @@ public sealed partial class Vehicle
         PushProps(dt);
         if (Interior.TakeSolidChange())
         {
-            PhysicsWorld.SetColliders(Body, [.. _colliders, .. Interior.SolidLeaves()], _wheelColliders);
+            RefreshColliders();
         }
     }
+
+    /// <summary>Boxes of the tow bar it is pulled by, in its space: they move with it. Empty without one. Allocates.</summary>
+    internal void SetBarColliders(ColliderBox[] boxes)
+    {
+        _barColliders = boxes;
+        RefreshColliders();
+    }
+
+    private void RefreshColliders() =>
+        PhysicsWorld.SetColliders(Body, [.. _colliders, .. Interior?.SolidLeaves() ?? [], .. _barColliders], _wheelColliders);
 
     /// <summary>Hinged leaves that stand open push loose props, which no door gives way to.</summary>
     private void PushProps(float dt)
@@ -277,7 +289,10 @@ public sealed partial class Vehicle
     /// <summary>In <see cref="VehicleDefinition.Winches"/> order; empty when none is fitted.</summary>
     public ReadOnlySpan<Winch> Winches => _winches;
 
-    /// <summary>Steering and braking of a vehicle nobody drives, while a cable pulls it. Set by <see cref="WinchSystem"/> every step.</summary>
+    /// <summary>The bar that tows it, or that it tows with; null for none.</summary>
+    public TowBar? TowBar { get; internal set; }
+
+    /// <summary>Steering and braking of a vehicle nobody drives, while a cable or a tow bar pulls it. Set by <see cref="WinchSystem"/> every step.</summary>
     public TowAssist Assist { get; internal set; }
 
     /// <summary>One of its winches is pulling it along: off the pedals, the brakes stay released. Set by <see cref="WinchSystem"/>.</summary>
