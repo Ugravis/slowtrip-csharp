@@ -528,6 +528,8 @@ public sealed class BlueprintPage : IDisposable
 
     private void Select(int index)
     {
+        _options.Turning = true;
+        _main.View.Look(HologramView.Default.X, HologramView.Default.Y, flat: false, snap: true);
         if (index != _selected || _attached >= 0)
         {
             Attach(-1);

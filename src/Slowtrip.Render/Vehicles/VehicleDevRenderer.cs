@@ -895,7 +895,7 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
         }
     }
 
-    internal static void AddAxle(ref PropMeshBuilder solid, ref PropMeshBuilder shell, VehicleDefinition d, int axleIndex, ReadOnlySpan<WheelPose> wheels, scoped ReadOnlySpan<WheelLayout> layout, Vector3 differentialColor, in Matrix4x4 world)
+    internal static void AddAxle(ref PropMeshBuilder solid, ref PropMeshBuilder shell, VehicleDefinition d, int axleIndex, ReadOnlySpan<WheelPose> wheels, scoped ReadOnlySpan<WheelLayout> layout, Vector3 differentialColor, in Matrix4x4 world, SpringTraces? traces = null)
     {
         var axle = d.Axles[axleIndex];
         ref readonly var left = ref wheels[axleIndex * 2];
@@ -903,7 +903,7 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
 
         if (axle.Suspension.IsBeam)
         {
-            AddSolidAxle(ref solid, ref shell, d, axleIndex, left, right, differentialColor, world);
+            AddSolidAxle(ref solid, ref shell, d, axleIndex, left, right, differentialColor, world, traces);
         }
         else if (axle.Suspension.Spring == SpringKind.RubberTorsion)
         {
@@ -911,8 +911,8 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
         }
         else
         {
-            AddIndependentCorner(ref solid, ref shell, d, axle, left, layout[axleIndex * 2].Side, world);
-            AddIndependentCorner(ref solid, ref shell, d, axle, right, layout[(axleIndex * 2) + 1].Side, world);
+            AddIndependentCorner(ref solid, ref shell, d, axle, left, layout[axleIndex * 2].Side, world, traces);
+            AddIndependentCorner(ref solid, ref shell, d, axle, right, layout[(axleIndex * 2) + 1].Side, world, traces);
             if (d.HasDifferential(axleIndex))
             {
                 var center = new Vector3(0f, axle.Wheel.Radius + UnderbodyPart.FrameDifferentialLift, left.Center.Z);
@@ -943,7 +943,7 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
     }
 
     /// <summary>Double wishbone: two arms from the rail to the wheel, a vertical coil spring from the lower arm to a tower.</summary>
-    private static void AddIndependentCorner(ref PropMeshBuilder solid, ref PropMeshBuilder shell, VehicleDefinition d, AxleDefinition axle, in WheelPose pose, float side, in Matrix4x4 world)
+    private static void AddIndependentCorner(ref PropMeshBuilder solid, ref PropMeshBuilder shell, VehicleDefinition d, AxleDefinition axle, in WheelPose pose, float side, in Matrix4x4 world, SpringTraces? traces = null)
     {
         var z = pose.Center.Z;
         var ballX = side * ((axle.Track * 0.5f) - (axle.Wheel.Width * 0.5f) - UnderbodyPart.BallJointInset); // Ball joints, just inboard of the wheel.
@@ -958,7 +958,7 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
 
         // The spring passes between the upper arm's legs.
         var seat = Vector3.Lerp(lowerPivot, lowerBall, (SpringX - pivot) / MathF.Abs(ballX - pivotX));
-        Coil(ref solid, seat, new Vector3(seat.X, d.SpringTop, z), 0.065f * scale, 7, world);
+        Coil(ref solid, seat, new Vector3(seat.X, d.SpringTop, z), 0.065f * scale, 7, world, traces);
     }
 
     private static void Arm(ref PropMeshBuilder shell, Vector3 ball, Vector3 pivotFront, Vector3 pivotRear, float scale, in Matrix4x4 world)
@@ -969,7 +969,7 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
     }
 
     /// <summary>Beam between the wheel hubs, round differential at its middle if it can be driven, springs at the spring seats.</summary>
-    private static void AddSolidAxle(ref PropMeshBuilder solid, ref PropMeshBuilder shell, VehicleDefinition d, int index, in WheelPose left, in WheelPose right, Vector3 differentialColor, in Matrix4x4 world)
+    private static void AddSolidAxle(ref PropMeshBuilder solid, ref PropMeshBuilder shell, VehicleDefinition d, int index, in WheelPose left, in WheelPose right, Vector3 differentialColor, in Matrix4x4 world, SpringTraces? traces = null)
     {
         var axle = d.Axles[index];
         var s = axle.Suspension;
@@ -1002,12 +1002,12 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
 
             if (s.Spring == SpringKind.Air)
             {
-                AirSpring(ref solid, Vector3.Transform(new Vector3(side * s.SpringTrack * 0.5f, 0f, 0f), beamLocal), frameY, rearward, world);
+                AirSpring(ref solid, Vector3.Transform(new Vector3(side * s.SpringTrack * 0.5f, 0f, 0f), beamLocal), frameY, rearward, world, traces);
                 continue;
             }
 
             var seat = Vector3.Transform(new Vector3(side * s.SpringTrack * 0.5f, 0.05f, 0f), beamLocal);
-            Coil(ref solid, seat, new Vector3(seat.X, d.SpringTop, seat.Z), 0.075f, 6, world);
+            Coil(ref solid, seat, new Vector3(seat.X, d.SpringTop, seat.Z), 0.075f, 6, world, traces);
 
             // Radius arm towards the middle of the vehicle.
             var armEnd = new Vector3(seat.X, frameY - 0.06f, seat.Z + rearward);
@@ -1178,7 +1178,7 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
     /// Air spring: an arm from a hanger on the frame, <paramref name="towardsPivot"/> along Z, passes under the axle and holds
     /// a rubber bag up against the rail. The bag is as tall as the axle leaves it. <paramref name="axle"/>: point on the axle's axis.
     /// </summary>
-    private static void AirSpring(ref PropMeshBuilder solid, Vector3 axle, float frameY, float towardsPivot, in Matrix4x4 world)
+    private static void AirSpring(ref PropMeshBuilder solid, Vector3 axle, float frameY, float towardsPivot, in Matrix4x4 world, SpringTraces? traces)
     {
         const float ArmLength = 0.55f;
         var pivot = new Vector3(axle.X, MathF.Min(axle.Y, frameY - 0.1f), axle.Z + (towardsPivot * ArmLength));
@@ -1192,6 +1192,7 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
 
         // Two folds, that flatten together.
         var top = foot with { Y = MathF.Max(frameY, foot.Y + 0.05f) };
+        traces?.Add(Vector3.Transform(foot, world), Vector3.Transform(top, world), UnderbodyPart.AirBagRadius, 0);
         var waist = (foot + top) * 0.5f;
         var gap = new Vector3(0f, (top.Y - foot.Y) * 0.04f, 0f);
         solid.AddRod(Vector3.Transform(foot, world), Vector3.Transform(waist - gap, world), UnderbodyPart.AirBagRadius, BagSides, RubberColor);
@@ -1207,7 +1208,7 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
     }
 
     /// <summary>Coil spring swept as a tube, from <paramref name="seat"/> up to a mount block at <paramref name="top"/> (vehicle space).</summary>
-    private static void Coil(ref PropMeshBuilder solid, Vector3 seat, Vector3 top, float radius, int turns, in Matrix4x4 world)
+    private static void Coil(ref PropMeshBuilder solid, Vector3 seat, Vector3 top, float radius, int turns, in Matrix4x4 world, SpringTraces? traces)
     {
         var a = Vector3.Transform(seat, world);
         var b = Vector3.Transform(top, world);
@@ -1218,6 +1219,7 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
             return;
         }
 
+        traces?.Add(a, b, radius, turns);
         var dir = axis / length;
         var u = Vector3.Normalize(Vector3.Cross(dir, MathF.Abs(dir.Y) < 0.9f ? Vector3.UnitY : Vector3.UnitX));
         var v = Vector3.Cross(dir, u);

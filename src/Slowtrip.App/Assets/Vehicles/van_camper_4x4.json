@@ -55,9 +55,10 @@
     "head": { "offset": 0.76, "height": 1.03, "forward": 3.165, "width": 0.3, "faceHeight": 0.18 },
     "tail": { "offset": 0.9, "height": 1.08, "forward": -3.805, "width": 0.14, "faceHeight": 0.34 }
   },
+  "hitches": [{ "kind": "Combined", "height": 0.6, "forward": -3.93 }],
   "towPoints": [
     { "side": "Front", "height": 0.6, "forward": 3.165 },
-    { "side": "Rear", "height": 0.6, "forward": -3.805 },
+    { "side": "Rear", "height": 0.82, "forward": -3.805 },
     { "side": "Left", "offset": -1.01, "height": 0.6, "forward": 1.2 },
     { "side": "Right", "offset": 1.01, "height": 0.6, "forward": 1.2 }
   ],

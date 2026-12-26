@@ -75,7 +75,7 @@ public static class BlueprintColors
         BlueprintPartKind.Deck => 0.04f,
         BlueprintPartKind.Ramp => 0.10f,
         BlueprintPartKind.CenterOfMass => 0.45f,
-        BlueprintPartKind.Suspension => 0.05f, // Stacked leaves add up.
+        BlueprintPartKind.Suspension => 0.12f, // Stacked leaves add up.
         BlueprintPartKind.Door => 0.05f,
         >= BlueprintPartKind.Bed => 0.09f,
         BlueprintPartKind.AxleBeam or BlueprintPartKind.Seat => 0.12f,
