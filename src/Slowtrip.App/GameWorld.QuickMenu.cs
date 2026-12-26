@@ -131,11 +131,22 @@ public sealed unsafe partial class GameWorld
         else
         {
             AddDeckOptions(ref content);
+            AddTowBarOptions(ref content);
             content.Add(QuickAction.Fly);
             content.Add(QuickAction.NextVehicle);
         }
 
         return content;
+    }
+
+    private void AddTowBarOptions(ref QuickMenuContent content)
+    {
+        var bar = _towBarAiming ? null : TowBarInCharge;
+        content.Add(QuickAction.TowBar, _towBarAiming || bar != null);
+        if (AtTheWheel && OthersBraked is { } braked) // On foot, Shift+P only.
+        {
+            content.Add(QuickAction.OtherHandbrake, braked);
+        }
     }
 
     private void AddDeckOptions(ref QuickMenuContent content)
@@ -225,6 +236,7 @@ public sealed unsafe partial class GameWorld
             content.Add(QuickAction.Winch, _winchPanel.IsOpen);
         }
 
+        AddTowBarOptions(ref content);
         content.Add(QuickAction.View);
         content.Add(QuickAction.Recover);
         content.Add(QuickAction.Exit);
@@ -252,6 +264,14 @@ public sealed unsafe partial class GameWorld
         else if (action == QuickAction.Winch)
         {
             ToggleWinches();
+        }
+        else if (action == QuickAction.TowBar)
+        {
+            ToggleTowBar();
+        }
+        else if (action == QuickAction.OtherHandbrake)
+        {
+            ToggleOtherHandbrakes();
         }
         else if (action == QuickAction.GetIn && _cameraMode == CameraMode.Player)
         {

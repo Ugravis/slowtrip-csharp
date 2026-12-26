@@ -299,10 +299,11 @@ public sealed unsafe partial class GameWorld
         return true;
     }
 
-    private void PrepareCables(float alpha) => _cables.Build(_active.Fleet.All, _active.Physics, alpha);
+    private void PrepareCables(float alpha) => _cables.Build(_active.Fleet.All, _active.Fleet.TowBars, _active.Physics, alpha);
 
     /// <summary>Anchor marks, then the panel, whose buttons act like their keys, then the cables of other vehicles.</summary>
-    private void DrawWinchUi(in Camera camera)
+    /// <param name="bottom">Screen y the panels stand on.</param>
+    private void DrawWinchUi(in Camera camera, float bottom)
     {
         SyncWinchPanel();
         var winches = OwnWinches;
@@ -333,7 +334,6 @@ public sealed unsafe partial class GameWorld
             }
         }
 
-        var bottom = VehicleHud.Top;
         var own = _winchPanel.IsOpen;
         if (own)
         {

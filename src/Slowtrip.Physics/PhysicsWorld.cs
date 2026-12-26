@@ -348,12 +348,32 @@ public sealed class PhysicsWorld : IDisposable
         settings.SetLimitedAxis(SixDOFConstraintAxis.RotationX, -desc.MaxYaw, desc.MaxYaw);
         settings.SetLimitedAxis(SixDOFConstraintAxis.RotationY, -desc.MaxRoll, desc.MaxRoll);
         settings.SetLimitedAxis(SixDOFConstraintAxis.RotationZ, -desc.MaxPitch, desc.MaxPitch);
-        var constraint = (SixDOFConstraint)settings.CreateConstraint(a.Handle, b.Handle);
-        _system.AddConstraint(constraint);
-        var joint = new PhysicsJoint(constraint, a, b);
+        return Add(new PhysicsJoint((SixDOFConstraint)settings.CreateConstraint(a.Handle, b.Handle), a, b));
+    }
+
+    /// <summary>
+    /// Joins two dynamic bodies with a massless rigid rod, free to turn at both ends: it keeps <paramref name="length"/> metres between
+    /// a point of each, in body space. They still collide. Allocates.
+    /// </summary>
+    public PhysicsJoint CreateRod(PhysicsBody a, PhysicsBody b, Vector3 pointA, Vector3 pointB, float length)
+    {
+        var settings = new DistanceConstraintSettings
+        {
+            Space = ConstraintSpace.LocalToBodyCOM,
+            Point1 = pointA - a.LocalCenterOfMass,
+            Point2 = pointB - b.LocalCenterOfMass,
+            MinDistance = length,
+            MaxDistance = length,
+        };
+        return Add(new PhysicsJoint((DistanceConstraint)settings.CreateConstraint(a.Handle, b.Handle), a, b, pointA, pointB));
+    }
+
+    private PhysicsJoint Add(PhysicsJoint joint)
+    {
+        _system.AddConstraint(joint.Constraint);
         _joints.Add(joint);
-        a.Joints.Add(joint);
-        b.Joints.Add(joint);
+        joint.A.Joints.Add(joint);
+        joint.B.Joints.Add(joint);
         return joint;
     }
 

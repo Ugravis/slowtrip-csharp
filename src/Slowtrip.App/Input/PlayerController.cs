@@ -4,6 +4,7 @@ using Slowtrip.Gameplay.Characters;
 using Slowtrip.Gameplay.Interaction;
 using Slowtrip.Input;
 using Slowtrip.Render;
+using Slowtrip.Vehicles.Definitions;
 using Slowtrip.Vehicles.Interiors;
 using Slowtrip.Vehicles.Simulation;
 using static SDL.SDL3;
@@ -19,7 +20,7 @@ public enum VehicleView
     /// <summary>First person, from the driver's eyes: <see cref="CockpitCameraLogic"/>.</summary>
     Cockpit,
 
-    /// <summary>Third person around the last axle, or behind the trailer, to place the tail. Long vehicles and those with a trailer only, until the driver changes vehicle or gets out.</summary>
+    /// <summary>Third person around the last axle, or behind the trailer or the vehicle on a tow bar, to place the tail. Long vehicles and those that tow only, until the driver changes vehicle or gets out.</summary>
     Rear,
 }
 
@@ -90,7 +91,10 @@ public sealed unsafe class PlayerController
 
     private Vehicle Vehicle => _session.Fleet.Active;
 
-    private bool HasRearView => Vehicle.Trailer != null || Vehicle.Definition.Chassis.Length >= LongVehicle;
+    /// <summary>The vehicle it pulls on a tow bar; null for none.</summary>
+    private Vehicle? OnBar => Vehicle.TowBar is { } bar && bar.Tow == Vehicle ? bar.Towed : null;
+
+    private bool HasRearView => Vehicle.Trailer != null || OnBar != null || Vehicle.Definition.Chassis.Length >= LongVehicle;
 
     /// <summary>Follows another map: its vehicles, its player.</summary>
     public void Bind(MapSession session)
@@ -379,20 +383,26 @@ public sealed unsafe class PlayerController
         var target = position;
         var facing = rotation;
         var least = MathF.Max(Vehicle.Definition.Chassis.Length - PickupLength, 0f);
-        var setback = least + (Vehicle.Trailer is { } towed ? TrailerShare * towed.Definition.Trailer!.OverallLength(towed.Definition.Chassis) : 0f);
+        var setback = least + (Vehicle.Trailer is { } towed ? TrailerShare * towed.Definition.Trailer!.OverallLength(towed.Definition.Chassis)
+            : OnBar is { } pulled ? TrailerShare * pulled.Definition.Chassis.Length : 0f);
         if (View == VehicleView.Rear)
         {
-            var last = Vehicle.Trailer ?? Vehicle;
+            var tailFirst = OnBar != null && Vehicle.TowBar!.End == VehicleSide.Rear; // Its nose is then the far end.
+            var last = (OnBar is { } onBar ? (tailFirst ? onBar : onBar.Trailer ?? onBar) : Vehicle.Trailer) ?? Vehicle;
             last.InterpolateBody(alpha, out target, out facing);
-            target += Vector3.Transform(new Vector3(0f, 0f, -last.Definition.Axles[^1].Forward), facing);
-            setback = least = MathF.Max(last.Definition.Axles[^1].Forward - last.Definition.Chassis.BodyForward + (last.Definition.Chassis.Length * 0.5f), 0f); // Its overhang.
+            var c = last.Definition.Chassis;
+            var axle = last.Definition.Axles[tailFirst ? 0 : ^1].Forward;
+            target += Vector3.Transform(new Vector3(0f, 0f, -axle), facing);
+            var end = tailFirst ? c.BodyForward + (c.Length * 0.5f) - axle : axle - c.BodyForward + (c.Length * 0.5f);
+            setback = least = MathF.Max(end, 0f); // Its overhang.
+            facing = tailFirst ? facing * Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI) : facing;
             Avoid(last, alpha, over: false);
             if (last != Vehicle)
             {
                 Avoid(Vehicle, alpha, over: false);
             }
         }
-        else if (Vehicle.Trailer is { } behind)
+        else if ((Vehicle.Trailer ?? OnBar) is { } behind)
         {
             Avoid(behind, alpha, over: true);
         }

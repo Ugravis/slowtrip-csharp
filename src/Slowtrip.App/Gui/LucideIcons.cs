@@ -111,6 +111,9 @@ public static unsafe class LucideIcons
     /// <summary>Gauge: tire pressure.</summary>
     public static ReadOnlySpan<byte> Gauge => "\uE1BF"u8;
 
+    /// <summary>Equilateral triangle (triangle): tow bar.</summary>
+    public static ReadOnlySpan<byte> Triangle => "\uE192"u8;
+
     /// <summary>Exclamation mark in a triangle (triangle-alert): damage.</summary>
     public static ReadOnlySpan<byte> TriangleAlert => "\uE193"u8;
 

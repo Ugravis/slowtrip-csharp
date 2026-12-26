@@ -61,6 +61,18 @@ public static class AnchorMarkers
         }
     }
 
+    /// <summary>Outline of a triangle in the scene, seen through everything, as thick as bars <paramref name="width"/> metres across.</summary>
+    public static void DrawTriangle(in Camera camera, Vector3 a, Vector3 b, Vector3 c, float width)
+    {
+        var viewport = ImGui.GetIO().DisplaySize;
+        var distance = MathF.Max(Vector3.Distance(camera.Position, (a + b + c) / 3f), camera.Near);
+        var pixels = MathF.Max(width * viewport.Y / (2f * MathF.Tan(camera.FovY * 0.5f) * distance), UiTheme.Scaled(LineWidth));
+        if (camera.Project(a, viewport, out var p) && camera.Project(b, viewport, out var q) && camera.Project(c, viewport, out var r))
+        {
+            ImGui.GetBackgroundDrawList().AddTriangle(p, q, r, White | (LineAlpha << 24), pixels);
+        }
+    }
+
     /// <summary>Straight line from the winch to an anchor on screen, through everything.</summary>
     public static void DrawLine(in Camera camera, Vector3 winch, Vector3 anchor)
     {

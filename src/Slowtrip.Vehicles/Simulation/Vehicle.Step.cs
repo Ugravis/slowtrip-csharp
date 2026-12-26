@@ -224,7 +224,8 @@ public sealed partial class Vehicle
 
     private bool WantsToMove() =>
         Controls.Drive != 0f || (Assist.Active ? _steer != SteerTarget : Controls.Steer != 0f || _steer != 0f) || (EngineRunning && !HandbrakeEngaged)
-        || TirePressure != _tirePressureTarget || EngineSettling || Trailer is { Body.IsActive: true } || TowedBy is { Body.IsActive: true };
+        || TirePressure != _tirePressureTarget || EngineSettling || Trailer is { Body.IsActive: true } || TowedBy is { Body.IsActive: true }
+        || TowBar?.Other(this) is { Body.IsActive: true };
 
     /// <summary>The engine is still coming down to idle, or to a stop: a sleeping vehicle would freeze its speed there.</summary>
     private bool EngineSettling => _powertrain.EngineRpm > (EngineRunning ? Definition.Powertrain.IdleRpm + 1f : 0f);

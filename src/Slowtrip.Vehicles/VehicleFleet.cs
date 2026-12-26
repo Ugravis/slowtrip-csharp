@@ -320,6 +320,11 @@ public sealed partial class VehicleFleet
     {
         WatchFalls(dt);
         PrepareDecks(dt);
+        foreach (var bar in TowBars)
+        {
+            bar.Settle(dt);
+        }
+
         WinchSystem.Step(_world, _all, Driving ? Active : null, dt);
         _coupler.Step(_world, dt);
         foreach (var vehicle in _all) // Trailers last: they follow what tows them.
@@ -328,6 +333,11 @@ public sealed partial class VehicleFleet
         }
 
         _world.Step(dt);
+        foreach (var bar in TowBars)
+        {
+            bar.Measure(dt);
+        }
+
         foreach (var vehicle in _all)
         {
             vehicle.EndStep();
@@ -443,8 +453,12 @@ public sealed partial class VehicleFleet
         static bool IsAgainst(Vehicle vehicle, Vehicle deck) => vehicle != deck && vehicle.StrappedTo == null && vehicle.Scope.Platforms && vehicle.IsWithin(0.5f, deck);
     }
 
-    /// <summary>Unhooks the vehicle's own cables, and those of others hooked to it. Moving a vehicle by hand does it first.</summary>
-    public void ReleaseCables(Vehicle vehicle) => WinchSystem.Release(_all, vehicle);
+    /// <summary>Unhooks the vehicle's own cables, those of others hooked to it, and its tow bar. Moving a vehicle by hand does it first.</summary>
+    public void ReleaseCables(Vehicle vehicle)
+    {
+        WinchSystem.Release(_all, vehicle);
+        DetachTowBar(vehicle);
+    }
 
     /// <summary>Moves a vehicle, and its trailer straight behind it, still attached.</summary>
     private void Move(Vehicle vehicle, Vector3 position, Quaternion rotation, float lift, bool drop)

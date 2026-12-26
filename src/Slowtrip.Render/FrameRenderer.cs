@@ -74,7 +74,7 @@ public sealed unsafe class FrameRenderer : IDisposable
     /// <summary>Dynamic lights of the next frame; refill every frame (e.g. <see cref="VehicleDevRenderer.Build"/>).</summary>
     public ref SceneLights Lights => ref _lights;
 
-    /// <summary>Winch cables, drawn with the vehicles; null for none.</summary>
+    /// <summary>Winch cables and tow bars, drawn with the vehicles; null for none.</summary>
     public CableRenderer? Cables { get; set; }
 
     /// <summary>Sun and sky light of the next frames.</summary>

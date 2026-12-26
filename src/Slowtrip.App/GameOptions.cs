@@ -39,6 +39,9 @@ public sealed record GameOptions(MapKind Map, ulong Seed)
     /// <summary>Id of a trailer to start with, attached to that vehicle or to the first that can tow it (benchmarks, dev).</summary>
     public string? StartWithTrailer { get; init; }
 
+    /// <summary>Id of a vehicle to start with behind that one, on a tow bar (benchmarks, dev).</summary>
+    public string? StartWithTowBar { get; init; }
+
     /// <summary>Ids of vehicles strapped on that trailer, from its front (benchmarks, dev).</summary>
     public string[] StartLoaded { get; init; } = [];
 
