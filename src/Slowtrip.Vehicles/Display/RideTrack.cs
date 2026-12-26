@@ -29,13 +29,22 @@ public sealed class RideTrack
     private const float MogulsTo = 53f;
     private const float Lane = 2.4f; // Half of it, units: flat across, but for the moguls.
 
+    private const float TowedMoguls = 0.3f; // Share of their height, with a trailer...
+    private const float TowedDrop = 0.55f; // ...and of the drop after the ramp.
+    private const float LevelTo = 6f; // With a trailer, level from the end of a round to there, units...
+    private const float LevelFrom = 108f;
+    private const float LevelFade = 7f;
+
+    private readonly bool _towing;
     private readonly float _travel;
     private readonly float _mogulLength; // m.
     private readonly float _ramp; // m high.
 
-    public RideTrack(VehicleDefinition definition)
+    /// <param name="towing">With a trailer: gentler, without the hill, and level where it starts.</param>
+    public RideTrack(VehicleDefinition definition, bool towing = false)
     {
-        FirstLap = definition.Winches.Any(w => w.Side == VehicleSide.Front) ? HillLap : Lap;
+        _towing = towing;
+        FirstLap = !towing && definition.Winches.Any(w => w.Side == VehicleSide.Front) ? HillLap : Lap;
         Scale = Math.Clamp(definition.Wheelbase / 3.2f, 0.8f, 2.1f);
         var travel = float.MaxValue;
         foreach (var axle in definition.Axles)
@@ -45,7 +54,7 @@ public sealed class RideTrack
 
         _travel = MathF.Min(travel, 0.35f);
         _mogulLength = 2f * definition.Wheelbase; // One end up on the left while the other is on the right.
-        _ramp = 0.85f * Scale;
+        _ramp = (towing ? 0.45f : 0.85f) * Scale;
     }
 
     /// <summary>Metres per unit of length.</summary>
@@ -73,6 +82,11 @@ public sealed class RideTrack
         n -= first ? 0f : FirstLap;
         var turn = MathF.Tau * n / Lap;
         var calm = 1f - Window(n, 56f, 62f, 84f, 92f); // Flat round the jump...
+        if (_towing)
+        {
+            calm *= first ? Smooth((n - LevelTo) / LevelFade) : 1f - Smooth((n - LevelFrom + LevelFade) / LevelFade);
+        }
+
         var hill = 0f;
         if (first && HasHill)
         {
@@ -83,11 +97,12 @@ public sealed class RideTrack
         var height = calm * _travel * ((0.45f * MathF.Sin(turn * 9f)) + (0.7f * MathF.Sin((turn * 3f) + 1f))) + hill;
 
         var moguls = Window(n, MogulsFrom, MogulsFrom + 4f, MogulsTo - 4f, MogulsTo);
-        height += moguls > 0f ? moguls * _travel * 0.85f * MathF.Tanh(x * 2f) * MathF.Sin(MathF.Tau * n * Scale / _mogulLength) : 0f;
+        height += moguls > 0f ? moguls * _travel * (_towing ? TowedMoguls * 0.85f : 0.85f) * MathF.Tanh(x * 2f) * MathF.Sin(MathF.Tau * n * Scale / _mogulLength) : 0f;
 
         var ramp = (n - (Lip - RampLength)) / RampLength;
         height += ramp is > 0f and <= 1f ? _ramp * ramp * ramp : 0f;
-        height += n <= Lip ? Plateau * Scale * Smooth((n - 54f) / 10f) : LandingSlope * Scale * (1f - Smooth((n - Lip) / 13f));
+        var drop = _towing ? TowedDrop * Scale : Scale;
+        height += n <= Lip ? Plateau * drop * Smooth((n - 54f) / 10f) : LandingSlope * drop * (1f - Smooth((n - Lip) / 13f));
 
         var bank = MathF.Max((MathF.Abs(x) / Scale) - Lane, 0f);
         return bank == 0f ? height : height + (bank * bank * Scale * (0.07f + (0.035f * MathF.Sin((turn * 6f) + (MathF.Sign(x) * 1.7f)))));

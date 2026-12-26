@@ -56,6 +56,47 @@ public sealed record DeckDefinition
         return [.. boxes];
     }
 
+    private const float RampSink = 0.02f; // m between the floor's underside and a ramp under it.
+
+    /// <summary>A ramp in vehicle space. <paramref name="side"/>: 0 left, 1 right.</summary>
+    /// <param name="slid">Out of its slot under the floor, 0 to 1.</param>
+    /// <param name="hooked">Its near end raised onto its hinge, 0 to 1.</param>
+    /// <param name="angle">See <see cref="Board"/>.</param>
+    public ColliderBox Ramp(ChassisDefinition chassis, int side, float slid, float hooked, float angle) =>
+        Board(RampEnd(chassis, side, slid, hooked), angle, Ramps.Length, Ramps.Width, Ramps.Thickness);
+
+    /// <summary>Middle of the hinge of a ramp, in vehicle space.</summary>
+    public Vector3 RampHinge(ChassisDefinition chassis, int side) =>
+        new((side == 0 ? -1f : 1f) * Ramps.Offset, chassis.BeltHeight, -chassis.BodyForward + (chassis.Length * 0.5f));
+
+    /// <summary>Where the near end of a ramp is: on its hinge, or on its way there from its slot under the floor.</summary>
+    public Vector3 RampEnd(ChassisDefinition chassis, int side, float slid, float hooked)
+    {
+        var end = RampHinge(chassis, side);
+        if (Ramps.Stow == RampStow.Under)
+        {
+            var sunk = chassis.BeltHeight - chassis.CollisionBottom - Ramps.Thickness - RampSink;
+            end += new Vector3(0f, -sunk * (1f - hooked), -Ramps.Length * (1f - slid));
+        }
+
+        return end;
+    }
+
+    /// <summary>Angle of a ramp whose far end is on level ground under the trailer.</summary>
+    public float RampDown(ChassisDefinition chassis) => -MathF.Asin(MathF.Min(chassis.BeltHeight / Ramps.Length, 1f));
+
+    /// <summary>Length of the ramps up to the neck.</summary>
+    public float NeckRampReach(ChassisDefinition chassis) =>
+        MathF.Sqrt((NeckRampLength * NeckRampLength) + MathF.Pow(chassis.Neck!.Top - chassis.BeltHeight, 2f));
+
+    /// <summary>Angle of the ramps up to the neck, down: their far end lies on the floor, all its thickness over it.</summary>
+    public float NeckRampDown(ChassisDefinition chassis) =>
+        -MathF.Asin((chassis.Neck!.Top - chassis.BeltHeight - Ramps.Thickness) / NeckRampReach(chassis));
+
+    /// <summary>One of the ramps up to the neck, in vehicle space. <paramref name="side"/>: 0 left, 1 right.</summary>
+    public ColliderBox NeckRamp(ChassisDefinition chassis, int side, float angle) =>
+        Board(new Vector3((side == 0 ? -1f : 1f) * Ramps.Offset, chassis.Neck!.Top, -chassis.Neck.RearForward(chassis)), angle, NeckRampReach(chassis), Ramps.Width, Ramps.Thickness);
+
     /// <summary>
     /// A board hinged at <paramref name="hinge"/>, the front end of its upper face when it lies level to the rear.
     /// </summary>

@@ -12,14 +12,14 @@ internal static unsafe class BlueprintFilterBar
 
     private static readonly (TextId Title, BlueprintTraits[] Traits)[] Groups =
     [
-        (TextId.BlueprintCategory, [BlueprintTraits.Car, BlueprintTraits.OffRoad, BlueprintTraits.Truck]),
+        (TextId.BlueprintCategory, [BlueprintTraits.Car, BlueprintTraits.OffRoad, BlueprintTraits.Van, BlueprintTraits.Truck, BlueprintTraits.Tractor, BlueprintTraits.Trailer]),
         (TextId.BlueprintMass, [BlueprintTraits.Light, BlueprintTraits.Heavy]),
         (TextId.BlueprintLayerDrivetrain, [BlueprintTraits.TwoWheel, BlueprintTraits.FourWheel, BlueprintTraits.DiffLock, BlueprintTraits.LowRange]),
         (TextId.BlueprintPartSuspension, [BlueprintTraits.Independent, BlueprintTraits.SolidAxle, BlueprintTraits.Bogie]),
         (TextId.BlueprintLayerEngine, [BlueprintTraits.Longitudinal, BlueprintTraits.Transverse, BlueprintTraits.Mid]),
         (TextId.BlueprintStructure, [BlueprintTraits.Unibody, BlueprintTraits.Ladder]),
         (TextId.BlueprintAxles, [BlueprintTraits.TwoAxles, BlueprintTraits.ThreeAxles, BlueprintTraits.ManyAxles]),
-        (TextId.BlueprintLayerEquipment, [BlueprintTraits.Winch, BlueprintTraits.RearSteer]),
+        (TextId.BlueprintLayerEquipment, [BlueprintTraits.Winch, BlueprintTraits.Hitch, BlueprintTraits.RearSteer, BlueprintTraits.Furnished, BlueprintTraits.Carrier]),
     ];
 
     private static readonly (TextId Name, BlueprintSort Sort)[] Sorts =
@@ -93,6 +93,8 @@ internal static unsafe class BlueprintFilterBar
         Quick(filter, BlueprintTraits.Winch, 1);
         Quick(filter, BlueprintTraits.OffRoad, 0);
         Quick(filter, BlueprintTraits.Truck, 1);
+        Quick(filter, BlueprintTraits.Hitch, 0);
+        Quick(filter, BlueprintTraits.Trailer, 1);
 
         if (BeginPanel(Panel.Filters, "###blueprint-filters"u8, underFilters, FiltersWidth))
         {

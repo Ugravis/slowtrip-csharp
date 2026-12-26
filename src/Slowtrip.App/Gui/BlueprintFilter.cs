@@ -34,6 +34,14 @@ internal enum BlueprintTraits : uint
     ManyAxles = 1 << 19,
     Winch = 1 << 20,
     RearSteer = 1 << 21,
+    Van = 1 << 22,
+    Tractor = 1 << 23,
+    Trailer = 1 << 24,
+    Hitch = 1 << 25,
+    Furnished = 1 << 26,
+
+    /// <summary>It carries vehicles.</summary>
+    Carrier = 1 << 27,
 }
 
 /// <summary>What the list is sorted by.</summary>
@@ -50,11 +58,10 @@ internal enum BlueprintSort
 /// <summary>Which vehicles of the list show, and in what order: words of their name, their traits, a sort. Allocation-free after construction.</summary>
 internal sealed class BlueprintFilter
 {
-
     /// <summary>Traits by what they are about: any of those picked in a group, in every group.</summary>
     private static readonly BlueprintTraits[] Groups =
     [
-        BlueprintTraits.Car | BlueprintTraits.OffRoad | BlueprintTraits.Truck,
+        BlueprintTraits.Car | BlueprintTraits.OffRoad | BlueprintTraits.Van | BlueprintTraits.Truck | BlueprintTraits.Tractor | BlueprintTraits.Trailer,
         BlueprintTraits.Light | BlueprintTraits.Heavy,
         BlueprintTraits.TwoWheel | BlueprintTraits.FourWheel,
         BlueprintTraits.DiffLock,
@@ -65,6 +72,9 @@ internal sealed class BlueprintFilter
         BlueprintTraits.TwoAxles | BlueprintTraits.ThreeAxles | BlueprintTraits.ManyAxles,
         BlueprintTraits.Winch,
         BlueprintTraits.RearSteer,
+        BlueprintTraits.Hitch,
+        BlueprintTraits.Furnished,
+        BlueprintTraits.Carrier,
     ];
 
     private readonly VehicleCatalog _catalog;
@@ -77,14 +87,14 @@ internal sealed class BlueprintFilter
     public BlueprintFilter(VehicleCatalog catalog)
     {
         _catalog = catalog;
-        var count = catalog.Definitions.Length;
+        var count = catalog.All.Length;
         _traits = new BlueprintTraits[count];
         _clearances = new float[count];
         _order = new int[count];
         for (var i = 0; i < count; i++)
         {
-            _traits[i] = TraitsOf(catalog.Definitions[i]);
-            _clearances[i] = new VehicleBlueprint(catalog.Definitions[i]).Clearance;
+            _traits[i] = TraitsOf(catalog.All[i]);
+            _clearances[i] = new VehicleBlueprint(catalog.All[i]).Clearance;
             Present |= _traits[i];
         }
 
@@ -100,7 +110,7 @@ internal sealed class BlueprintFilter
     /// <summary>Traits some vehicle has: the others are not worth offering.</summary>
     public BlueprintTraits Present { get; }
 
-    /// <summary>Every vehicle, sorted, whether it shows or not.</summary>
+    /// <summary>Every vehicle, then every trailer, sorted, whether it shows or not.</summary>
     public ReadOnlySpan<int> Order => _order;
 
     public int PickedCount => BitOperations.PopCount((uint)Picked);
@@ -142,6 +152,8 @@ internal sealed class BlueprintFilter
         Sort = BlueprintSort.Mass;
     }
 
+    public bool IsTrailer(int vehicle) => _catalog.All[vehicle].Trailer != null;
+
     public bool Accepts(int vehicle)
     {
         foreach (var group in Groups)
@@ -158,22 +170,21 @@ internal sealed class BlueprintFilter
 
     internal static BlueprintTraits TraitsOf(VehicleDefinition d)
     {
-        var heavy = d.Mass >= VehicleDefinition.HeavyMass;
-        var ladder = d.Chassis.LadderFrame;
-        var traits = heavy ? BlueprintTraits.Truck | BlueprintTraits.Heavy : BlueprintTraits.Light | (ladder ? BlueprintTraits.OffRoad : BlueprintTraits.Car);
-        traits |= ladder ? BlueprintTraits.Ladder : BlueprintTraits.Unibody;
-        traits |= d.Driveline.FourWheelDrive ? BlueprintTraits.FourWheel : BlueprintTraits.TwoWheel;
-        traits |= d.Driveline.DiffLocks ? BlueprintTraits.DiffLock : 0;
-        traits |= d.Driveline.LowRangeRatio > 0f ? BlueprintTraits.LowRange : 0;
-        traits |= d.Driveline.RearSteer != null ? BlueprintTraits.RearSteer : 0;
-        traits |= d.Winches.Length > 0 ? BlueprintTraits.Winch : 0;
-        traits |= d.Axles.Length switch { 2 => BlueprintTraits.TwoAxles, 3 => BlueprintTraits.ThreeAxles, _ => BlueprintTraits.ManyAxles };
-        traits |= d.Engine.Layout switch
+        var traits = d.Mass >= VehicleDefinition.HeavyMass ? BlueprintTraits.Heavy : BlueprintTraits.Light;
+        traits |= d.Category switch
         {
-            EngineLayout.Longitudinal => BlueprintTraits.Longitudinal,
-            EngineLayout.Transverse => BlueprintTraits.Transverse,
-            _ => BlueprintTraits.Mid,
+            VehicleCategory.Pickup => BlueprintTraits.OffRoad,
+            VehicleCategory.Van => BlueprintTraits.Van,
+            VehicleCategory.Truck => BlueprintTraits.Truck,
+            VehicleCategory.Tractor => BlueprintTraits.Tractor,
+            VehicleCategory.Trailer => BlueprintTraits.Trailer,
+            _ => BlueprintTraits.Car,
         };
+        traits |= d.Hitches.Length > 0 ? BlueprintTraits.Hitch : 0;
+        traits |= d.Interior != null ? BlueprintTraits.Furnished : 0;
+        traits |= d.Trailer?.Deck != null ? BlueprintTraits.Carrier : 0;
+        traits |= d.Winches.Length > 0 ? BlueprintTraits.Winch : 0;
+        traits |= d.Axles.Length switch { 1 => 0, 2 => BlueprintTraits.TwoAxles, 3 => BlueprintTraits.ThreeAxles, _ => BlueprintTraits.ManyAxles };
         foreach (var axle in d.Axles)
         {
             traits |= axle.Suspension.Kind switch
@@ -184,6 +195,22 @@ internal sealed class BlueprintFilter
             };
         }
 
+        if (d.Trailer != null)
+        {
+            return traits;
+        }
+
+        traits |= d.Chassis.LadderFrame ? BlueprintTraits.Ladder : BlueprintTraits.Unibody;
+        traits |= d.Driveline.FourWheelDrive ? BlueprintTraits.FourWheel : BlueprintTraits.TwoWheel;
+        traits |= d.Driveline.DiffLocks ? BlueprintTraits.DiffLock : 0;
+        traits |= d.Driveline.LowRangeRatio > 0f ? BlueprintTraits.LowRange : 0;
+        traits |= d.Driveline.RearSteer != null ? BlueprintTraits.RearSteer : 0;
+        traits |= d.Engine.Layout switch
+        {
+            EngineLayout.Longitudinal => BlueprintTraits.Longitudinal,
+            EngineLayout.Transverse => BlueprintTraits.Transverse,
+            _ => BlueprintTraits.Mid,
+        };
         return traits;
     }
 
@@ -205,7 +232,7 @@ internal sealed class BlueprintFilter
         return true;
     }
 
-    private ReadOnlySpan<byte> NameOf(int vehicle) => UiText.Text(_catalog.NameOf(_catalog.Definitions[vehicle]));
+    private ReadOnlySpan<byte> NameOf(int vehicle) => UiText.Text(_catalog.NameOf(_catalog.All[vehicle]));
 
     /// <summary>An insertion sort: a handful of vehicles, and those that are equal keep the catalog's order.</summary>
     private void SortList()
@@ -213,13 +240,20 @@ internal sealed class BlueprintFilter
         for (var i = 0; i < _order.Length; i++)
         {
             var at = i;
-            for (; at > 0 && Compare(i, _order[at - 1]) * (_descending ? -1 : 1) < 0; at--)
+            for (; at > 0 && CompareInList(i, _order[at - 1]) < 0; at--)
             {
                 _order[at] = _order[at - 1];
             }
 
             _order[at] = i;
         }
+    }
+
+    /// <summary>The trailers after the vehicles, whichever way they are sorted.</summary>
+    private int CompareInList(int a, int b)
+    {
+        var trailers = IsTrailer(a).CompareTo(IsTrailer(b));
+        return trailers != 0 ? trailers : Compare(a, b) * (_descending ? -1 : 1);
     }
 
     private int Compare(int a, int b)
@@ -236,13 +270,13 @@ internal sealed class BlueprintFilter
 
     private float Value(int vehicle)
     {
-        var d = _catalog.Definitions[vehicle];
+        var d = _catalog.All[vehicle];
         return _sort switch
         {
-            BlueprintSort.Length => d.Chassis.Length,
+            BlueprintSort.Length => d.Trailer?.OverallLength(d.Chassis) ?? d.Chassis.Length,
             BlueprintSort.Torque => d.Powertrain.MaxTorque,
             BlueprintSort.Clearance => _clearances[vehicle],
-            BlueprintSort.Cargo => d.Cargo.MaxWeight,
+            BlueprintSort.Cargo => d.Trailer?.Deck?.MaxWeight ?? d.Cargo.MaxWeight,
             _ => d.Mass,
         };
     }

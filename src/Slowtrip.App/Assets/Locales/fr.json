@@ -508,5 +508,19 @@
   "BlueprintCenterOfMass": "Centre de gravité",
   "BlueprintLights": "Feux allumés",
   "BlueprintFilmPlay": "Lecture (espace)",
-  "BlueprintFilmPause": "Pause (espace)"
+  "BlueprintFilmPause": "Pause (espace)",
+  "BlueprintPartCoupler": "Tête d'attelage",
+  "BlueprintPartDrawbar": "Timon",
+  "BlueprintPartLandingLegs": "Béquilles",
+  "BlueprintPartDeck": "Plancher",
+  "BlueprintVan": "Fourgon",
+  "BlueprintTractor": "Tracteur routier",
+  "BlueprintCarrier": "Porte-véhicules",
+  "BlueprintVehicles": "Véhicules",
+  "BlueprintTrailers": "Remorques",
+  "BlueprintUnfold": "Déplier les systèmes",
+  "BlueprintNothingToUnfold": "Rien à déplier sur ce modèle",
+  "BlueprintMaxLoad": "Charge max",
+  "BlueprintTotalLength": "Longueur de l'ensemble",
+  "BlueprintTotalMass": "Masse de l'ensemble"
 }

@@ -68,6 +68,14 @@ public static class UiNames
         _ => TextId.HitchHighFifthWheel,
     };
 
+    public static TextId Spring(SpringKind spring) => spring switch
+    {
+        SpringKind.Leaf => TextId.BlueprintLeaf,
+        SpringKind.Air => TextId.BlueprintAir,
+        SpringKind.RubberTorsion => TextId.BlueprintRubber,
+        _ => TextId.BlueprintCoil,
+    };
+
     public static TextId BlueprintLayer(LayerKind layer) => layer switch
     {
         LayerKind.Body => TextId.BlueprintLayerBody,
@@ -112,6 +120,12 @@ public static class UiNames
         BlueprintPartKind.SteeringWheel => TextId.BlueprintPartSteeringWheel,
         BlueprintPartKind.CenterOfMass => TextId.BlueprintCenterOfMass,
         BlueprintPartKind.Door => TextId.BlueprintPartDoor,
+        BlueprintPartKind.Hitch => TextId.TrailerHitch,
+        BlueprintPartKind.Coupler => TextId.BlueprintPartCoupler,
+        BlueprintPartKind.Drawbar => TextId.BlueprintPartDrawbar,
+        BlueprintPartKind.LandingLegs => TextId.BlueprintPartLandingLegs,
+        BlueprintPartKind.Deck => TextId.BlueprintPartDeck,
+        BlueprintPartKind.Ramp => TextId.DeckRamps,
         BlueprintPartKind.Bed => TextId.BlueprintPartBed,
         BlueprintPartKind.Kitchen => TextId.BlueprintPartKitchen,
         BlueprintPartKind.Shower => TextId.BlueprintPartShower,
@@ -172,6 +186,12 @@ public static class UiNames
         BlueprintTraits.Ladder => TextId.BlueprintPartFrame,
         BlueprintTraits.Winch => TextId.BlueprintPartWinch,
         BlueprintTraits.RearSteer => TextId.HudRearSteer,
+        BlueprintTraits.Van => TextId.BlueprintVan,
+        BlueprintTraits.Tractor => TextId.BlueprintTractor,
+        BlueprintTraits.Trailer => TextId.HudTrailer,
+        BlueprintTraits.Hitch => TextId.TrailerHitch,
+        BlueprintTraits.Furnished => TextId.BlueprintFurnishing,
+        BlueprintTraits.Carrier => TextId.BlueprintCarrier,
         _ => throw new ArgumentOutOfRangeException(nameof(trait)),
     };
 }

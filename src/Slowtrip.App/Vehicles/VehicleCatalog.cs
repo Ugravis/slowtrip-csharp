@@ -19,6 +19,7 @@ public sealed class VehicleCatalog
     {
         Definitions = definitions;
         Trailers = trailers;
+        All = [.. definitions, .. trailers];
         foreach (var d in definitions.Concat(trailers))
         {
             _names[d.Id] = Enum.TryParse<TextId>(d.NameKey, out var id)
@@ -32,6 +33,9 @@ public sealed class VehicleCatalog
 
     /// <summary>Lightest first.</summary>
     public VehicleDefinition[] Trailers { get; }
+
+    /// <summary>The vehicles, then the trailers.</summary>
+    public VehicleDefinition[] All { get; }
 
     public TextId NameOf(VehicleDefinition definition) => _names[definition.Id];
 

@@ -21,6 +21,9 @@ public sealed record GameOptions(MapKind Map, ulong Seed)
     /// <summary>Opens the blueprints first, over the start menu or the game (benchmarks, dev).</summary>
     public bool ShowBlueprints { get; init; }
 
+    /// <summary>Moment of the blueprint film to hold, s; null for no film. Opens the blueprints, over the start menu on the trailer or the vehicle asked for (benchmarks, dev).</summary>
+    public float? FilmMoment { get; init; }
+
     /// <summary>Winch anchors with their verdicts (same as F8).</summary>
     public bool ShowAnchors { get; init; }
 

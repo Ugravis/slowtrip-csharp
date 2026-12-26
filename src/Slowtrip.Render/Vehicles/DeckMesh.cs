@@ -27,13 +27,7 @@ internal static class DeckMesh
     /// <param name="alpha">Between the last two steps: the ramps swing.</param>
     public static void Add(ref PropMeshBuilder solid, Vehicle vehicle, float alpha, in Matrix4x4 world)
     {
-        var d = vehicle.Definition;
-        var deck = d.Trailer!.Deck!;
-        foreach (var floor in vehicle.Floors)
-        {
-            var top = floor.Center + new Vector3(0f, floor.HalfExtents.Y - PlateHalf, 0f);
-            solid.AddBox(Matrix4x4.CreateTranslation(top) * world, floor.HalfExtents with { Y = PlateHalf }, deck.OpenHalfWidth > 0f ? RunwayColor : FloorColor);
-        }
+        AddFloors(ref solid, vehicle.Definition, vehicle.Floors, world);
 
         for (var i = 0; i < vehicle.WalkwayCount; i++)
         {
@@ -43,24 +37,40 @@ internal static class DeckMesh
 
         for (var side = 0; side < 2; side++)
         {
-            var hung = vehicle.StandTop(side);
-            var foot = hung with { Y = vehicle.StandFoot(side) };
-            solid.AddRod(Vector3.Transform(hung, world), Vector3.Transform(foot, world), StandRadius, 6, StandColor);
-            solid.AddBox(Matrix4x4.CreateTranslation(foot + new Vector3(0f, 0.012f, 0f)) * world, new Vector3(0.1f, 0.012f, 0.1f), StandColor);
-        }
-
-        foreach (var axle in d.Axles)
-        {
-            if (axle.Track - axle.Wheel.Width >= d.Chassis.Width)
-            {
-                AddFenders(ref solid, axle, world); // Its wheels stand beside the floor.
-            }
+            AddStand(ref solid, vehicle.StandTop(side), vehicle.StandFoot(side), world);
         }
 
         for (var i = 0; i < vehicle.Straps.Count; i++)
         {
             AddStrap(ref solid, vehicle.Straps[i], world);
         }
+    }
+
+    /// <summary>What wheels ride on but for the ramps, and the fenders of wheels that stand beside it.</summary>
+    internal static void AddFloors(ref PropMeshBuilder solid, VehicleDefinition d, ReadOnlySpan<ColliderBox> floors, in Matrix4x4 world)
+    {
+        var color = d.Trailer!.Deck!.OpenHalfWidth > 0f ? RunwayColor : FloorColor;
+        foreach (var floor in floors)
+        {
+            var top = floor.Center + new Vector3(0f, floor.HalfExtents.Y - PlateHalf, 0f);
+            solid.AddBox(Matrix4x4.CreateTranslation(top) * world, floor.HalfExtents with { Y = PlateHalf }, color);
+        }
+
+        foreach (var axle in d.Axles)
+        {
+            if (axle.Track - axle.Wheel.Width >= d.Chassis.Width)
+            {
+                AddFenders(ref solid, axle, world);
+            }
+        }
+    }
+
+    /// <summary>A rear stand, from where it hangs down to its foot.</summary>
+    internal static void AddStand(ref PropMeshBuilder solid, Vector3 hung, float footHeight, in Matrix4x4 world)
+    {
+        var foot = hung with { Y = footHeight };
+        solid.AddRod(Vector3.Transform(hung, world), Vector3.Transform(foot, world), StandRadius, 6, StandColor);
+        solid.AddBox(Matrix4x4.CreateTranslation(foot + new Vector3(0f, 0.012f, 0f)) * world, new Vector3(0.1f, 0.012f, 0.1f), StandColor);
     }
 
     /// <summary>Boards in an arc over each wheel.</summary>

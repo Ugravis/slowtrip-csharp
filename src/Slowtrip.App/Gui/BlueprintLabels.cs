@@ -24,12 +24,38 @@ internal sealed unsafe class BlueprintLabels
 
     public void Reset() => Array.Clear(_placed);
 
+    /// <param name="partner">What it is hitched to, named along with it; null for none.</param>
     /// <param name="kinds">Bit per kind to name.</param>
-    public void Draw(ImDrawListPtr list, BlueprintStage stage, ulong kinds, float explode)
+    public void Draw(ImDrawListPtr list, BlueprintStage stage, BlueprintStage? partner, ulong kinds, float explode)
     {
         var (min, max) = (stage.Min, stage.Max);
         var count = 0;
         var seen = 0UL;
+        Gather(stage, kinds, explode, ref count, ref seen);
+        if (partner != null)
+        {
+            Gather(partner, kinds, explode, ref count, ref seen);
+        }
+
+        // As many names on each side, wherever most parts are.
+        var middle = count > 0 ? _anchors[_order[count / 2]].X : 0f;
+        for (var i = 0; i < count; i++)
+        {
+            var kind = _order[i];
+            var slack = _placed[kind] ? UiTheme.Scaled(SwapSlack) : 0f;
+            var right = _right[kind] ? _anchors[kind].X > middle - slack : _anchors[kind].X > middle + slack;
+            _placed[kind] &= right == _right[kind];
+            _right[kind] = right;
+        }
+
+        Side(list, count, right: false, min, max);
+        Side(list, count, right: true, min, max);
+    }
+
+    /// <summary>The first part of each kind not seen yet.</summary>
+    private void Gather(BlueprintStage stage, ulong kinds, float explode, ref int count, ref ulong seen)
+    {
+        kinds &= ~stage.Absent;
         foreach (ref readonly var part in stage.Blueprint.Parts)
         {
             var bit = VehicleBlueprint.MaskOf(part.Kind);
@@ -49,20 +75,6 @@ internal sealed unsafe class BlueprintLabels
 
             _order[place] = kind;
         }
-
-        // As many names on each side, wherever most parts are.
-        var middle = count > 0 ? _anchors[_order[count / 2]].X : 0f;
-        for (var i = 0; i < count; i++)
-        {
-            var kind = _order[i];
-            var slack = _placed[kind] ? UiTheme.Scaled(SwapSlack) : 0f;
-            var right = _right[kind] ? _anchors[kind].X > middle - slack : _anchors[kind].X > middle + slack;
-            _placed[kind] &= right == _right[kind];
-            _right[kind] = right;
-        }
-
-        Side(list, count, right: false, min, max);
-        Side(list, count, right: true, min, max);
     }
 
     private void Side(ImDrawListPtr list, int count, bool right, Vector2 min, Vector2 max)

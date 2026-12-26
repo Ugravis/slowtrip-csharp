@@ -92,6 +92,15 @@ public sealed class HologramView
     /// <summary>Seen the same way as another one.</summary>
     public void Follow(HologramView other) => (Yaw, Pitch, Flatness, _zoom) = (other.Yaw, other.Pitch, other.Flatness, other._zoom);
 
+    /// <summary>The very same frame as another one, set by <see cref="Place"/> or <see cref="Shoot"/>.</summary>
+    public void Share(HologramView other)
+    {
+        Follow(other);
+        Eye = other.Eye;
+        (_center, _window) = (other._center, other._window);
+        (_viewProjection, _inverse) = (other._viewProjection, other._inverse);
+    }
+
     /// <summary>Width and height a hologram takes in the window, m: enough for any yaw in perspective, tight round the side shown in a plan.</summary>
     /// <param name="size">Width, height and length of what is shown.</param>
     /// <param name="margin">Kept free around it, m, both sides together.</param>

@@ -18,24 +18,27 @@ internal static unsafe class BlueprintOverlay
     public const float DimensionRoom = 2f * Far;
 
     /// <param name="name">Of the vehicle, over its hologram; null for none.</param>
-    public static void Draw(BlueprintStage stage, in BlueprintOptions options, float explode, TextId? name, Vector4 nameColor)
+    /// <param name="rig">What it stands in, null when alone...</param>
+    /// <param name="partner">...with that one, whose dimensions and names are drawn along with its own.</param>
+    public static void Draw(BlueprintStage stage, in BlueprintOptions options, float explode, TextId? name, Vector4 nameColor, BlueprintRig? rig = null, BlueprintStage? partner = null)
     {
         var list = ImGui.GetBackgroundDrawList();
         var (min, max) = (stage.Min, stage.Max);
         list.PushClipRect(min, max);
         if (options.Dimensions && stage.Formed)
         {
-            DrawDimensions(list, stage.Blueprint, stage.View, 1f - Math.Clamp(explode * 4f, 0f, 1f)); // They measure it assembled.
+            DrawDimensions(list, stage, partner, rig?.Size ?? stage.Blueprint.Size, rig?.Middle ?? stage.Blueprint.Middle, 1f - Math.Clamp(explode * 4f, 0f, 1f)); // They measure it assembled.
         }
 
         if (options.Labels && stage.Formed)
         {
-            stage.Labels.Draw(list, stage, options.Kinds, explode);
+            stage.Labels.Draw(list, stage, partner, options.Kinds, explode);
         }
 
-        if (stage.Hovered >= 0)
+        var pointed = stage.Hovered >= 0 ? stage : partner;
+        if (pointed is { Hovered: >= 0 })
         {
-            DrawCallout(list, stage, stage.Blueprint.Parts[stage.Hovered], explode);
+            DrawCallout(list, pointed, pointed.Blueprint.Parts[pointed.Hovered], explode);
         }
 
         if (name is { } title)
@@ -51,19 +54,21 @@ internal static unsafe class BlueprintOverlay
         list.PopClipRect();
     }
 
-    private static void DrawDimensions(ImDrawListPtr list, VehicleBlueprint blueprint, HologramView view, float alpha)
+    /// <param name="size">Overall width, height and length.</param>
+    /// <param name="middle">Of the length, on the ground.</param>
+    private static void DrawDimensions(ImDrawListPtr list, BlueprintStage stage, BlueprintStage? partner, Vector3 size, Vector3 middle, float alpha)
     {
         if (alpha <= 0.01f)
         {
             return;
         }
 
-        var d = blueprint.Definition;
-        var half = blueprint.Size * 0.5f;
-        var middle = blueprint.Middle;
+        var view = stage.View;
+        var half = size * 0.5f;
         var side = view.Eye.X < 0f ? -1f : 1f; // On the ground, on the eye's side of the vehicle.
         var end = view.Eye.Z < middle.Z ? -1f : 1f;
-        var axle = end < 0f ? d.Axles[0] : d.Axles[^1];
+        var last = partner != null && (partner.Placement.M43 - stage.Placement.M43) * end > 0f ? partner : stage; // The one at that end.
+        var axle = end < 0f ? last.Blueprint.Definition.Axles[0] : last.Blueprint.Definition.Axles[^1];
         var drop = view.Flatness; // In a plan from the side, rows on the ground would hide each other: they go down instead.
         var near = new Vector3(0f, -Near * drop, 0f);
         var far = new Vector3(0f, -Far * drop, 0f);
@@ -71,20 +76,36 @@ internal static unsafe class BlueprintOverlay
         Span<byte> buf = stackalloc byte[24];
 
         var x = side * half.X;
-        Utf8.TryWrite(buf, $"{blueprint.Size.Z:F2} m", out var n);
+        Utf8.TryWrite(buf, $"{size.Z:F2} m", out var n);
         Dimension(list, view, new Vector3(x, 0f, middle.Z - half.Z), new Vector3(x, 0f, middle.Z + half.Z), new Vector3(side * Far, 0f, 0f) + far, buf[..n], 0.5f + apart, alpha);
-        Utf8.TryWrite(buf, $"{d.Wheelbase:F2} m", out n);
-        Dimension(list, view, new Vector3(x, 0f, -d.Axles[0].Forward), new Vector3(x, 0f, -d.Axles[^1].Forward), new Vector3(side * Near, 0f, 0f) + near, buf[..n], 0.5f - apart, alpha);
+        Wheelbase(stage, buf);
+        if (partner != null)
+        {
+            Wheelbase(partner, buf);
+        }
 
         var z = middle.Z + (end * half.Z);
-        Utf8.TryWrite(buf, $"{blueprint.Size.X:F2} m", out n);
+        Utf8.TryWrite(buf, $"{size.X:F2} m", out n);
         Dimension(list, view, new Vector3(-half.X, 0f, z), new Vector3(half.X, 0f, z), new Vector3(0f, 0f, end * Far) + far, buf[..n], 0.5f + apart, alpha);
         Utf8.TryWrite(buf, $"{axle.Track:F2} m", out n);
         Dimension(list, view, new Vector3(-axle.Track * 0.5f, 0f, z), new Vector3(axle.Track * 0.5f, 0f, z), new Vector3(0f, 0f, end * Near) + near, buf[..n], 0.5f - apart, alpha);
 
         var corner = new Vector3(-side * half.X, 0f, z); // The other corner: clear of the rest.
-        Utf8.TryWrite(buf, $"{blueprint.Size.Y:F2} m", out n);
-        Dimension(list, view, corner, corner with { Y = blueprint.Size.Y }, new Vector3(-side * Near, 0f, end * Near), buf[..n], 0.5f, alpha);
+        Utf8.TryWrite(buf, $"{size.Y:F2} m", out n);
+        Dimension(list, view, corner, corner with { Y = size.Y }, new Vector3(-side * Near, 0f, end * Near), buf[..n], 0.5f, alpha);
+
+        void Wheelbase(BlueprintStage of, Span<byte> text)
+        {
+            var axles = of.Blueprint.Definition.Axles;
+            if (axles.Length < 2)
+            {
+                return;
+            }
+
+            Utf8.TryWrite(text, $"{of.Blueprint.Definition.Wheelbase:F2} m", out var written);
+            var (from, to) = (of.Placement.M43 - axles[0].Forward, of.Placement.M43 - axles[^1].Forward);
+            Dimension(list, view, new Vector3(x, 0f, from), new Vector3(x, 0f, to), new Vector3(side * Near, 0f, 0f) + near, text[..written], 0.5f - apart, alpha);
+        }
     }
 
     /// <summary>A measure from <paramref name="a"/> to <paramref name="b"/>, drawn <paramref name="offset"/> away. Seen end-on, it is left out.</summary>
@@ -219,13 +240,7 @@ internal static unsafe class BlueprintOverlay
                     SuspensionKind.SolidAxle => TextId.BlueprintSolidAxle,
                     _ => TextId.BlueprintBogie,
                 });
-                var spring = UiText.Text(s.Spring switch
-                {
-                    SpringKind.Leaf => TextId.BlueprintLeaf,
-                    SpringKind.Air => TextId.BlueprintAir,
-                    SpringKind.RubberTorsion => TextId.BlueprintRubber,
-                    _ => TextId.BlueprintCoil,
-                });
+                var spring = UiText.Text(UiNames.Spring(s.Spring));
                 kind.CopyTo(buf);
                 " · "u8.CopyTo(buf[kind.Length..]);
                 written = kind.Length + " · "u8.Length;
@@ -244,11 +259,29 @@ internal static unsafe class BlueprintOverlay
                 var winch = d.Winches[part.Index];
                 Utf8.TryWrite(buf, $"{winch.Pull / 1000f:F0} kN · {winch.CableLength:F0} m", out written);
                 break;
+            case BlueprintPartKind.Hitch:
+                written = Copy(UiText.Text(UiNames.Hitch(d.Hitches[part.Index].Kind)), buf);
+                break;
+            case BlueprintPartKind.Coupler:
+                written = Copy(UiText.Text(UiNames.Coupling(d.Trailer!.Coupling)), buf);
+                break;
+            case BlueprintPartKind.Deck:
+                Utf8.TryWrite(buf, $"{d.Trailer!.Deck!.MaxWeight} kg", out written);
+                break;
+            case BlueprintPartKind.Ramp when part.Index < 2:
+                Utf8.TryWrite(buf, $"{d.Trailer!.Deck!.Ramps.Length:F2} m", out written);
+                break;
             case BlueprintPartKind.CenterOfMass:
                 Utf8.TryWrite(buf, $"{stage.CenterOfMass.Y:F2} m", out written);
                 break;
         }
 
         return written;
+    }
+
+    private static int Copy(ReadOnlySpan<byte> text, Span<byte> to)
+    {
+        text.CopyTo(to);
+        return text.Length;
     }
 }

@@ -2,6 +2,8 @@ using System.Numerics;
 using System.Text.Unicode;
 using Hexa.NET.ImGui;
 using Slowtrip.App.Localization;
+using Slowtrip.App.Vehicles;
+using Slowtrip.Vehicles.Definitions;
 using Slowtrip.Vehicles.Display;
 using Slowtrip.Vehicles.Simulation;
 
@@ -13,22 +15,29 @@ internal static unsafe class BlueprintSheet
     private const float MaxLegend = 0.6f; // Of the height, scrolled past that.
     private const float FirstColumn = 0.7f; // Where the first of two values ends, share of the width.
 
+    /// <summary>For <see cref="Draw"/>: nothing is hitched or unhitched.</summary>
+    public const int NoChange = -2;
+
     /// <summary>Writes one figure of a vehicle, returns its length.</summary>
     private delegate int Figure(Span<byte> text, VehicleBlueprint blueprint);
 
     /// <param name="live">The vehicle as it is in the game, null when there is none.</param>
-    /// <param name="other">Compared with it, null for none.</param>
+    /// <param name="other">Compared with it or hitched to it, null for none.</param>
+    /// <param name="rig">The two hitched together, null when they are not.</param>
+    /// <param name="partners">Those that can be hitched to it, indices in <see cref="VehicleCatalog.All"/>.</param>
+    /// <param name="attach">The one picked to be hitched, -1 to let go, or <see cref="NoChange"/>.</param>
     /// <returns>Bit per kind of part pointed at in the legend.</returns>
-    public static ulong Draw(BlueprintLegend legend, Vehicle? live, VehicleBlueprint blueprint, TextId name, VehicleBlueprint? other, TextId otherName, ref BlueprintOptions options, Vector2 at, float width, float height, float gap)
+    public static ulong Draw(BlueprintLegend legend, Vehicle? live, VehicleBlueprint blueprint, TextId name, VehicleBlueprint? other, TextId otherName, BlueprintRig? rig, VehicleCatalog catalog, ReadOnlySpan<int> partners, out int attach, ref BlueprintOptions options, Vector2 at, float width, float height, float gap)
     {
         var pointed = 0UL;
+        attach = NoChange;
         ImGui.SetNextWindowPos(at);
         ImGui.SetNextWindowSizeConstraints(new Vector2(width, 0f), new Vector2(width, height * MaxLegend));
         ImGui.PushStyleColor(ImGuiCol.WindowBg, BlueprintColors.Panel);
         if (ImGui.Begin("###blueprint-legend"u8, BlueprintList.PanelFlags | ImGuiWindowFlags.AlwaysAutoResize))
         {
             Header(TextId.BlueprintLegend);
-            pointed = legend.Draw(blueprint, blueprint.Kinds | (other?.Kinds ?? 0UL), ref options);
+            pointed = legend.Draw(blueprint, rig != null ? other : null, blueprint.Kinds | (other?.Kinds ?? 0UL), ref options);
         }
 
         var taken = ImGui.GetWindowHeight() + gap;
@@ -44,9 +53,23 @@ internal static unsafe class BlueprintSheet
                 Name(otherName, BlueprintColors.Dimension);
             }
 
-            if (live != null && other == null)
+            if (rig != null || partners.Length > 0)
+            {
+                attach = Hitching(rig, catalog, partners);
+            }
+
+            if (live != null && (other == null || rig != null))
             {
                 State(live);
+            }
+
+            if (rig != null)
+            {
+                Span<byte> text = stackalloc byte[32];
+                Utf8.TryWrite(text, $"{rig.Size.Z:F2} m", out var n);
+                Value(UiText.Text(TextId.BlueprintTotalLength), text[..n]);
+                Utf8.TryWrite(text, $"{rig.Tow.Definition.Mass + rig.Trailer.Definition.Mass:F0} kg", out n);
+                Value(UiText.Text(TextId.BlueprintTotalMass), text[..n]);
             }
 
             Rows(blueprint, other);
@@ -61,6 +84,40 @@ internal static unsafe class BlueprintSheet
         return pointed;
     }
 
+    /// <summary>The button that lets go, or the one that opens the list of what can be hitched.</summary>
+    private static int Hitching(BlueprintRig? rig, VehicleCatalog catalog, ReadOnlySpan<int> partners)
+    {
+        MenuWidgets.Gap(2f);
+        if (rig != null)
+        {
+            return MenuWidgets.Button(LucideIcons.Unlink, UiText.Label(TextId.TrailerDetach)) ? -1 : NoChange;
+        }
+
+        if (MenuWidgets.Button(LucideIcons.Link, UiText.Label(TextId.TrailerAttach)))
+        {
+            ImGui.OpenPopup("##partners"u8);
+        }
+
+        var picked = NoChange;
+        if (ImGui.BeginPopup("##partners"u8))
+        {
+            foreach (var partner in partners)
+            {
+                ImGui.PushID(partner);
+                if (ImGui.Selectable(UiText.Text(catalog.NameOf(catalog.All[partner]))))
+                {
+                    picked = partner;
+                }
+
+                ImGui.PopID();
+            }
+
+            ImGui.EndPopup();
+        }
+
+        return picked;
+    }
+
     /// <summary>What the vehicle driven is like at the moment.</summary>
     private static void State(Vehicle v)
     {
@@ -68,8 +125,12 @@ internal static unsafe class BlueprintSheet
         Span<byte> text = stackalloc byte[32];
         Utf8.TryWrite(text, $"{MathF.Min(v.DamageLevel, 1f) * 100f:F0} %", out var n);
         Gauge(TextId.HudDamage, text[..n], v.DamageLevel, v.DamageLevel >= Vehicle.WornLevel ? UiTheme.Danger : BlueprintColors.Dimension);
-        Utf8.TryWrite(text, $"{v.Fuel:F0} / {v.Definition.Fuel.Capacity:F0} L", out n);
-        Gauge(TextId.HudFuel, text[..n], v.FuelLevel, new Vector4(BlueprintColors.Of(BlueprintPartKind.FuelTank), 1f));
+        if (!v.IsTrailer)
+        {
+            Utf8.TryWrite(text, $"{v.Fuel:F0} / {v.Definition.Fuel.Capacity:F0} L", out n);
+            Gauge(TextId.HudFuel, text[..n], v.FuelLevel, new Vector4(BlueprintColors.Of(BlueprintPartKind.FuelTank), 1f));
+        }
+
         if (v.Definition.HasCargo)
         {
             Utf8.TryWrite(text, $"{v.Cargo.Contents.Weight:F0} / {v.Cargo.MaxWeight:F0} kg", out n);
@@ -82,6 +143,11 @@ internal static unsafe class BlueprintSheet
         Value(UiText.Text(TextId.BlueprintLoadedMass), text[..n]);
         Utf8.TryWrite(text, $"{v.TirePressure:F1} bar", out n);
         Value(UiText.Text(TextId.BlueprintPressure), text[..n]);
+        if (v.IsTrailer)
+        {
+            return;
+        }
+
         Value(UiText.Text(TextId.BlueprintPartEngine), UiText.Text(v.EngineBroken ? TextId.HudEngineBroken : v.EngineRunning ? TextId.BlueprintRun : TextId.BlueprintStopped));
         var driveline = v.Definition.Driveline;
         Switch(TextId.HudFourWheelDrive, driveline.FourWheelDrive, v.FourWheelDrive);
@@ -116,24 +182,103 @@ internal static unsafe class BlueprintSheet
         Row(TextId.BlueprintLength, a, b, static (text, v) => Utf8.TryWrite(text, $"{v.Size.Z:F2} m", out var n) ? n : 0);
         Row(TextId.BlueprintWidth, a, b, static (text, v) => Utf8.TryWrite(text, $"{v.Size.X:F2} m", out var n) ? n : 0);
         Row(TextId.BlueprintHeight, a, b, static (text, v) => Utf8.TryWrite(text, $"{v.Size.Y:F2} m", out var n) ? n : 0);
-        Row(TextId.BlueprintWheelbase, a, b, static (text, v) => Utf8.TryWrite(text, $"{v.Definition.Wheelbase:F2} m", out var n) ? n : 0);
+        Row(TextId.BlueprintWheelbase, a, b, static (text, v) => v.Definition.Axles.Length == 1 ? None(text) : Utf8.TryWrite(text, $"{v.Definition.Wheelbase:F2} m", out var n) ? n : 0);
         Row(TextId.BlueprintTrack, a, b, static (text, v) => Utf8.TryWrite(text, $"{v.Definition.Axles[0].Track:F2} m", out var n) ? n : 0);
         Row(TextId.BlueprintClearance, a, b, static (text, v) => Utf8.TryWrite(text, $"{v.Clearance * 100f:F0} cm", out var n) ? n : 0);
         Row(TextId.BlueprintPartTire, a, b, static (text, v) => Utf8.TryWrite(text, $"Ø {v.Definition.Axles[0].Wheel.Radius * 200f:F0} cm", out var n) ? n : 0);
         Row(TextId.BlueprintMass, a, b, static (text, v) => Utf8.TryWrite(text, $"{v.Definition.Mass:F0} kg", out var n) ? n : 0);
 
-        Header(TextId.BlueprintMechanics);
-        Row(TextId.BlueprintTorque, a, b, static (text, v) => Utf8.TryWrite(text, $"{v.Definition.Powertrain.MaxTorque:F0} N·m", out var n) ? n : 0);
-        Row(TextId.BlueprintRevs, a, b, static (text, v) => Utf8.TryWrite(text, $"{v.Definition.Powertrain.IdleRpm:F0}–{v.Definition.Powertrain.MaxRpm:F0}", out var n) ? n : 0);
-        Row(TextId.BlueprintGears, a, b, static (text, v) => Utf8.TryWrite(text, $"{v.Definition.Powertrain.Gears.Length}", out var n) ? n : 0);
-        Row(TextId.BlueprintDrive, a, b, static (text, v) => v.MaxDrivenWheels > v.DrivenWheels
-            ? Utf8.TryWrite(text, $"{v.Definition.WheelCount}×{v.DrivenWheels}/{v.Definition.WheelCount}×{v.MaxDrivenWheels}", out var both) ? both : 0
-            : Utf8.TryWrite(text, $"{v.Definition.WheelCount}×{v.DrivenWheels}", out var n) ? n : 0);
+        Rows(TextId.BlueprintPartSuspension, a, b);
+        if (a.Definition.Trailer == null || b is { Definition.Trailer: null })
+        {
+            Mechanics(a, b);
+        }
+
+        if (Tows(a) || (b != null && Tows(b)))
+        {
+            Header(TextId.TrailerHitch);
+            Rows(TextId.TrailerHitch, a, b);
+        }
 
         Header(TextId.BlueprintLayerStorage);
-        Row(TextId.HudFuel, a, b, static (text, v) => Utf8.TryWrite(text, $"{v.Definition.Fuel.Capacity:F0} L", out var n) ? n : 0);
-        Row(TextId.HudCargo, a, b, static (text, v) => Utf8.TryWrite(text, $"{v.Definition.Cargo.MaxWeight:F0} kg", out var n) ? n : 0);
-        Row(TextId.BlueprintVolume, a, b, static (text, v) => Utf8.TryWrite(text, $"{v.Definition.Cargo.MaxVolume} L", out var n) ? n : 0);
+        if (a.Definition.Trailer == null || b is { Definition.Trailer: null })
+        {
+            Row(TextId.HudFuel, a, b, static (text, v) => v.Definition.Trailer != null ? None(text) : Utf8.TryWrite(text, $"{v.Definition.Fuel.Capacity:F0} L", out var n) ? n : 0);
+        }
+
+        if (a.Definition.HasCargo || b is { Definition.HasCargo: true })
+        {
+            Row(TextId.HudCargo, a, b, static (text, v) => !v.Definition.HasCargo ? None(text) : Utf8.TryWrite(text, $"{v.Definition.Cargo.MaxWeight:F0} kg", out var n) ? n : 0);
+            Row(TextId.BlueprintVolume, a, b, static (text, v) => !v.Definition.HasCargo ? None(text) : Utf8.TryWrite(text, $"{v.Definition.Cargo.MaxVolume} L", out var n) ? n : 0);
+        }
+
+        if (a.Definition.Trailer?.Deck != null || b?.Definition.Trailer?.Deck != null)
+        {
+            Row(TextId.BlueprintMaxLoad, a, b, static (text, v) => v.Definition.Trailer?.Deck is not { } deck ? None(text) : Utf8.TryWrite(text, $"{deck.MaxWeight} kg", out var n) ? n : 0);
+        }
+
+        if (a.Definition.Winches.Length > 0 || b is { Definition.Winches.Length: > 0 })
+        {
+            Row(TextId.BlueprintPartWinch, a, b, static (text, v) => v.Definition.Winches is not [var winch, ..] ? None(text) : Utf8.TryWrite(text, $"{winch.Pull / 1000f:F0} kN · {winch.CableLength:F0} m", out var n) ? n : 0);
+        }
+    }
+
+    private static bool Tows(VehicleBlueprint v) => v.Definition.Trailer != null || v.Definition.Hitches.Length > 0;
+
+    private static int None(Span<byte> text)
+    {
+        "–"u8.CopyTo(text);
+        return "–"u8.Length;
+    }
+
+    /// <summary>What is told by words: one line per hitch or kind of spring, one vehicle after the other.</summary>
+    private static void Rows(TextId label, VehicleBlueprint a, VehicleBlueprint? b)
+    {
+        Of(a, BlueprintColors.Line);
+        if (b != null)
+        {
+            Of(b, BlueprintColors.Dimension);
+        }
+
+        void Of(VehicleBlueprint v, Vector4 color)
+        {
+            var d = v.Definition;
+            if (label == TextId.BlueprintPartSuspension)
+            {
+                var last = (SpringKind)(-1);
+                foreach (var axle in d.Axles)
+                {
+                    if (axle.Suspension.Spring != last)
+                    {
+                        last = axle.Suspension.Spring;
+                        MenuWidgets.ValueRow(UiText.Text(label), UiText.Text(UiNames.Spring(last)), ImGui.GetColorU32(color));
+                    }
+                }
+
+                return;
+            }
+
+            if (d.Trailer is { } trailer)
+            {
+                MenuWidgets.ValueRow(UiText.Text(label), UiText.Text(UiNames.Coupling(trailer.Coupling)), ImGui.GetColorU32(color));
+            }
+
+            foreach (var hitch in d.Hitches)
+            {
+                MenuWidgets.ValueRow(UiText.Text(label), UiText.Text(UiNames.Hitch(hitch.Kind)), ImGui.GetColorU32(color));
+            }
+        }
+    }
+
+    private static void Mechanics(VehicleBlueprint a, VehicleBlueprint? b)
+    {
+        Header(TextId.BlueprintMechanics);
+        Row(TextId.BlueprintTorque, a, b, static (text, v) => v.Definition.Trailer != null ? None(text) : Utf8.TryWrite(text, $"{v.Definition.Powertrain.MaxTorque:F0} N·m", out var n) ? n : 0);
+        Row(TextId.BlueprintRevs, a, b, static (text, v) => v.Definition.Trailer != null ? None(text) : Utf8.TryWrite(text, $"{v.Definition.Powertrain.IdleRpm:F0}–{v.Definition.Powertrain.MaxRpm:F0}", out var n) ? n : 0);
+        Row(TextId.BlueprintGears, a, b, static (text, v) => v.Definition.Trailer != null ? None(text) : Utf8.TryWrite(text, $"{v.Definition.Powertrain.Gears.Length}", out var n) ? n : 0);
+        Row(TextId.BlueprintDrive, a, b, static (text, v) => v.Definition.Trailer != null ? None(text) : v.MaxDrivenWheels > v.DrivenWheels
+            ? Utf8.TryWrite(text, $"{v.Definition.WheelCount}×{v.DrivenWheels}/{v.Definition.WheelCount}×{v.MaxDrivenWheels}", out var both) ? both : 0
+            : Utf8.TryWrite(text, $"{v.Definition.WheelCount}×{v.DrivenWheels}", out var n) ? n : 0);
     }
 
     private static void Row(TextId label, VehicleBlueprint a, VehicleBlueprint? b, Figure figure)

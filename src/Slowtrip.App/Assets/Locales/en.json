@@ -508,5 +508,19 @@
   "BlueprintCenterOfMass": "Centre of gravity",
   "BlueprintLights": "Lights on",
   "BlueprintFilmPlay": "Play (space)",
-  "BlueprintFilmPause": "Pause (space)"
+  "BlueprintFilmPause": "Pause (space)",
+  "BlueprintPartCoupler": "Coupler",
+  "BlueprintPartDrawbar": "Drawbar",
+  "BlueprintPartLandingLegs": "Landing legs",
+  "BlueprintPartDeck": "Deck",
+  "BlueprintVan": "Van",
+  "BlueprintTractor": "Tractor unit",
+  "BlueprintCarrier": "Vehicle carrier",
+  "BlueprintVehicles": "Vehicles",
+  "BlueprintTrailers": "Trailers",
+  "BlueprintUnfold": "Unfold systems",
+  "BlueprintNothingToUnfold": "Nothing to unfold on this model",
+  "BlueprintMaxLoad": "Max load",
+  "BlueprintTotalLength": "Overall length",
+  "BlueprintTotalMass": "Overall mass"
 }

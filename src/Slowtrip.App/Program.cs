@@ -32,6 +32,7 @@ if (args.Contains("--info"))
 }
 
 var benchmarkSeconds = 0.0;
+float? filmMoment = null;
 ulong? seedArg = null;
 string? startVehicle = null;
 string? startTrailer = null;
@@ -64,6 +65,10 @@ for (var i = 0; i < args.Length - 1; i++)
     {
         startLoaded = args[i + 1].Split(',');
     }
+    else if (args[i] == "--film")
+    {
+        filmMoment = float.Parse(args[i + 1], System.Globalization.CultureInfo.InvariantCulture);
+    }
     else if (args[i] == "--seed")
     {
         seedArg = ulong.Parse(args[i + 1], System.Globalization.CultureInfo.InvariantCulture);
@@ -85,7 +90,8 @@ var options = new GameOptions(map, seed)
     SkipStartMenu = devSkipStartMenu || benchmarkSeconds > 0 || args.Contains("--play"),
     ShowChunks = args.Contains("--chunks"),
     ShowColliders = args.Contains("--colliders"),
-    ShowBlueprints = args.Contains("--blueprints"),
+    ShowBlueprints = args.Contains("--blueprints") || filmMoment != null,
+    FilmMoment = filmMoment,
     ShowQuickMenu = args.Contains("--quick-menu"),
     ShowAnchors = args.Contains("--anchors"),
     StartAtWinches = args.Contains("--winch"),

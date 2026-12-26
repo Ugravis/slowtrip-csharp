@@ -79,6 +79,7 @@ public sealed unsafe class Game : IDisposable
         if (options.ShowBlueprints)
         {
             OpenBlueprints();
+            _blueprints!.Open(options.StartVehicle == null ? options.StartWithTrailer : null, options.FilmMoment); // A trailer alone, unless a vehicle is asked for too.
         }
     }
 

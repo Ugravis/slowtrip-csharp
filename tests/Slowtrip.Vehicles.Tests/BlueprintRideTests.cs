@@ -127,6 +127,9 @@ public class BlueprintRideTests(ITestOutputHelper output)
         var ride = new BlueprintRide(blueprint);
         ride.Arrange(0f);
         Assert.All(Enumerable.Range(0, blueprint.Parts.Length), i => Assert.True(Away(i) > 1f));
+        var before = Enumerable.Range(0, blueprint.Parts.Length).Select(Away).ToArray();
+        ride.Arrange(0.02f);
+        Assert.All(Enumerable.Range(0, blueprint.Parts.Length), i => Assert.True(Away(i) < before[i] - 0.05f)); // All on their way at once: none hangs in the air.
         ride.Arrange(1f);
         Assert.All(Enumerable.Range(0, blueprint.Parts.Length), i => Assert.True(Away(i) < 0.5f));
 
