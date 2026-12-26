@@ -89,6 +89,7 @@ public class TowedRideTests(ITestOutputHelper output)
         var d = TestWorld.LoadTrailer(trailer);
         var load = RideLoad.Pick(fleet, d, TestWorld.Load(tow));
         Assert.NotNull(load);
+        Assert.NotEqual(VehicleCategory.Tractor, load.Category);
         var deck = d.Trailer!.Deck!;
         var (front, rear) = RideLoad.Room(d);
         output.WriteLine($"{trailer} carries {load.Id}, {load.Chassis.Length:F2} m on {rear - front:F2} m");

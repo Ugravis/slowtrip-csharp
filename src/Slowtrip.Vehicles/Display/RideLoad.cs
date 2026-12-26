@@ -35,7 +35,7 @@ public sealed class RideLoad
     /// <summary>From it to the floor, in the space of the vehicle driven.</summary>
     internal ReadOnlySpan<(Vector3 Load, Vector3 Floor)> Straps => _straps;
 
-    /// <summary>The heaviest of <paramref name="vehicles"/> that fits on the floor of a trailer and its ramps; null for none.</summary>
+    /// <summary>The heaviest of <paramref name="vehicles"/> that fits on the floor of a trailer and its ramps, but for road tractors: they look like the one that tows; null for none.</summary>
     /// <param name="tow">Not that one: it is busy.</param>
     public static VehicleDefinition? Pick(ReadOnlySpan<VehicleDefinition> vehicles, VehicleDefinition trailer, VehicleDefinition tow)
     {
@@ -58,7 +58,7 @@ public sealed class RideLoad
 
     private static bool Fits(VehicleDefinition vehicle, VehicleDefinition trailer)
     {
-        if (trailer.Trailer?.Deck is not { } deck || vehicle.Trailer != null || vehicle.Mass > deck.MaxWeight)
+        if (trailer.Trailer?.Deck is not { } deck || vehicle.Category is VehicleCategory.Trailer or VehicleCategory.Tractor || vehicle.Mass > deck.MaxWeight)
         {
             return false;
         }
