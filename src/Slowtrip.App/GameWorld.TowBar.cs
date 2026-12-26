@@ -4,6 +4,7 @@ using SDL;
 using Slowtrip.App.Gui;
 using Slowtrip.App.Input;
 using Slowtrip.Render;
+using Slowtrip.Render.Props;
 using Slowtrip.Vehicles.Definitions;
 using Slowtrip.Vehicles.Simulation;
 using Slowtrip.Vehicles.Towing;
@@ -211,6 +212,7 @@ public sealed unsafe partial class GameWorld
 
         if (_active.Fleet.AttachTowBar(_hoveredTowBar))
         {
+            _heldMotion.Snap(HeldItem.None); // It is on the vehicles now, not put away.
             _towBarAiming = false; // The cursor stays free for the panel, as with a winch.
         }
 

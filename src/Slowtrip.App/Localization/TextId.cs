@@ -344,6 +344,7 @@ public enum TextId
     MenuPlay,
     MenuResume,
     MenuSettings,
+    CameraMotion,
     MenuStats,
     MenuRestart,
     MenuQuit,

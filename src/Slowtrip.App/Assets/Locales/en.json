@@ -336,6 +336,7 @@
   "MenuPlay": "Play",
   "MenuResume": "Resume",
   "MenuSettings": "Settings",
+  "CameraMotion": "Camera motion %",
   "MenuStats": "Statistics",
   "MenuRestart": "Restart",
   "MenuQuit": "Quit",
