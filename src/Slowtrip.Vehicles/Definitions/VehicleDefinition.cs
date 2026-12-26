@@ -31,7 +31,7 @@ public sealed record VehicleDefinition
     /// <summary>Front to rear.</summary>
     public required AxleDefinition[] Axles { get; init; }
 
-    /// <summary>Required, like the engine, the fuel, the cargo box and the durability, unless this is a <see cref="Trailer"/>.</summary>
+    /// <summary>Required, like the engine, the fuel, the cargo box and the durability, unless this is a <see cref="Trailer"/> or a <see cref="Cycle"/>.</summary>
     public PowertrainDefinition Powertrain { get; set; } = PowertrainDefinition.None;
 
     /// <summary>Looks only: the performance is in <see cref="Powertrain"/>.</summary>
@@ -47,6 +47,15 @@ public sealed record VehicleDefinition
 
     /// <summary>Set for a trailer, null for a vehicle that drives.</summary>
     public TrailerDefinition? Trailer { get; init; }
+
+    /// <summary>Set for a bicycle: no engine, no fuel, and a rider. Null for others.</summary>
+    public CycleDefinition? Cycle { get; init; }
+
+    /// <summary>It has an engine, and what goes with it: fuel, ignition, damage. Neither a trailer nor a bicycle does.</summary>
+    public bool HasEngine => Trailer == null && Cycle == null;
+
+    /// <summary>What it weighs without goods, as simulated: with the rider of a bicycle, kg.</summary>
+    public float RunningMass => Mass + (Cycle?.RiderMass ?? 0f);
 
     /// <summary>What it tows trailers with; none by default.</summary>
     public HitchDefinition[] Hitches { get; set; } = [];
@@ -132,6 +141,7 @@ public sealed record VehicleDefinition
 
     /// <summary>What broad sort of vehicle it is.</summary>
     public VehicleCategory Category => Trailer != null ? VehicleCategory.Trailer
+        : Cycle != null ? VehicleCategory.Cycle
         : Array.Exists(Hitches, h => h.Kind.IsFifthWheel()) ? VehicleCategory.Tractor
         : Mass >= HeavyMass ? VehicleCategory.Truck
         : !Chassis.LadderFrame && Chassis.Height >= VanHeight ? VehicleCategory.Van
@@ -170,7 +180,7 @@ public sealed record VehicleDefinition
     }
 
     /// <summary>The engine drives this axle, always or once four-wheel drive is engaged: it has a differential.</summary>
-    public bool HasDifferential(int axle) => Axles[axle].Driven || Driveline.FourWheelDrive;
+    public bool HasDifferential(int axle) => Cycle == null && (Axles[axle].Driven || Driveline.FourWheelDrive);
 
     /// <summary>
     /// The other axle of the bogie <paramref name="axle"/> belongs to, -1 when it is not on one. Consecutive
@@ -211,6 +221,9 @@ public enum VehicleCategory
     /// <summary>A truck made to pull semi-trailers.</summary>
     Tractor,
     Trailer,
+
+    /// <summary>A bicycle.</summary>
+    Cycle,
 }
 
 /// <summary>Driving aids, on top of the physics: how forgiving the vehicle is.</summary>

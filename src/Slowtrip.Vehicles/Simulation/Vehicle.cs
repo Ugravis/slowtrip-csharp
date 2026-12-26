@@ -100,7 +100,7 @@ public sealed partial class Vehicle
         _wheelShapes = new WheelShape[definition.Axles.Length];
         TirePressure = Simulation.TirePressure.Reference;
         UpdateGrip();
-        Mass = definition.Mass;
+        Mass = definition.RunningMass;
         CenterOfMass = definition.Chassis.CenterOfMass;
         Cargo = new CargoHold(definition.Cargo.MaxVolume, definition.Cargo.MaxWeight, definition.Cargo.Liquid);
         UpdateBalance();
@@ -117,6 +117,10 @@ public sealed partial class Vehicle
             var linkHeight = axle.Suspension.IsBeam ? axle.Wheel.Radius : 0.1f;
             _rollCenterHeight[a] = axle.Suspension.RollCenterHeight ?? linkHeight;
             _pitchCenterHeight[a] = AntiPitch * linkHeight; // Tuning the roll leaves squat, dive and climbing alone.
+            if (IsCycle)
+            {
+                (_rollCenterHeight[a], _pitchCenterHeight[a]) = CycleForceHeights(definition.Chassis);
+            }
         }
 
         _wheelColliders = WheelBoxes();
@@ -509,8 +513,22 @@ public sealed partial class Vehicle
         Body.Wake(); // Settles under the handbrake, then Jolt puts it to sleep.
     }
 
-    /// <summary>A driver takes the wheel; the vehicle stays parked until they start it.</summary>
-    public void Unfreeze() => Frozen = false;
+    /// <summary>A driver takes the wheel; the vehicle stays parked until they start it. A bicycle is ready to go.</summary>
+    public void Unfreeze()
+    {
+        Frozen = false;
+        if (IsCycle)
+        {
+            HandbrakeEngaged = false; // Off its stand: nothing to start.
+            RiderFell = false;
+            if (_fallen || IsDown(Body.Rotation))
+            {
+                StandUp();
+            }
+
+            Body.Wake();
+        }
+    }
 
     /// <summary>Back to the initial state at a pose: frozen, parked, engine and lights off, tanks full, no goods, no damage.</summary>
     public void ResetState(Vector3 position, Quaternion rotation)
@@ -521,6 +539,7 @@ public sealed partial class Vehicle
         StopEngine();
         _powertrain.EngineRpm = 0f;
         _fuel = Definition.Fuel.Capacity;
+        _pedals = default;
         FuelRate = 0f;
         Repair();
         ResetCargo();
@@ -616,6 +635,7 @@ public sealed partial class Vehicle
     /// <summary>Puts the vehicle at rest at a pose: suspension at ride height, wheels still.</summary>
     public void Teleport(Vector3 position, Quaternion rotation)
     {
+        ForgetFall();
         Body.Reset(position, rotation);
         _wheelProxy.Reset(position, rotation);
         _wheelProxyMoving = true; // Reset wakes it: the next step settles it.
@@ -649,6 +669,7 @@ public sealed partial class Vehicle
         Snapshot();
         _pose.CopyTo(_previousPose, 0);
         _previousSteeringPose = _steeringPose;
+        _previousCrankPose = _crankPose;
     }
 
     /// <summary>Records the pose reached by the last physics step, and the damage it did. Call once per step, after it.</summary>
@@ -679,6 +700,7 @@ public sealed partial class Vehicle
         _previousRotation = _rotation;
         _pose.CopyTo(_previousPose, 0);
         _previousSteeringPose = _steeringPose;
+        _previousCrankPose = _crankPose;
         _position = Body.Position;
         _rotation = Body.Rotation;
         Snapshot();
@@ -732,6 +754,7 @@ public sealed partial class Vehicle
     private void Snapshot()
     {
         _steeringPose = _steering;
+        SnapshotCranks();
         for (var i = 0; i < _wheels.Length; i++)
         {
             ref var w = ref _wheels[i];
@@ -759,11 +782,13 @@ public sealed partial class Vehicle
     /// <summary>One box per wheel at ride height, in body space, for the wheel stand-ins.</summary>
     private ColliderBox[] WheelBoxes()
     {
-        var boxes = new ColliderBox[_layout.Length];
-        for (var i = 0; i < boxes.Length; i++)
+        var halves = IsCycle ? 2 : 1; // Both of a bicycle's wheel are in the same place.
+        var boxes = new ColliderBox[_layout.Length / halves];
+        for (var b = 0; b < boxes.Length; b++)
         {
+            var i = b * halves;
             var wheel = Definition.Axles[_layout[i].Axle].Wheel;
-            boxes[i] = new ColliderBox(WheelCenter(i, _layout[i].StaticCompression), new Vector3(wheel.Width * 0.5f, wheel.Radius, wheel.Radius)) { CarriesWheels = Definition.Trailer?.Deck != null };
+            boxes[b] = new ColliderBox(WheelCenter(i, _layout[i].StaticCompression), new Vector3(wheel.Width * 0.5f, wheel.Radius, wheel.Radius)) { CarriesWheels = Definition.Trailer?.Deck != null };
         }
 
         return boxes;
@@ -801,7 +826,7 @@ public sealed partial class Vehicle
             var axle = d.Axles[a];
             var s = axle.Suspension;
             var axleShare = MathF.Max(share + (slope * SupportForward(d, a)), 0f);
-            var wheelLoad = d.Mass * gravity * axleShare * 0.5f;
+            var wheelLoad = d.RunningMass * gravity * axleShare * 0.5f;
             var staticCompression = MathF.Min(Suspension.StaticFlex(s, wheelLoad), 0.85f * s.Travel);
             var wheel = axle.Wheel;
             var rimDeflection = d.Tire.RimContact * (wheel.Radius - wheel.RimFlangeRadius);
@@ -920,6 +945,11 @@ public sealed partial class Vehicle
 
     private static DynamicBodyDesc BodyDesc(VehicleDefinition d, ColliderBox[] wheels)
     {
+        if (d.Cycle is { } cycle)
+        {
+            return CycleBodyDesc(d, cycle, wheels);
+        }
+
         var c = d.Chassis;
         var bottom = c.CollisionBottom;
         var body = -c.BodyForward; // Vehicle space: forward is -Z.
@@ -970,7 +1000,7 @@ public sealed partial class Vehicle
             Boxes: boxes,
             WheelBoxes: wheels,
             CenterOfMass: c.CenterOfMass,
-            Mass: d.Mass,
+            Mass: d.RunningMass,
             InertiaBoxSize: new Vector3(d.Trailer?.Deck is { OpenHalfWidth: > 0f } ? d.OverallWidth * RimWeighted : c.Width, c.OverallHeight * 0.75f, c.Length),
             Friction: 0.6f);
     }

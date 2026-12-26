@@ -27,6 +27,10 @@ public static class VehicleDefinitionLoader
         {
             ValidateTrailer(d, d.Trailer);
         }
+        else if (d.Cycle != null)
+        {
+            ValidateCycle(d, d.Cycle);
+        }
         else
         {
             ValidateDriven(d);
@@ -93,6 +97,41 @@ public static class VehicleDefinitionLoader
         if (d.HasCargo)
         {
             ValidateCargo(d);
+        }
+    }
+
+    /// <summary>Two wheels in line, steered at the front and driven at the rear, a rider, and nothing of a motor vehicle.</summary>
+    private static void ValidateCycle(VehicleDefinition d, CycleDefinition cycle)
+    {
+        if (d.Trailer != null || d.Axles.Length != 2 || d.Axles[0].MaxSteer <= 0f || d.Axles[0].Driven || !d.Axles[1].Driven || d.Axles[1].MaxSteer != 0f
+            || Array.Exists(d.Axles, a => a.Track != 0f || a.Suspension.Kind != SuspensionKind.Independent || a.Suspension.Spring != SpringKind.Coil))
+        {
+            throw new InvalidDataException($"{d.Id}: a cycle has two axles of track 0 on independent coil springs, the front one steered, the rear one driven.");
+        }
+
+        if (d.Powertrain != PowertrainDefinition.None || d.Engine != EngineDefinition.None || d.Fuel != FuelDefinition.None || d.HasCargo
+            || d.Hitches.Length > 0 || d.Winches.Length > 0 || d.TowPoints.Length > 0 || d.Interior != null)
+        {
+            throw new InvalidDataException($"{d.Id}: a cycle has no engine, fuel, cargo, hitch, winch, tow point nor interior.");
+        }
+
+        if (cycle.RiderMass <= 0f || cycle.MaxLean is not (> 0f and <= 45f) || cycle.Cornering is not (> 0f and <= 1.5f) || cycle.RestLean is not (>= 0f and <= 20f) || cycle.Power <= 0f
+            || cycle.SprintPower < cycle.Power || cycle.CrankTorque <= 0f || cycle.HopHeight is not (>= 0f and <= 1f) || cycle.Gears.Length == 0 || cycle.Gears[0] <= 0f)
+        {
+            throw new InvalidDataException($"{d.Id}: a cycle needs a positive riderMass, power, crankTorque and gears, sprintPower >= power, 0 < maxLean <= 45, 0 < cornering <= 1.5 0 <= restLean <= 20 and 0 <= hopHeight <= 1.");
+        }
+
+        for (var i = 1; i < cycle.Gears.Length; i++)
+        {
+            if (cycle.Gears[i] <= cycle.Gears[i - 1])
+            {
+                throw new InvalidDataException($"{d.Id}: the gears of a cycle go from the easiest to the hardest.");
+            }
+        }
+
+        if (cycle.Crank.Length <= 0f || cycle.Crank.Height <= cycle.Crank.Length || cycle.Frame.HeadTop.Height <= cycle.Frame.HeadBottom.Height)
+        {
+            throw new InvalidDataException($"{d.Id}: the pedals of a cycle must clear the ground, and its head tube go up.");
         }
     }
 

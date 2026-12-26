@@ -29,7 +29,7 @@ public sealed partial class Vehicle
     {
         _slide = ForwardSpeed > 1f ? MathF.Atan2(Vector3.Dot(velocity, right), ForwardSpeed) : 0f;
         var target = 0f;
-        if (Controls.Drift && Definition.Handling.DriftAngle > 0f)
+        if (Controls.Drift && (!IsCycle || (Controls.Drive <= 0f && MathF.Abs(_steer) > SlideSteer)) && Definition.Handling.DriftAngle > 0f)
         {
             target = Math.Clamp((Vector3.Dot(velocity, forward) - DriftFrom) / (DriftFull - DriftFrom), 0f, 1f);
         }

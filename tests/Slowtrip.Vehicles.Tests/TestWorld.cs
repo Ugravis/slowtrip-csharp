@@ -70,6 +70,9 @@ internal sealed class TestWorld : IDisposable
     public static VehicleDefinition LoadTrailer(string id) =>
         VehicleDefinitionLoader.Parse(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Trailers", id + ".json")));
 
+    public static VehicleDefinition LoadCycle(string id) =>
+        VehicleDefinitionLoader.Parse(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Cycles", id + ".json")));
+
     /// <summary>Spawns a vehicle facing -Z (uphill on a slope), aligned with the ground.</summary>
     public Vehicle Spawn(VehicleDefinition definition, float x = 0f)
     {

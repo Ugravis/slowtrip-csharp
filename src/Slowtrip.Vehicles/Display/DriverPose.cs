@@ -28,6 +28,18 @@ public readonly struct DriverPose
         RightLeg = Leg(driver, 1f);
     }
 
+    /// <summary>Limbs placed by something else than a seat and a steering wheel: see <see cref="CyclePose.Rider"/>.</summary>
+    internal DriverPose(Vector3 hip, Vector3 torsoTop, Vector3 head, in LimbPose leftArm, in LimbPose rightArm, in LimbPose leftLeg, in LimbPose rightLeg)
+    {
+        Hip = hip;
+        TorsoTop = torsoTop;
+        Head = head;
+        LeftArm = leftArm;
+        RightArm = rightArm;
+        LeftLeg = leftLeg;
+        RightLeg = rightLeg;
+    }
+
     public Vector3 Hip { get; }
 
     /// <summary>Base of the neck.</summary>
@@ -75,7 +87,7 @@ public readonly struct DriverPose
     /// Middle joint of a two-bone limb, bent towards <paramref name="pole"/>. An <paramref name="end"/> out of
     /// reach is brought back within it.
     /// </summary>
-    private static Vector3 Bend(Vector3 root, ref Vector3 end, float upper, float lower, Vector3 pole)
+    internal static Vector3 Bend(Vector3 root, ref Vector3 end, float upper, float lower, Vector3 pole)
     {
         var axis = end - root;
         var length = axis.Length();

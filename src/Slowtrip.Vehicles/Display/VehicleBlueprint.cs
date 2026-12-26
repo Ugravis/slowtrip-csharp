@@ -68,6 +68,18 @@ public enum BlueprintPartKind
     Deck,
     Ramp,
 
+    /// <summary>Of a bicycle, like the next three: its fork...</summary>
+    Fork,
+
+    /// <summary>...with its stem...</summary>
+    Handlebar,
+
+    /// <summary>...with the chainring and the pedals...</summary>
+    Cranks,
+
+    /// <summary>...with the cassette.</summary>
+    Chain,
+
     /// <summary>The first of what one lives in: nothing else after it.</summary>
     Bed,
     Kitchen,
@@ -110,8 +122,8 @@ public readonly record struct BlueprintPart
         BlueprintPartKind.Frame or BlueprintPartKind.Drawbar => BlueprintLayer.Frame,
         BlueprintPartKind.EngineBay or BlueprintPartKind.Engine or BlueprintPartKind.Radiator or BlueprintPartKind.Fan or BlueprintPartKind.Battery or BlueprintPartKind.Exhaust => BlueprintLayer.Engine,
         BlueprintPartKind.Gearbox or BlueprintPartKind.TransferCase or BlueprintPartKind.InputShaft or BlueprintPartKind.Propshaft
-            or BlueprintPartKind.HalfShaft or BlueprintPartKind.Differential => BlueprintLayer.Drivetrain,
-        BlueprintPartKind.AxleBeam or BlueprintPartKind.Suspension or BlueprintPartKind.Wheel or BlueprintPartKind.Tire => BlueprintLayer.RunningGear,
+            or BlueprintPartKind.HalfShaft or BlueprintPartKind.Differential or BlueprintPartKind.Cranks or BlueprintPartKind.Chain => BlueprintLayer.Drivetrain,
+        BlueprintPartKind.AxleBeam or BlueprintPartKind.Suspension or BlueprintPartKind.Wheel or BlueprintPartKind.Tire or BlueprintPartKind.Fork => BlueprintLayer.RunningGear,
         BlueprintPartKind.FuelTank or BlueprintPartKind.FuelFiller or BlueprintPartKind.Cargo or BlueprintPartKind.Deck => BlueprintLayer.Storage,
         BlueprintPartKind.CenterOfMass => BlueprintLayer.Balance,
         >= BlueprintPartKind.Bed => BlueprintLayer.Furnishing,
@@ -158,7 +170,7 @@ public sealed partial class VehicleBlueprint
         _shafts = new ShaftPose[Layout.ShaftCount];
         Layout.Place(_wheels, _shafts);
         PlaceBeamShafts();
-        _parts = BuildParts();
+        _parts = definition.Cycle is { } bike ? BuildCycleParts(bike) : BuildParts();
         foreach (ref readonly var part in Parts)
         {
             _counts[(int)part.Kind]++;
@@ -168,6 +180,11 @@ public sealed partial class VehicleBlueprint
         var axles = definition.Axles;
         var width = definition.Chassis.Width;
         var clearance = definition.Chassis.CollisionBottom;
+        if (definition.Cycle is { } cycle)
+        {
+            clearance = MathF.Min(clearance, cycle.Crank.Height - cycle.Crank.RingRadius);
+        }
+
         foreach (var box in definition.Chassis.Boxes)
         {
             clearance = MathF.Min(clearance, box.Bottom);
@@ -249,7 +266,8 @@ public sealed partial class VehicleBlueprint
     /// <summary>The engine's power goes through this part, <paramref name="fourWheel"/> drive engaged or not.</summary>
     public bool Carries(in BlueprintPart part, bool fourWheel) => part.Kind switch
     {
-        BlueprintPartKind.Engine or BlueprintPartKind.Gearbox or BlueprintPartKind.TransferCase or BlueprintPartKind.InputShaft => true,
+        BlueprintPartKind.Engine or BlueprintPartKind.Gearbox or BlueprintPartKind.TransferCase or BlueprintPartKind.InputShaft
+            or BlueprintPartKind.Cranks or BlueprintPartKind.Chain => true,
         BlueprintPartKind.Propshaft or BlueprintPartKind.Differential => IsDriven(part.Index, fourWheel),
         BlueprintPartKind.HalfShaft or BlueprintPartKind.Wheel or BlueprintPartKind.Tire => IsDriven(part.Index / 2, fourWheel),
         _ => false,

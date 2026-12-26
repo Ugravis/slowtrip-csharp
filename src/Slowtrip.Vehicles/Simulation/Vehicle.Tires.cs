@@ -298,6 +298,17 @@ public sealed partial class Vehicle
         var n = w.ContactNormal;
         var normalUp = Vector3.Dot(n, up);
         var side = n - (up * normalUp);
+        if (IsCycle)
+        {
+            if (RollsOnGround(w))
+            {
+                return; // See SteadyLean.
+            }
+
+            var across = Vector3.Normalize(Vector3.Cross(Vector3.Transform(-Vector3.UnitZ, rotation), up));
+            side -= across * Vector3.Dot(side, across); // Leaning is no slope to be stopped by.
+        }
+
         var sideLength = side.Length();
         if (sideLength < 0.05f)
         {
@@ -314,7 +325,7 @@ public sealed partial class Vehicle
         var push = w.Load * sideLength / MathF.Max(normalUp, MinContactUp);
         var stop = closing * MassAgainst(w.Platform, w.ContactPoint, side) / (Math.Max(contacts, 1) * dt);
         var force = side * MathF.Min(push, stop);
-        Body.AddForce(force, w.ContactPoint);
+        Body.AddForce(force, PushedAt(w.ContactPoint, rotation));
         PushPlatform(w.Platform, -force, w.ContactPoint);
     }
 
@@ -363,7 +374,7 @@ public sealed partial class Vehicle
             _rigidStop += MathF.Max(stop - push - (rate * squash), 0f) * dt / Mass; // What the rubber does not take.
         }
 
-        Body.AddForce(wall * stop, w.WallPoint);
+        Body.AddForce(wall * stop, PushedAt(w.WallPoint, rotation));
         PushPlatform(w.WallPlatform, wall * -stop, w.WallPoint);
 
         // The tread, turning, rubs its way up what stops it: at most its friction, at most what brings

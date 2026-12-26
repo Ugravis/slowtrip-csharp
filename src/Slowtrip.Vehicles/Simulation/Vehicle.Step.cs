@@ -55,6 +55,10 @@ public sealed partial class Vehicle
         {
             FollowTow();
         }
+        else if (IsCycle)
+        {
+            WatchBalance(dt);
+        }
         else
         {
             UpdateIgnition(dt);
@@ -94,7 +98,18 @@ public sealed partial class Vehicle
         for (var i = 0; i < _wheels.Length; i++)
         {
             settling |= ProbeTire(world, i, position, rotation, up, dt);
+            if (_fallen)
+            {
+                _tires[i].Height = float.NegativeInfinity;
+            }
+
             settling |= BalanceTire(i, dt);
+            if (IsCycle)
+            {
+                i++; // The other half of the same wheel: no cast of its own.
+                _tires[i] = _tires[i - 1];
+                _wheels[i] = _wheels[i - 1];
+            }
         }
 
         for (var a = 0; a < _bogiePartner.Length; a++)
@@ -141,7 +156,11 @@ public sealed partial class Vehicle
         meanOmega /= Math.Max(drivenWheels, 1);
         var torque = 0f;
         var reflected = 0f;
-        if (!IsTrailer)
+        if (Definition.Cycle is { } cycle)
+        {
+            torque = PedalDrive.Step(ref _pedals, cycle, Throttle, Sprinting, meanOmega, dt) - PushBack(meanOmega);
+        }
+        else if (!IsTrailer)
         {
             UpdateLaunch(dt);
             torque = Powertrain.Step(ref _powertrain, Definition.Powertrain, Throttle, meanOmega, ForwardSpeed / _driveRadius, TotalMass * _driveRadius * _driveRadius, TransferRatio, TopGear, HandbrakeEngaged, dt, out reflected);
@@ -169,10 +188,15 @@ public sealed partial class Vehicle
         ApplyUnderbody(dt);
         AssistRoll(world.Gravity, forward, right, contacts);
         AssistDrift(velocity, up, contacts);
+        if (IsCycle)
+        {
+            Balance(world.Gravity, forward, right, up, contacts);
+        }
+
         var speed = velocity.Length();
         if (speed > 0.1f)
         {
-            Body.AddForce(-0.5f * AirDensity * Definition.Chassis.DragArea * speed * velocity);
+            Body.AddForce(-0.5f * AirDensity * DragArea * speed * velocity);
         }
 
         if (Definition.Chassis.DownforceArea > 0f)
@@ -311,6 +335,12 @@ public sealed partial class Vehicle
         if (IsTrailer)
         {
             Brake = TowedBy?.Brake ?? Approach(Brake, Assist.Brake, BrakeRate * dt);
+            return;
+        }
+
+        if (IsCycle)
+        {
+            UpdateRider(drive, dt);
             return;
         }
 
@@ -482,7 +512,8 @@ public sealed partial class Vehicle
         var tip = MathF.Min(_tipThreshold, Trailer?._tipThreshold ?? float.MaxValue);
         var lateral = MathF.Min(tire.Friction * (1f + downforce), Definition.Handling.SteerTipShare * tip); // In g.
         var turn = MathF.Atan((front.Forward - SteerPivot) * lateral * Gravity / MathF.Max(ForwardSpeed * ForwardSpeed, 1f));
-        return MathF.Min((turn + (lateral / tire.LateralStiffness)) / (front.MaxSteer * (MathF.PI / 180f)), 1f);
+        var slip = IsCycle ? 0f : lateral / tire.LateralStiffness; // Leaning, a tire pushes sideways without any.
+        return MathF.Min((turn + slip) / (front.MaxSteer * (MathF.PI / 180f)), 1f);
     }
 
     /// <summary>Resolves an axle's kinematics, applies its spring forces, sets wheel loads. Returns wheels in contact.</summary>
@@ -567,6 +598,11 @@ public sealed partial class Vehicle
             var antiRoll = s.AntiRoll * (left.Compression - right.Compression);
             forceLeft = left.InContact || lifted ? MathF.Max(forceLeft + antiRoll, 0f) : 0f;
             forceRight = right.InContact || lifted ? MathF.Max(forceRight - antiRoll, 0f) : 0f;
+            if (IsCycle)
+            {
+                forceLeft = forceRight = MathF.Min(forceLeft, MostWheelLoad * _layout[axleIndex * 2].StaticLoad);
+            }
+
 
             ApplyUp(position, rotation, up, WheelCenter(axleIndex * 2, left.Compression), forceLeft);
             ApplyUp(position, rotation, up, WheelCenter((axleIndex * 2) + 1, right.Compression), forceRight);
