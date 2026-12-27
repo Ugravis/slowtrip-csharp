@@ -42,7 +42,7 @@ A mannequin sits at the wheel of the driven vehicle, hands on a steering wheel t
 in the vehicle's JSON places the seat, the floor, the pedals and the steering wheel (`lockAngle`: its turn from centre to lock); the eyes of the
 first-person view follow from the seated body (`DriverDefinition`, `DriverPose`, `SteeringGrip`, `SteeringMotion`).
 
-Winches: every vehicle but the compact SUV, the GT3, the two vans, the three tractors and the road train's truck has one at the front; the 6x6 truck has a second one at
+Winches: every vehicle but the compact SUV, the GT3, the two vans, the three tractors and the road train's truck has one at the front; the 6x6 truck and the fast bogie carrier have a second one at
 the rear. T frees the cursor and opens the winch panel; the anchors within reach light up (bollards, rocks,
 stumps, trees, other vehicles' tow points). Click one to hook the cable, which starts loose and bends over the
 ground and obstacles in its way; a click anywhere else captures the mouse again (Esc frees it). Y (held) reels
@@ -137,7 +137,7 @@ On any two-wheeler, coming down about on the wheels (within 55° of upright) alw
 rocks and logs they hold on, `HitSomethingHigh`), going over the bar or landing on its side throws the rider, whose eyes go down to the ground, then back up on foot, longer the harder the fall (`FallView`, `FallToast`). From high enough, the bike bounces once. Soft tires are shown flatter than they are
 (`TireSquash`). Strapped on a trailer, they stand straight up, wherever they are across its floor (`HoldUpright`, `TieCycle`). Their own look is in `CycleMesh.Motor.cs`: upside-down fork, single shock on the swingarm.
 
-Vehicles on tracks: six of them, without tools (no blade, boom nor bucket), with a tow point on every side and, on the three carriers, a winch at the front, in their own parking row between the trailers and the two-wheelers.
+Vehicles on tracks: six of them, without tools (no blade, boom nor bucket), with a tow point on every side and, on the three carriers, a winch at the front (the fast one has another at the rear), in their own parking row between the trailers and the two-wheelers.
 
 | Vehicle | Transmission, steering | Road wheels | Belts |
 |---|---|---|---|
@@ -146,7 +146,7 @@ Vehicles on tracks: six of them, without tools (no blade, boom nor bucket), with
 | Tracked carrier, 13.5 t (a crawler dumper, after the Prinoth Panther T12) | hydrostatic, counter-rotation | independent, coil springs | rubber |
 | Bogie tracked carrier, 9 t | hydrostatic, counter-rotation | pairs on rocking beams, coil springs | rubber |
 | Bulldozer, 18 t | three gears, clutches and brakes | rollers on frames that rock against each other | steel, triangular, high sprocket |
-| Fast bogie carrier, 11 t (after the CHETRA TM-140) | automatic, double differential | pairs on rocking beams, torsion bars | rubber |
+| Fast bogie carrier, 11 t (after the CHETRA TM-140) | automatic, double differential | pairs on rocking beams, torsion bars | steel |
 
 The driving keys are the same. At rest, left and right alone turn them on the spot, or the bulldozer about its braked track; backing up, they steer as a car does, and stopped, they steer as they last went, until they go forward or the engine stops. In low range the
 hydrostatic ones go slower and push harder. Their definition has `tracks` (`TracksDefinition`), its `axles` being the road wheels, and `powertrain.hydrostatic` (`HydrostaticDefinition`) for those without a

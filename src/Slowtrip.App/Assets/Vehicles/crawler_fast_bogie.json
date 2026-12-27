@@ -1,4 +1,4 @@
-// Fast tracked carrier, after the CHETRA TM-140: a wide cab right at the front, the engine behind it, then the bed; torsion bars on bogies, automatic gearbox, double differential, sprocket at the rear.
+// Fast tracked carrier, after the CHETRA TM-140: a wide cab right at the front, the engine behind it in a short, lower compartment, then a covered bed as high as the cab, all three set in from the edges of the lower body; torsion bars on bogies, automatic gearbox, double differential, sprocket at the rear.
 {
   "id": "crawler_fast_bogie",
   "nameKey": "VehicleCrawlerFastBogie",
@@ -6,13 +6,13 @@
   "durability": 1700,
   "towDrag": 0.06,
   "chassis": {
-    "length": 7.5, "width": 2.75, "height": 2.7, "collisionBottom": 1.06, "bodyForward": 0.0,
+    "length": 7.5, "width": 2.95, "height": 2.7, "collisionBottom": 1.06, "bodyForward": 0.0,
     "centerOfMassHeight": 1.0, "centerOfMassForward": 0.0,
-    "cabLength": 2.2, "cabForward": 2.65, "cabInset": 0.08, "beltHeight": 1.35, "ladderFrame": false, "dragArea": 4.8,
-    // Engine cover, bed.
+    "cabLength": 2.1, "cabForward": 2.55, "cabInset": 0.15, "beltHeight": 1.35, "ladderFrame": false, "dragArea": 4.8,
+    // Engine compartment, covered bed; the exhaust goes up ahead of the bed.
     "boxes": [
-      { "length": 1.6, "width": 1.6, "bottom": 1.35, "top": 1.85, "forward": 0.75 },
-      { "length": 3.7, "width": 2.75, "bottom": 1.35, "top": 1.85, "forward": -1.9 }
+      { "length": 1.35, "width": 2.2, "bottom": 1.35, "top": 2.3, "forward": 0.825 },
+      { "length": 3.6, "width": 2.65, "bottom": 1.35, "top": 2.7, "forward": -1.8, "curtain": true }
     ]
   },
   "driver": {
@@ -20,19 +20,19 @@
     "wheel": { "height": 1.7, "forward": 2.9, "radius": 0.2, "thickness": 0.035, "tilt": 40, "lockAngle": 120 }
   },
   "lights": {
-    "head": { "offset": 1.1, "height": 1.25, "forward": 3.755 },
-    "tail": { "offset": 1.1, "height": 1.25, "forward": -3.755, "width": 0.24 },
+    "head": { "offset": 1.2, "height": 1.22, "forward": 3.755 },
+    "tail": { "offset": 1.2, "height": 1.25, "forward": -3.755, "width": 0.24 },
     "headRange": 50
   },
   "towPoints": [
     { "side": "Front", "height": 0.75, "forward": 3.235 },
-    { "side": "Rear", "height": 1.2, "forward": -3.75 },
-    { "side": "Left", "offset": -1.375, "height": 1.2, "forward": 0.9 },
-    { "side": "Right", "offset": 1.375, "height": 1.2, "forward": 0.9 }
+    { "side": "Rear", "height": 0.75, "forward": -3.185 },
+    { "side": "Left", "offset": -1.475, "height": 1.2, "forward": 0.9 },
+    { "side": "Right", "offset": 1.475, "height": 1.2, "forward": 0.9 }
   ],
   "tracks": {
-    "steering": "Differential", "material": "Rubber", "sprocket": "Rear",
-    "beltWidth": 0.55, "linkPitch": 0.14, "beltMass": 600, "returnRollers": 3, "pivotRate": 45, "hullBottom": 0.45,
+    "steering": "Differential", "material": "Steel", "sprocket": "Rear",
+    "beltWidth": 0.6, "linkPitch": 0.14, "beltMass": 900, "returnRollers": 3, "pivotRate": 45, "hullBottom": 0.45,
     "front": { "forward": 3.1, "height": 0.7, "radius": 0.27 },
     "rear": { "forward": -3.05, "height": 0.7, "radius": 0.27 },
     "friction": 0.04
@@ -40,34 +40,34 @@
   // Road wheels, front to rear.
   "axles": [
     {
-      "forward": 2.1, "track": 2.2, "brakeTorque": 2000,
+      "forward": 2.1, "track": 2.3, "brakeTorque": 2400,
       "suspension": { "kind": "TrackBogie", "spring": "TorsionBar", "stiffness": 72000, "damping": 11400, "travel": 0.3 },
-      "wheel": { "radius": 0.3, "width": 0.3, "rimRadius": 0.2 }
+      "wheel": { "radius": 0.36, "width": 0.3, "rimRadius": 0.25 }
     },
     {
-      "forward": 1.3, "track": 2.2, "brakeTorque": 2000,
+      "forward": 1.26, "track": 2.3, "brakeTorque": 2400,
       "suspension": { "kind": "TrackBogie", "spring": "TorsionBar", "stiffness": 72000, "damping": 11400, "travel": 0.3 },
-      "wheel": { "radius": 0.3, "width": 0.3, "rimRadius": 0.2 }
+      "wheel": { "radius": 0.36, "width": 0.3, "rimRadius": 0.25 }
     },
     {
-      "forward": 0.4, "track": 2.2, "brakeTorque": 2000,
+      "forward": 0.42, "track": 2.3, "brakeTorque": 2400,
       "suspension": { "kind": "TrackBogie", "spring": "TorsionBar", "stiffness": 72000, "damping": 11400, "travel": 0.3 },
-      "wheel": { "radius": 0.3, "width": 0.3, "rimRadius": 0.2 }
+      "wheel": { "radius": 0.36, "width": 0.3, "rimRadius": 0.25 }
     },
     {
-      "forward": -0.4, "track": 2.2, "brakeTorque": 2000,
+      "forward": -0.42, "track": 2.3, "brakeTorque": 2400,
       "suspension": { "kind": "TrackBogie", "spring": "TorsionBar", "stiffness": 72000, "damping": 11400, "travel": 0.3 },
-      "wheel": { "radius": 0.3, "width": 0.3, "rimRadius": 0.2 }
+      "wheel": { "radius": 0.36, "width": 0.3, "rimRadius": 0.25 }
     },
     {
-      "forward": -1.3, "track": 2.2, "brakeTorque": 2000, "handbrakeTorque": 3000,
+      "forward": -1.26, "track": 2.3, "brakeTorque": 2400, "handbrakeTorque": 3600,
       "suspension": { "kind": "TrackBogie", "spring": "TorsionBar", "stiffness": 72000, "damping": 11400, "travel": 0.3 },
-      "wheel": { "radius": 0.3, "width": 0.3, "rimRadius": 0.2 }
+      "wheel": { "radius": 0.36, "width": 0.3, "rimRadius": 0.25 }
     },
     {
-      "forward": -2.1, "track": 2.2, "brakeTorque": 2000, "handbrakeTorque": 3000,
+      "forward": -2.1, "track": 2.3, "brakeTorque": 2400, "handbrakeTorque": 3600,
       "suspension": { "kind": "TrackBogie", "spring": "TorsionBar", "stiffness": 72000, "damping": 11400, "travel": 0.3 },
-      "wheel": { "radius": 0.3, "width": 0.3, "rimRadius": 0.2 }
+      "wheel": { "radius": 0.36, "width": 0.3, "rimRadius": 0.25 }
     }
   ],
   "powertrain": {
@@ -77,30 +77,33 @@
   },
   "engine": {
     "layout": "Longitudinal",
-    "block": { "height": 1.2, "forward": 0.75, "length": 0.9, "width": 0.75, "thickness": 0.8 },
-    "bay": { "height": 1.25, "forward": 0.7, "length": 1.5, "width": 0.95, "thickness": 0.95 },
+    "block": { "height": 1.2, "forward": 0.8, "length": 0.9, "width": 0.75, "thickness": 0.8 },
+    "bay": { "height": 1.25, "forward": 0.825, "length": 1.3, "width": 0.95, "thickness": 0.95 },
     "radiator": { "height": 1.2, "forward": 1.4, "length": 0.08, "width": 0.85, "thickness": 0.6 },
-    "battery": { "offset": -0.95, "height": 1.2, "forward": 0.6, "length": 0.5, "width": 0.35, "thickness": 0.25 },
+    "battery": { "offset": -0.95, "height": 1.2, "forward": 0.7, "length": 0.5, "width": 0.35, "thickness": 0.25 },
     "exhaust": {
       "radius": 0.05, "soot": 0.8, "mufflerAfter": 1, "mufflerLength": 0.4, "mufflerRadius": 0.1,
       "path": [
-        { "offset": 0.35, "height": 1.4, "forward": 0.6 },
+        { "offset": 0.35, "height": 1.4, "forward": 0.7 },
         { "offset": 0.9, "height": 1.5, "forward": 0.4 },
-        { "offset": 0.9, "height": 1.65, "forward": 0.2 },
-        { "offset": 0.9, "height": 2.6, "forward": 0.2 }
+        { "offset": 0.9, "height": 1.65, "forward": 0.075 },
+        { "offset": 0.9, "height": 2.8, "forward": 0.075 }
       ]
     }
   },
   "fuel": {
     "capacity": 300, "idleRate": 2.2, "perKilowattHour": 0.24,
-    "filler": { "offset": -1.375, "height": 1.2, "forward": -1.5 },
+    "filler": { "offset": -1.475, "height": 1.2, "forward": -1.5 },
     "tanks": [
       { "offset": -0.5, "height": 0.75, "forward": -1.5, "length": 1.0, "width": 0.4, "thickness": 0.45 },
       { "offset": 0.5, "height": 0.75, "forward": -1.5, "length": 1.0, "width": 0.4, "thickness": 0.45 }
     ]
   },
-  "winches": [{ "side": "Front", "height": 1.2, "forward": 3.75, "pull": 120000, "cableLength": 40, "reelSpeed": 0.8 }],
-  "cargo": { "maxWeight": 4000, "length": 3.6, "width": 2.55, "bottom": 1.37, "top": 1.85, "forward": -1.9 },
+  "winches": [
+    { "side": "Front", "height": 1.2, "forward": 3.75, "pull": 120000, "cableLength": 40, "reelSpeed": 0.8 },
+    { "side": "Rear", "height": 1.2, "forward": -3.75, "pull": 120000, "cableLength": 40, "reelSpeed": 0.8 }
+  ],
+  "cargo": { "maxWeight": 4000, "length": 3.5, "width": 2.55, "bottom": 1.37, "top": 2.65, "forward": -1.8 },
   "handling": { "steerTipShare": 0.5, "driftAngle": 0, "steerRate": 3, "steerReturnRate": 5 },
   "tire": { "friction": 1.0, "longitudinalStiffness": 12, "lateralStiffness": 8, "rollingResistance": 0.045, "ratedDeflection": 0.012, "treadDepth": 0.03 }
 }
