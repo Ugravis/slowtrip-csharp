@@ -146,8 +146,12 @@ internal static unsafe class BlueprintSheet
 
         Utf8.TryWrite(text, $"{v.Mass:F0} kg", out n);
         Value(UiText.Text(TextId.BlueprintLoadedMass), text[..n]);
-        Utf8.TryWrite(text, $"{v.TirePressure:F1} bar", out n);
-        Value(UiText.Text(TextId.BlueprintPressure), text[..n]);
+        if (!v.IsTracked)
+        {
+            Utf8.TryWrite(text, $"{v.TirePressure:F1} bar", out n);
+            Value(UiText.Text(TextId.BlueprintPressure), text[..n]);
+        }
+
         if (v.IsTrailer)
         {
             return;
@@ -190,10 +194,16 @@ internal static unsafe class BlueprintSheet
         Row(TextId.BlueprintWheelbase, a, b, static (text, v) => v.Definition.Axles.Length == 1 ? None(text) : Utf8.TryWrite(text, $"{v.Definition.Wheelbase:F2} m", out var n) ? n : 0);
         Row(TextId.BlueprintTrack, a, b, static (text, v) => v.Definition.Axles[0].Track == 0f ? None(text) : Utf8.TryWrite(text, $"{v.Definition.Axles[0].Track:F2} m", out var n) ? n : 0);
         Row(TextId.BlueprintClearance, a, b, static (text, v) => Utf8.TryWrite(text, $"{v.Clearance * 100f:F0} cm", out var n) ? n : 0);
-        Row(TextId.BlueprintPartTire, a, b, static (text, v) => Utf8.TryWrite(text, $"Ø {v.Definition.Axles[0].Wheel.Radius * 200f:F0} cm", out var n) ? n : 0);
+        Row(a.Definition.Tracks != null ? TextId.BlueprintBeltWidth : TextId.BlueprintPartTire, a, b, static (text, v) => v.Definition.Tracks is { } tracks ? Utf8.TryWrite(text, $"{tracks.BeltWidth * 100f:F0} cm", out var belt) ? belt : 0 : Utf8.TryWrite(text, $"Ø {v.Definition.Axles[0].Wheel.Radius * 200f:F0} cm", out var n) ? n : 0);
         Row(TextId.BlueprintMass, a, b, static (text, v) => Utf8.TryWrite(text, $"{v.Definition.Mass:0.#} kg", out var n) ? n : 0);
 
         Rows(TextId.BlueprintPartSuspension, a, b);
+        if (a.Definition.Tracks != null || b?.Definition.Tracks != null)
+        {
+            Rows(TextId.BlueprintMaterial, a, b);
+            Rows(TextId.BlueprintSteering, a, b);
+        }
+
         if (a.Definition.Trailer == null || b is { Definition.Trailer: null })
         {
             Mechanics(a, b);
@@ -235,6 +245,13 @@ internal static unsafe class BlueprintSheet
 
     private static bool Tows(VehicleBlueprint v) => v.Definition.Trailer != null || v.Definition.Hitches.Length > 0;
 
+    private static int Words(Span<byte> text, TextId words)
+    {
+        var from = UiText.Text(words);
+        from.CopyTo(text);
+        return from.Length;
+    }
+
     private static int None(Span<byte> text)
     {
         "–"u8.CopyTo(text);
@@ -253,8 +270,24 @@ internal static unsafe class BlueprintSheet
         void Of(VehicleBlueprint v, Vector4 color)
         {
             var d = v.Definition;
+            if (label is TextId.BlueprintMaterial or TextId.BlueprintSteering)
+            {
+                if (d.Tracks is { } tracks)
+                {
+                    MenuWidgets.ValueRow(UiText.Text(label), UiText.Text(label == TextId.BlueprintMaterial ? UiNames.Material(tracks.Material) : UiNames.Steering(tracks.Steering)), ImGui.GetColorU32(color));
+                }
+
+                return;
+            }
+
             if (label == TextId.BlueprintPartSuspension)
             {
+                if (d.Axles[0].Suspension.Kind == SuspensionKind.Rigid)
+                {
+                    MenuWidgets.ValueRow(UiText.Text(label), UiText.Text(UiNames.Suspension(d, SuspensionKind.Rigid)), ImGui.GetColorU32(color));
+                    return;
+                }
+
                 if (d.Cycle is { Frame: { SuspensionFork: false, RearShock: false } })
                 {
                     return; // Its springs only stand for a frame that gives a little.
@@ -296,8 +329,10 @@ internal static unsafe class BlueprintSheet
 
         Row(TextId.BlueprintTorque, a, b, static (text, v) => !v.Definition.HasEngine ? None(text) : Utf8.TryWrite(text, $"{v.Definition.PeakTorque:F0} N·m", out var n) ? n : 0);
         Row(TextId.BlueprintRevs, a, b, static (text, v) => !v.Definition.HasEngine ? None(text) : Utf8.TryWrite(text, $"{v.Definition.Powertrain.IdleRpm:F0}–{v.Definition.Powertrain.MaxRpm:F0}", out var n) ? n : 0);
-        Row(TextId.BlueprintGears, a, b, static (text, v) => v.Definition.Trailer != null ? None(text) : Utf8.TryWrite(text, $"{v.Definition.Cycle?.Pedals?.Gears.Length ?? v.Definition.Powertrain.Gears.Length}", out var n) ? n : 0);
+        Row(TextId.BlueprintGears, a, b, static (text, v) => v.Definition.Trailer != null ? None(text)
+            : v.Definition.Powertrain.Hydrostatic != null ? Words(text, TextId.BlueprintHydrostatic) : Utf8.TryWrite(text, $"{v.Definition.Cycle?.Pedals?.Gears.Length ?? v.Definition.Powertrain.Gears.Length}", out var n) ? n : 0);
         Row(TextId.BlueprintDrive, a, b, static (text, v) => !v.Definition.HasEngine ? None(text)
+            : v.Definition.Tracks != null ? Words(text, TextId.BlueprintTracked)
             : v.Definition.Cycle != null ? Utf8.TryWrite(text, $"{v.Definition.Axles.Length}×{v.DrivenWheels / 2}", out var single) ? single : 0 // Each wheel is simulated as two halves.
             : v.MaxDrivenWheels > v.DrivenWheels
             ? Utf8.TryWrite(text, $"{v.Definition.WheelCount}×{v.DrivenWheels}/{v.Definition.WheelCount}×{v.MaxDrivenWheels}", out var both) ? both : 0

@@ -16,12 +16,13 @@ public sealed class VehicleCatalog
 
     private readonly Dictionary<string, TextId> _names = new(StringComparer.Ordinal);
 
-    private VehicleCatalog(VehicleDefinition[] definitions, VehicleDefinition[] cycles, VehicleDefinition[] trailers)
+    private VehicleCatalog(VehicleDefinition[] definitions, VehicleDefinition[] tracked, VehicleDefinition[] cycles, VehicleDefinition[] trailers)
     {
         Definitions = definitions;
+        Tracked = tracked;
         Cycles = cycles;
         Trailers = trailers;
-        All = [.. definitions, .. cycles, .. trailers];
+        All = [.. definitions, .. tracked, .. cycles, .. trailers];
         foreach (var d in All)
         {
             _names[d.Id] = Enum.TryParse<TextId>(d.NameKey, out var id)
@@ -30,8 +31,11 @@ public sealed class VehicleCatalog
         }
     }
 
-    /// <summary>The motor vehicles, lightest first.</summary>
+    /// <summary>The motor vehicles on wheels, lightest first.</summary>
     public VehicleDefinition[] Definitions { get; }
+
+    /// <summary>Those on tracks, lightest first.</summary>
+    public VehicleDefinition[] Tracked { get; }
 
     /// <summary>Two-wheelers, lightest first.</summary>
     public VehicleDefinition[] Cycles { get; }
@@ -39,13 +43,17 @@ public sealed class VehicleCatalog
     /// <summary>Lightest first.</summary>
     public VehicleDefinition[] Trailers { get; }
 
-    /// <summary>The vehicles, the cycles, then the trailers.</summary>
+    /// <summary>The vehicles, those on tracks, the cycles, then the trailers.</summary>
     public VehicleDefinition[] All { get; }
 
     public TextId NameOf(VehicleDefinition definition) => _names[definition.Id];
 
     /// <summary>Loads and validates every embedded definition. Startup only: allocates.</summary>
-    public static VehicleCatalog Load() => new(Load(VehiclePrefix), Load(CyclePrefix), Load(TrailerPrefix));
+    public static VehicleCatalog Load()
+    {
+        var motorized = Load(VehiclePrefix);
+        return new(Array.FindAll(motorized, d => d.Tracks == null), Array.FindAll(motorized, d => d.Tracks != null), Load(CyclePrefix), Load(TrailerPrefix));
+    }
 
     private static VehicleDefinition[] Load(string prefix)
     {

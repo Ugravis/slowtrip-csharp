@@ -36,9 +36,9 @@ public sealed partial class Vehicle
         ref readonly var l = ref _layout[i];
         ref var w = ref _wheels[i];
         var tire = Definition.Tire;
-        var travel = Definition.Axles[l.Axle].Suspension.Travel;
-        var radius = Definition.Axles[l.Axle].Wheel.Radius;
-        var mount = position + Vector3.Transform(l.Mount, rotation);
+        var travel = _axles[l.Axle].Suspension.Travel;
+        var radius = _axles[l.Axle].Wheel.Radius;
+        var mount = position + Vector3.Transform(l.Mount + new Vector3(0f, SwingOf(i), 0f), rotation);
         var rate = Simulation.TirePressure.Stiffness(tire, l.TireRate, TirePressure);
         var contact = new TireContact
         {
@@ -62,6 +62,7 @@ public sealed partial class Vehicle
             contact.Platform = ray.Platform;
         }
 
+        _met[i] = contact.Point;
         var sweep = l.Reach - radius;
         var heading = rotation * Quaternion.CreateFromAxisAngle(Vector3.UnitY, -w.Steer);
         var uneven = 0f;
@@ -75,6 +76,7 @@ public sealed partial class Vehicle
             var edgeUp = Vector3.Dot(edge.Normal, up);
             var middle = edge.Point - (axle * Vector3.Dot(edge.Point - mount, axle)); // In the wheel's plane: a flat tread touches along a line across its width.
             var lone = 1f;
+            _met[i] = middle;
             contact.Height = travel - (edge.Fraction * sweep) + (edge.Penetration / edgeUp);
             uneven = 1f;
             var rim = l.RimDeflection / edgeUp; // Down to there the edge alone carries: its rim stop comes first.
@@ -85,7 +87,7 @@ public sealed partial class Vehicle
                 // Where the tire meets the ray's plane, exactly: the sweep is only good to a few millimetres,
                 // which would shake the load on even ground.
                 var lean = Vector3.Dot(ray.Normal, axle);
-                var toPlane = (radius * MathF.Sqrt(MathF.Max(1f - (lean * lean), 0f))) + (TreadHalfWidth(Definition.Axles[l.Axle].Wheel) * MathF.Abs(lean));
+                var toPlane = (radius * MathF.Sqrt(MathF.Max(1f - (lean * lean), 0f))) + (TreadHalfWidth(_axles[l.Axle].Wheel) * MathF.Abs(lean));
                 var plane = under - radius + (toPlane / MathF.Max(Vector3.Dot(ray.Normal, up), MinContactUp));
                 contact.Height = Math.Clamp(plane, contact.Height - SweepError, contact.Height + SweepError);
 
@@ -189,6 +191,11 @@ public sealed partial class Vehicle
         w.WallNormal = Vector3.Zero;
         w.Climb = 0f;
         w.WallRise = 0f;
+        if (l.Axle >= Definition.Axles.Length)
+        {
+            return easing; // The ends of a belt look ahead for what stops them: see StopNoses.
+        }
+
         if (lip.Carries < 1f && lip.Squash > 0f)
         {
             w.WallNormal = lip.Normal;
@@ -348,7 +355,7 @@ public sealed partial class Vehicle
 
         wall = Vector3.Normalize(wall);
         var hub = position + Vector3.Transform(WheelCenter(i, w.Compression), rotation);
-        var wheel = Definition.Axles[l.Axle].Wheel;
+        var wheel = _axles[l.Axle].Wheel;
         var (sin, cos) = MathF.SinCos(w.Steer);
         var along = MathF.Abs(Vector3.Dot(Vector3.Transform(new Vector3(cos, 0f, sin), rotation), wall)); // 1: against the sidewall.
         var tread = MathF.Sqrt(MathF.Max((wheel.Radius * wheel.Radius) - (w.WallRise * w.WallRise), 0f)); // Past a lip lower than the hub, the tread is narrower.
@@ -361,7 +368,7 @@ public sealed partial class Vehicle
         }
 
         var rate = _tires[i].Rate;
-        var push = MathF.Max(-Vector3.Dot(_tireForce[i], wall), 0f);
+        var push = IsTracked ? BeltPush(wall) / Math.Max(walls, 1) : MathF.Max(-Vector3.Dot(_tireForce[i], wall), 0f);
         var target = Math.Clamp((squash - (push / rate)) * WallRecovery / dt, 0f, WallRecoverySpeed); // Speed away from the face.
         var closing = MathF.Max(target - Vector3.Dot(VelocityOver(w.WallPlatform, w.WallPoint), wall), 0f);
         var stop = (closing * MassAgainst(w.WallPlatform, w.WallPoint, wall) / (Math.Max(walls, 1) * dt)) + push;
@@ -380,9 +387,17 @@ public sealed partial class Vehicle
         // The tread, turning, rubs its way up what stops it: at most its friction, at most what brings
         // both to the same speed. Felt by the hub at the next step.
         var rolling = MathF.Sqrt(MathF.Max(1f - (along * along), 0f)); // None through the sidewall.
-        var slip = (w.AngularVelocity * wheel.Radius) - Vector3.Dot(VelocityOver(w.WallPlatform, w.WallPoint), up);
-        var match = MathF.Abs(slip) / (dt * ((wheel.Radius * wheel.Radius / wheel.Inertia) + (1f / Body.EffectiveMass(w.WallPoint, up))));
+        var spun = IsTracked ? _belts[i & 1] : w.AngularVelocity * wheel.Radius; // What the tread runs at...
+        var compliance = IsTracked ? 1f / Definition.Tracks!.BeltMass : wheel.Radius * wheel.Radius / wheel.Inertia; // ...and how light it is.
+        var slip = spun - Vector3.Dot(VelocityOver(w.WallPlatform, w.WallPoint), up);
+        var match = MathF.Abs(slip) / (dt * (compliance + (1f / Body.EffectiveMass(w.WallPoint, up))));
         w.Climb = MathF.Sign(slip) * MathF.Min(Definition.Tire.Friction * stop * rolling, match);
+        if (IsTracked)
+        {
+            _belts[i & 1] -= w.Climb * dt * compliance;
+            return;
+        }
+
         w.AngularVelocity -= w.Climb * wheel.Radius * dt / wheel.Inertia;
     }
 }

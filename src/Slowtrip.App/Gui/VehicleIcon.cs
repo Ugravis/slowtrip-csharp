@@ -94,6 +94,18 @@ public static class VehicleIcon
                 pen.Line(0.56f, 0.34f, 0.80f, 0.28f, 0.06f, Tire); // Saddle.
                 pen.Line(0.26f, 0.22f, 0.42f, 0.24f, 0.06f, Tire); // Bar.
                 break;
+            case VehicleCategory.Tracked: // A hull and a cab over a long belt.
+                pen.Quad(0.10f, 0.14f, 0.44f, 0.14f, 0.44f, 0.42f, 0.04f, 0.42f, 0xF2B632);
+                pen.Quad(0.13f, 0.19f, 0.36f, 0.19f, 0.36f, 0.37f, 0.10f, 0.37f, Glass);
+                pen.Quad(0.03f, 0.40f, 0.97f, 0.40f, 0.97f, 0.56f, 0.03f, 0.56f, 0xD79A1E);
+                pen.Ellipse(0.17f, 0.69f, 0.16f, 0.16f, Tire);
+                pen.Ellipse(0.83f, 0.69f, 0.16f, 0.16f, Tire);
+                pen.Quad(0.17f, 0.53f, 0.83f, 0.53f, 0.83f, 0.85f, 0.17f, 0.85f, Tire);
+                pen.Ellipse(0.17f, 0.69f, 0.09f, 0.09f, Hub);
+                pen.Ellipse(0.39f, 0.73f, 0.07f, 0.07f, Hub);
+                pen.Ellipse(0.61f, 0.73f, 0.07f, 0.07f, Hub);
+                pen.Ellipse(0.83f, 0.69f, 0.09f, 0.09f, Hub);
+                break;
             default:
                 pen.Quad(0.22f, 0.32f, 0.99f, 0.32f, 0.99f, 0.62f, 0.22f, 0.62f, 0xB98246);
                 pen.Quad(0.22f, 0.32f, 0.99f, 0.32f, 0.99f, 0.39f, 0.22f, 0.39f, 0xD9A566);

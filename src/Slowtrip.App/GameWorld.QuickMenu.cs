@@ -4,6 +4,7 @@ using SDL;
 using Slowtrip.App.Gui;
 using Slowtrip.App.Input;
 using Slowtrip.Render.Props;
+using Slowtrip.Vehicles.Definitions;
 using Slowtrip.Vehicles.Interiors;
 using Slowtrip.Vehicles.Simulation;
 using static SDL.SDL3;
@@ -217,6 +218,12 @@ public sealed unsafe partial class GameWorld
             content.Add(QuickAction.RearSteer, vehicle.RearSteer);
         }
 
+        if (vehicle.Turret is { } turret)
+        {
+            var works = turret.Definition.Mode == TurretMode.Work;
+            content.Add(works ? QuickAction.WorkMode : QuickAction.TurretLock, works ? turret.Working : turret.Locked);
+        }
+
         var fleet = _active.Fleet;
         if (fleet.CanDetachTrailer || fleet.TrailerInReach != null)
         {
@@ -253,6 +260,11 @@ public sealed unsafe partial class GameWorld
         content.Add(QuickAction.Fly);
         content.Add(QuickAction.NextVehicle);
 
+        if (vehicle.IsTracked)
+        {
+            return; // No tires.
+        }
+
         var pressures = vehicle.Definition.Tire.Pressure;
         content.SetTires(pressures, vehicle.TirePressure, vehicle.TirePressureTarget);
         for (var i = 0; i < QuickActions.PresetCount; i++)
@@ -271,6 +283,10 @@ public sealed unsafe partial class GameWorld
             {
                 ActiveVehicle.TirePressureTarget = ActiveVehicle.Definition.Tire.Pressure.Of((TirePressurePreset)(action - QuickActions.FirstPreset));
             }
+        }
+        else if (action is QuickAction.WorkMode or QuickAction.TurretLock)
+        {
+            ActiveVehicle.Turret?.Toggle(); // Not its key, that may choose what E does.
         }
         else if (action == QuickAction.Winch)
         {

@@ -42,7 +42,7 @@ public sealed partial class VehicleBlueprint
     }
 
     /// <summary>Bit per kind of part that is enough to tell a vehicle by its outline.</summary>
-    public static readonly ulong Silhouette = MaskOf(BlueprintPartKind.Body) | MaskOf(BlueprintPartKind.Cab) | MaskOf(BlueprintPartKind.Tire)
+    public static readonly ulong Silhouette = MaskOf(BlueprintPartKind.Body) | MaskOf(BlueprintPartKind.Cab) | MaskOf(BlueprintPartKind.Turret) | MaskOf(BlueprintPartKind.Tire) | MaskOf(BlueprintPartKind.Track)
         | MaskOf(BlueprintPartKind.Hitch);
 
     /// <summary>Where a part goes from where it is at rest, assembled, in vehicle space.</summary>

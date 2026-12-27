@@ -693,7 +693,7 @@ public sealed unsafe partial class GameWorld : IDisposable
     /// Shift+F or Cmd+F (Ctrl+F): back to the player where they were. Tab, shift+Tab: next/previous
     /// vehicle (on foot too: straight to its wheel). R: recover (upright, dropped from 1.5 m; the driving keys shift it as it falls). At the wheel: I engine (W or S start it too),
     /// P parking brake (at speed, brakes every wheel), Shift+P that of the vehicles on a cable or a tow bar (on foot too, beside a bar), L headlights, T winches (Shift+T: which ones), U tow bar (on foot too), 1 four-wheel drive, 2 diff locks, 3 low range (top-row digit
-    /// keys, by position), V chase/cockpit view (and rear, long vehicles), C get out, Shift+C to the back of a van. On foot: E get in, or use the door or fitting faced, Space jump, L flashlight, digits the items of the <see cref="Hotbar"/>. E held uses what is near (<see cref="MapSession.SelectedAction"/>); pressed at a cargo site, it opens its panel; near a trailer, it attaches it. Q: the next thing E could do. G: attach or detach a trailer. K, J: ramps and straps of a trailer that carries vehicles, at the wheel of what tows it or on foot beside it. Flying: E gets in the vehicle faced; L, U, Shift+P and digits as on foot.
+    /// keys, by position), V chase/cockpit view (and rear, long vehicles), C get out, Shift+C to the back of a van. On foot: E get in, or use the door or fitting faced, Space jump, L flashlight, digits the items of the <see cref="Hotbar"/>. E held uses what is near (<see cref="MapSession.SelectedAction"/>); pressed at a cargo site, it opens its panel; near a trailer, it attaches it. Q: the next thing E could do; without any, work mode, where the steering keys turn the body, and out of it, or locks the turret. G: attach or detach a trailer. K, J: ramps and straps of a trailer that carries vehicles, at the wheel of what tows it or on foot beside it. Flying: E gets in the vehicle faced; L, U, Shift+P and digits as on foot.
     /// </summary>
     private void HandleGameKey(SDL_Scancode key, SDL_Keymod mod)
     {
@@ -741,7 +741,15 @@ public sealed unsafe partial class GameWorld : IDisposable
                 RunSelectedAction();
                 break;
             case SDL_Scancode.SDL_SCANCODE_Q when driving && !_exchange.IsOpen:
-                _active.Actions.Next();
+                if (_active.Actions.HasOthers && ActiveVehicle.Turret is not { Working: true }) // Always a way out of work mode.
+                {
+                    _active.Actions.Next();
+                }
+                else
+                {
+                    ActiveVehicle.Turret?.Toggle();
+                }
+
                 break;
             case SDL_Scancode.SDL_SCANCODE_G when driving:
                 ToggleTrailer();
@@ -854,7 +862,8 @@ public sealed unsafe partial class GameWorld : IDisposable
         VehicleTelemetryHud.Draw(vehicle);
         var cycle = vehicle.IsCycle; // Of the panels below, only the tires, and the condition of a motorcycle.
         var driveline = cycle ? default : DrivelineHud.Draw(vehicle);
-        var pressurePicked = TirePressureHud.Draw(vehicle, out var pressure);
+        var pressure = 0f;
+        var pressurePicked = !vehicle.IsTracked && TirePressureHud.Draw(vehicle, out pressure);
         if (vehicle.Definition.HasEngine)
         {
             ConditionHud.Draw(vehicle);
@@ -956,7 +965,7 @@ public sealed unsafe partial class GameWorld : IDisposable
         _blueprintsAsked |= (clicked & VehicleHudActions.Blueprints) != 0;
     }
 
-    /// <summary>Driveline boxes act like their keys: 1, 2, 3, 4.</summary>
+    /// <summary>Driveline boxes act like their keys: 1, 2, 3, 4, Q.</summary>
     private void HandleDrivelineClicks(DrivelineHudActions clicked)
     {
         if ((clicked & DrivelineHudActions.FourWheelDrive) != 0)
@@ -977,6 +986,11 @@ public sealed unsafe partial class GameWorld : IDisposable
         if ((clicked & DrivelineHudActions.RearSteer) != 0)
         {
             ActiveVehicle.ToggleRearSteer();
+        }
+
+        if ((clicked & DrivelineHudActions.Turret) != 0)
+        {
+            ActiveVehicle.Turret?.Toggle();
         }
     }
 }

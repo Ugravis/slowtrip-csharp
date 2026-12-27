@@ -137,6 +137,27 @@ On any two-wheeler, coming down about on the wheels (within 55° of upright) alw
 rocks and logs they hold on, `HitSomethingHigh`), going over the bar or landing on its side throws the rider, whose eyes go down to the ground, then back up on foot, longer the harder the fall (`FallView`, `FallToast`). From high enough, the bike bounces once. Soft tires are shown flatter than they are
 (`TireSquash`). Strapped on a trailer, they stand straight up, wherever they are across its floor (`HoldUpright`, `TieCycle`). Their own look is in `CycleMesh.Motor.cs`: upside-down fork, single shock on the swingarm.
 
+Vehicles on tracks: six of them, without tools (no blade, boom nor bucket), with a tow point on every side and, on the three carriers, a winch at the front, in their own parking row between the trailers and the two-wheelers.
+
+| Vehicle | Transmission, steering | Road wheels | Belts |
+|---|---|---|---|
+| Light tracked transport, 15 t (after the Patria TRACKX) | automatic, double differential | independent, torsion bars | steel with rubber pads, sprocket at the front |
+| Medium excavator, 17 t (after the Caterpillar 320E, cab on the left) | hydrostatic, counter-rotation | rollers, no suspension | steel |
+| Tracked carrier, 13.5 t (a crawler dumper, after the Prinoth Panther T12) | hydrostatic, counter-rotation | independent, coil springs | rubber |
+| Bogie tracked carrier, 9 t | hydrostatic, counter-rotation | pairs on rocking beams, coil springs | rubber |
+| Bulldozer, 18 t | three gears, clutches and brakes | rollers on frames that rock against each other | steel, triangular, high sprocket |
+| Fast bogie carrier, 11 t (after the CHETRA TM-140) | automatic, double differential | pairs on rocking beams, torsion bars | rubber |
+
+The driving keys are the same. At rest, left and right alone turn them on the spot, or the bulldozer about its braked track; backing up, they steer as a car does, and stopped, they steer as they last went, until they go forward or the engine stops. In low range the
+hydrostatic ones go slower and push harder. Their definition has `tracks` (`TracksDefinition`), its `axles` being the road wheels, and `powertrain.hydrostatic` (`HydrostaticDefinition`) for those without a
+gearbox. No link is simulated: each belt has one speed (`TrackDrive`), shared by contacts that meet the ground as wheels do, flatter, plus a few where the belt rises to its ends (`Vehicle.Tracks.cs`). What
+resists a turn is the belts dragged sideways (`turnGrip`). Bending the belts burns fuel too (`friction`): most of what the slow ones use. They grip every ground alike, for now, and have no tire pressure. The belts are drawn round their wheels, wherever these are, and over the rocks they bear on, by `TrackPath` and `TrackMesh`. Their two ends look ahead for what is too steep to climb (`Vehicle.StopNoses`).
+Off the pedals they slow down by themselves, about 2 m/s². What drives them shows too (`TrackDrivetrain`): shafts and a steering unit, or a pump, a hose to each side and a motor in each sprocket.
+
+Turrets: any vehicle may have one (`turret` in its definition, `TurretDefinition`). `Turret` holds where it points and how it moves, and knows nothing of what carries it; `Vehicle.Turret.cs` stops it against obstacles and
+moves its collision boxes, and its weight, once it comes to rest. Two modes. `View`, on the light tracked transport: it turns after the driver's view, with a lag, engine running; Q (A on an AZERTY keyboard) locks it. `Work`, with
+`carriesBody`, on the excavator: the whole body turns on its undercarriage; Q goes to work mode and back; in it the steering keys turn the body instead of the tracks, and start the engine if need be. Where E has several actions to offer, Q first chooses between them.
+
 Trailers: ten of them (`src/Slowtrip.App/Assets/Trailers`) wait in their own parking row, 15 m behind the vehicles. Each goes on the hitches made for it
 (`Couplings.Accepts`), which says nothing of the power to pull it:
 

@@ -74,7 +74,7 @@ public static unsafe class VehicleTelemetryHud
     {
         DrawPanel("hud-tilt"u8, TextId.HudTilt, Panel.Tilt, vehicle);
         DrawPanel("hud-wheels"u8, TextId.HudWheels, Panel.Wheels, vehicle);
-        DrawPanel("hud-gearbox"u8, vehicle.IsPedalled ? TextId.HudPedals : TextId.HudGearbox, Panel.Gearbox, vehicle);
+        DrawPanel("hud-gearbox"u8, vehicle.IsPedalled ? TextId.HudPedals : vehicle.Definition.Powertrain.Hydrostatic != null ? TextId.HudHydrostatic : TextId.HudGearbox, Panel.Gearbox, vehicle);
     }
 
     private static void DrawPanel(ReadOnlySpan<byte> id, TextId title, Panel panel, Vehicle vehicle)
@@ -175,7 +175,6 @@ public static unsafe class VehicleTelemetryHud
     {
         var d = vehicle.Definition;
         var wheels = vehicle.Wheels;
-        var layout = vehicle.Layout;
         var line = ImGui.GetTextLineHeight();
         var space = MathF.Round(UiTheme.Scaled(5f));
         ImGui.PushFont(UiFonts.Bold, 0f);
@@ -197,12 +196,12 @@ public static unsafe class VehicleTelemetryHud
         chassisWidth = MathF.Max(ChassisWidth * k, MathF.Min(tiltText, room));
 
         var wheelW = MathF.Round(WheelWidth * k);
-        var wheelH = MathF.Round(WheelHeight * k);
+        var wheelH = MathF.Round(d.Tracks != null ? 1.2f * line : WheelHeight * k); // Many and close together.
         var gaugeW = MathF.Round(GaugeWidth * k);
-        var grouped = d.Axles.Length > 2;
+        var grouped = d.Axles.Length > 2 && d.Tracks == null;
         var fronts = FrontAxles(d);
         var groupGap = grouped ? MathF.Round(AxleGroupGap * k) : 0f;
-        var pitch = MathF.Round(grouped ? MathF.Max(TightAxlePitch * k, 2.4f * line) : AxlePitch * k); // Never less than an axle's two texts.
+        var pitch = MathF.Round(grouped ? MathF.Max(TightAxlePitch * k, 2.4f * line) : d.Tracks != null ? 1.5f * line : AxlePitch * k); // Never less than an axle's two texts.
         var overhang = MathF.Round(ChassisOverhang * k);
         var crossBar = MathF.Max(MathF.Round(CrossBar * k), 2f);
         var mark = MathF.Max(MathF.Round(StaticMark * k), 1f);
@@ -244,6 +243,14 @@ public static unsafe class VehicleTelemetryHud
             var barTop = MathF.Round(rowY - (crossBar * 0.5f));
             draw.AddRectFilled(new Vector2(leftWheelX, barTop), new Vector2((2f * centerX) - leftWheelX, barTop + crossBar), CrossBarU32);
 
+            if (d.Tracks != null)
+            {
+                Utf8.TryWrite(buf, $"{a + 1}", out var number);
+                Text(draw, buf[..number], new Vector2(centerX, rowY - (line * 0.5f)), 0.5f, UiTheme.TextDimU32);
+                Row(a, rowY, axle, buf);
+                continue;
+            }
+
             // Axle name above the bar, its tilt against the body below (positive when the right wheel rides higher).
             ImGui.PushFont(UiFonts.Bold, 0f);
             Text(draw, AxleName(d, a, buf), new Vector2(centerX, barTop - line), 0.5f, UiTheme.TextDimU32);
@@ -252,6 +259,16 @@ public static unsafe class VehicleTelemetryHud
             Utf8.TryWrite(buf, $"{MathF.Round(tilt * RadToDeg):+0;-0;0}°", out var n);
             Text(draw, buf[..n], new Vector2(centerX, barTop + crossBar), 0.5f, AxleTiltU32);
 
+            Row(a, rowY, axle, buf);
+        }
+
+        return chassisBottom + 1f - origin.Y;
+
+        // The two wheels of an axle, their gauges and figures.
+        void Row(int a, float rowY, AxleDefinition axle, Span<byte> buf)
+        {
+            var wheels = vehicle.Wheels;
+            var layout = vehicle.Layout;
             for (var side = 0; side < 2; side++)
             {
                 var i = (a * 2) + side;
@@ -282,7 +299,7 @@ public static unsafe class VehicleTelemetryHud
                 var textX = wheelX + (sign * ((wheelW * 0.5f) + space));
                 var align = side == 0 ? 1f : 0f;
                 var textY = rowY - (line * (steered ? 1f : 0.5f));
-                Utf8.TryWrite(buf, $"{w.Load / 1000f:F1} kN", out n);
+                Utf8.TryWrite(buf, $"{w.Load / 1000f:F1} kN", out var n);
                 ImGui.PushFont(UiFonts.Bold, 0f);
                 Text(draw, buf[..n], new Vector2(textX, textY), align, UiTheme.TextU32);
                 ImGui.PopFont();
@@ -293,8 +310,6 @@ public static unsafe class VehicleTelemetryHud
                 }
             }
         }
-
-        return chassisBottom + 1f - origin.Y;
     }
 
     /// <summary>The two wheels of a bicycle, one behind the other on its line: turned, coloured and gauged like the others, load and steer on their right.</summary>
@@ -446,7 +461,11 @@ public static unsafe class VehicleTelemetryHud
         Text(draw, " rpm"u8, new Vector2(rpmEnd, y), 0f, UiTheme.TextDimU32);
         var gear = vehicle.Gear;
         var gears = p.Gears.Length;
-        if (gear == PowertrainState.Reverse)
+        if (p.Hydrostatic != null)
+        {
+            Utf8.TryWrite(buf, $"{(gear == PowertrainState.Reverse ? 'R' : gear == PowertrainState.Neutral ? 'N' : 'F')}", out n); // No gears: a direction.
+        }
+        else if (gear == PowertrainState.Reverse)
         {
             Utf8.TryWrite(buf, $"R / {gears}", out n);
         }

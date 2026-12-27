@@ -25,6 +25,7 @@ internal sealed class BlueprintStage(Hologram hologram, Hologram? smoke = null, 
     private readonly VehicleHologram _builder = new();
     private readonly HologramMesh _mesh = new();
     private readonly float[] _shown = new float[HologramRenderer.MaxParts]; // Eased, per part: how much it shows...
+    private float _beltLength; // Of a vehicle on tracks, m.
     private readonly float[] _pointed = new float[HologramRenderer.MaxParts]; // ...and whether it is pointed at.
     private readonly RidePuff[] _puffs = new RidePuff[RideSmoke.MaxPuffs];
     private HologramMesh? _floorMesh; // The same for every vehicle.
@@ -134,6 +135,7 @@ internal sealed class BlueprintStage(Hologram hologram, Hologram? smoke = null, 
         if (blueprint != Blueprint || rig != _rig || leads != _leads)
         {
             Blueprint = blueprint;
+            _beltLength = blueprint.Definition.Tracks is { } tracks ? TrackPath.LinkCount(blueprint.Definition) * tracks.LinkPitch : 0f;
             (_rig, _leads) = (rig, leads);
             _smoke = smoke != null && blueprint.Definition.HasEngine ? new RideSmoke(blueprint.Definition.Engine.Exhaust) : null;
             (_on, _off) = (float.MaxValue, 0f);
@@ -319,6 +321,20 @@ internal sealed class BlueprintStage(Hologram hologram, Hologram? smoke = null, 
         SmokeHologram.Place(_puffs.AsSpan(0, count), View.Eye, BlueprintColors.Smoke, _smokeShown, smoke.Parts);
     }
 
+    /// <summary>The lines across a belt, at the place it has run to: of their parts, one shows.</summary>
+    private void PlaceBelt(in BlueprintPart track, in Matrix4x4 world, Vector3 color, float shown, float angle)
+    {
+        var lines = angle * Blueprint.Definition.Axles[0].Wheel.Radius / (_beltLength / VehicleHologram.BeltLines);
+        var at = (int)((lines - MathF.Floor(lines)) * VehicleHologram.BeltPhases) % VehicleHologram.BeltPhases;
+        for (var phase = 0; phase < VehicleHologram.BeltPhases; phase++)
+        {
+            ref var state = ref hologram.Parts[VehicleHologram.BeltPart(Blueprint, track.Index, phase)];
+            state.World = world;
+            state.Color = new Vector4(color, phase == at ? shown : 0f);
+            state.State = new Vector4(0f, 1f, 0f, 0f);
+        }
+    }
+
     private void PlaceParts(float ease, in BlueprintOptions options, in BlueprintPose pose, ulong highlight, float beamLength, bool aside, RideBody? ride)
     {
         var parts = Blueprint.Parts;
@@ -384,6 +400,11 @@ internal sealed class BlueprintStage(Hologram hologram, Hologram? smoke = null, 
                 states[beams].Color = new Vector4(head ? BlueprintColors.HeadBeam : BlueprintColors.TailBeam, _shown[i] * pose.Lights);
                 states[beams].State = new Vector4(0f, 0f, head ? HeadBeamOpacity : TailBeamOpacity, 0f);
                 opacity += LampGlow * pose.Lights;
+            }
+
+            if (part.Kind == BlueprintPartKind.Track)
+            {
+                PlaceBelt(part, state.World, color, _shown[i], angle);
             }
 
             state.Color = new Vector4(color, _shown[i]);

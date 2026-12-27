@@ -88,7 +88,7 @@ public sealed class DrivetrainLayout
                 break;
             default:
                 Gearbox = new PartBox(
-                    new Vector3(0f, crank, Engine.Max.Z + (block.Length * 0.3f)),
+                    new Vector3(block.Offset, crank, Engine.Max.Z + (block.Length * 0.3f)),
                     new Vector3(block.Width * 0.25f, block.Thickness * 0.25f, block.Length * 0.3f));
                 _frontOutput = _rearOutput = new Vector3(0f, crank, Gearbox.Max.Z);
                 if (DrivenAhead(Gearbox.Max.Z))
@@ -109,10 +109,15 @@ public sealed class DrivetrainLayout
                 }
 
                 Chain();
-                Sump = StepSump(block);
+                Sump = definition.Tracks == null ? StepSump(block) : null; // No axle to go over.
                 break;
         }
+
+        Tracks = definition.Tracks != null ? new TrackDrivetrain(definition, this) : null;
     }
+
+    /// <summary>What drives the belts, on tracks; null for a vehicle on wheels, whose shafts are below.</summary>
+    public TrackDrivetrain? Tracks { get; }
 
     /// <summary>The engine down to its shallow sump.</summary>
     public PartBox Engine { get; private set; }

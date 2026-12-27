@@ -244,7 +244,7 @@ internal static unsafe class BlueprintOverlay
 
         Span<byte> buf = stackalloc byte[96];
         var detail = buf[..Detail(buf, stage, part)];
-        var name = UiText.Text(BlueprintPart.LayerOf(part.Kind) == BlueprintLayer.Body ? UiNames.BlueprintLayer(BlueprintLayer.Body) : UiNames.BlueprintPart(part.Kind));
+        var name = UiText.Text(BlueprintPart.LayerOf(part.Kind) == BlueprintLayer.Body ? UiNames.BlueprintLayer(BlueprintLayer.Body) : UiNames.BlueprintPart(stage.Blueprint.Definition, part.Kind));
         var pad = new Vector2(UiTheme.Scaled(10f), UiTheme.Scaled(7f));
         fixed (byte* n = name)
         fixed (byte* t = buf)
@@ -298,6 +298,9 @@ internal static unsafe class BlueprintOverlay
             case BlueprintPartKind.Engine:
                 Utf8.TryWrite(buf, $"{d.PeakTorque:F0} N·m · {p.PeakTorqueRpm:F0} rpm", out written);
                 break;
+            case BlueprintPartKind.Gearbox when p.Hydrostatic is { } hydrostatic:
+                Utf8.TryWrite(buf, $"{UiText.Text(TextId.BlueprintHydrostatic)} · {hydrostatic.Pull / 1000f:F0} kN", out written);
+                break;
             case BlueprintPartKind.Gearbox:
                 Utf8.TryWrite(buf, $"{p.Gears.Length} · {p.Gears[0]:F2} – {p.Gears[^1]:F2}", out written);
                 break;
@@ -310,6 +313,20 @@ internal static unsafe class BlueprintOverlay
             case BlueprintPartKind.Propshaft:
                 ref readonly var shaft = ref blueprint.Shafts[part.Index];
                 Utf8.TryWrite(buf, $"{Vector3.Distance(shaft.Start, shaft.End):F2} m", out written);
+                break;
+            case BlueprintPartKind.SteeringUnit:
+                var steering = UiText.Text(UiNames.Steering(d.Tracks!.Steering));
+                steering.CopyTo(buf);
+                written = steering.Length;
+                break;
+            case BlueprintPartKind.Track:
+                Utf8.TryWrite(buf, $"{d.Tracks!.BeltWidth * 100f:F0} cm · {UiText.Text(UiNames.Material(d.Tracks.Material))}", out written);
+                break;
+            case BlueprintPartKind.TrackWheel:
+                Utf8.TryWrite(buf, $"Ø {part.HalfExtents.Y * 200f:F0} cm", out written);
+                break;
+            case BlueprintPartKind.Wheel when d.Tracks != null:
+                Utf8.TryWrite(buf, $"Ø {d.Axles[part.Index / 2].Wheel.Radius * 200f:F0} cm", out written);
                 break;
             case BlueprintPartKind.Wheel:
                 Utf8.TryWrite(buf, $"Ø {d.Axles[part.Index / 2].Wheel.RimFlangeRadius * 200f:F0} cm", out written);
@@ -326,12 +343,14 @@ internal static unsafe class BlueprintOverlay
                 break;
             case BlueprintPartKind.Suspension:
                 var s = d.Axles[part.Index].Suspension;
-                var kind = UiText.Text(s.Kind switch
+                var kind = UiText.Text(UiNames.Suspension(d, s.Kind));
+                if (s.Kind == SuspensionKind.Rigid)
                 {
-                    SuspensionKind.Independent => TextId.BlueprintIndependent,
-                    SuspensionKind.SolidAxle => TextId.BlueprintSolidAxle,
-                    _ => TextId.BlueprintBogie,
-                });
+                    kind.CopyTo(buf);
+                    written = kind.Length;
+                    break;
+                }
+
                 var spring = UiText.Text(UiNames.Spring(s.Spring));
                 kind.CopyTo(buf);
                 " · "u8.CopyTo(buf[kind.Length..]);

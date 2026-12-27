@@ -43,6 +43,10 @@ internal enum BlueprintTraits : uint
     /// <summary>It carries vehicles.</summary>
     Carrier = 1 << 27,
     Cycle = 1 << 28,
+    Tracked = 1 << 29,
+
+    /// <summary>No suspension: on tracks only.</summary>
+    Unsprung = 1 << 30,
 }
 
 /// <summary>Parts of the list, in order.</summary>
@@ -70,12 +74,12 @@ internal sealed class BlueprintFilter
     /// <summary>Traits by what they are about: any of those picked in a group, in every group.</summary>
     private static readonly BlueprintTraits[] Groups =
     [
-        BlueprintTraits.Car | BlueprintTraits.OffRoad | BlueprintTraits.Van | BlueprintTraits.Truck | BlueprintTraits.Tractor | BlueprintTraits.Cycle | BlueprintTraits.Trailer,
+        BlueprintTraits.Car | BlueprintTraits.OffRoad | BlueprintTraits.Van | BlueprintTraits.Truck | BlueprintTraits.Tractor | BlueprintTraits.Tracked | BlueprintTraits.Cycle | BlueprintTraits.Trailer,
         BlueprintTraits.Light | BlueprintTraits.Heavy,
         BlueprintTraits.TwoWheel | BlueprintTraits.FourWheel,
         BlueprintTraits.DiffLock,
         BlueprintTraits.LowRange,
-        BlueprintTraits.Independent | BlueprintTraits.SolidAxle | BlueprintTraits.Bogie,
+        BlueprintTraits.Independent | BlueprintTraits.SolidAxle | BlueprintTraits.Bogie | BlueprintTraits.Unsprung,
         BlueprintTraits.Longitudinal | BlueprintTraits.Transverse | BlueprintTraits.Mid,
         BlueprintTraits.Unibody | BlueprintTraits.Ladder,
         BlueprintTraits.TwoAxles | BlueprintTraits.ThreeAxles | BlueprintTraits.ManyAxles,
@@ -152,6 +156,9 @@ internal sealed class BlueprintFilter
 
     public void Toggle(BlueprintTraits trait) => Picked ^= trait;
 
+    /// <summary>Picks <paramref name="trait"/> in place of any other of <paramref name="among"/>, or none of them when it was picked.</summary>
+    public void PickOnly(BlueprintTraits trait, BlueprintTraits among) => Picked = (Picked & ~among) | (trait & ~Picked);
+
     /// <summary>Every vehicle again, in the first order.</summary>
     public void Clear()
     {
@@ -193,19 +200,21 @@ internal sealed class BlueprintFilter
             VehicleCategory.Truck => BlueprintTraits.Truck,
             VehicleCategory.Tractor => BlueprintTraits.Tractor,
             VehicleCategory.Trailer => BlueprintTraits.Trailer,
+            VehicleCategory.Tracked => BlueprintTraits.Tracked,
             _ => BlueprintTraits.Car,
         };
         traits |= d.Hitches.Length > 0 ? BlueprintTraits.Hitch : 0;
         traits |= d.Interior != null ? BlueprintTraits.Furnished : 0;
         traits |= d.Trailer?.Deck != null ? BlueprintTraits.Carrier : 0;
         traits |= d.Winches.Length > 0 ? BlueprintTraits.Winch : 0;
-        traits |= d.Axles.Length switch { 1 => 0, 2 => BlueprintTraits.TwoAxles, 3 => BlueprintTraits.ThreeAxles, _ => BlueprintTraits.ManyAxles };
+        traits |= d.Tracks != null ? 0 : d.Axles.Length switch { 1 => 0, 2 => BlueprintTraits.TwoAxles, 3 => BlueprintTraits.ThreeAxles, _ => BlueprintTraits.ManyAxles };
         foreach (var axle in d.Axles)
         {
             traits |= axle.Suspension.Kind switch
             {
                 SuspensionKind.Independent => BlueprintTraits.Independent,
                 SuspensionKind.SolidAxle => BlueprintTraits.SolidAxle,
+                SuspensionKind.Rigid => BlueprintTraits.Unsprung,
                 _ => BlueprintTraits.Bogie,
             };
         }
@@ -215,10 +224,15 @@ internal sealed class BlueprintFilter
             return traits;
         }
 
+        traits |= d.Driveline.LowRangeRatio > 0f ? BlueprintTraits.LowRange : 0;
+        if (d.Tracks != null)
+        {
+            return traits; // The rest is about wheels.
+        }
+
         traits |= d.Chassis.LadderFrame ? BlueprintTraits.Ladder : BlueprintTraits.Unibody;
         traits |= d.Driveline.FourWheelDrive ? BlueprintTraits.FourWheel : BlueprintTraits.TwoWheel;
         traits |= d.Driveline.DiffLocks ? BlueprintTraits.DiffLock : 0;
-        traits |= d.Driveline.LowRangeRatio > 0f ? BlueprintTraits.LowRange : 0;
         traits |= d.Driveline.RearSteer != null ? BlueprintTraits.RearSteer : 0;
         traits |= d.Engine.Layout switch
         {

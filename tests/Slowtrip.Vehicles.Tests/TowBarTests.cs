@@ -119,6 +119,9 @@ public class TowBarTests
     [InlineData("military_10x10", "tractor_6x4", VehicleSide.Rear, VehicleSide.Front)]
     [InlineData("military_10x10", "truck_6x6", VehicleSide.Rear, VehicleSide.Rear)]
     [InlineData("pickup_hd_coil_leaf", "tractor_4x2", VehicleSide.Rear, VehicleSide.Front)]
+    [InlineData("tracked_transport", "pickup_ifs", VehicleSide.Rear, VehicleSide.Front)]
+    [InlineData("truck_6x6", "crawler_carrier_bogie", VehicleSide.Rear, VehicleSide.Front)]
+    [InlineData("tracked_transport", "crawler_fast_bogie", VehicleSide.Rear, VehicleSide.Front)]
     public void Pulled_FollowsRoundABend_AndStopsWithTheOther(string tow, string towed, VehicleSide side, VehicleSide end)
     {
         using var world = new TestWorld();
@@ -133,7 +136,7 @@ public class TowBarTests
         Assert.True(MathF.Abs(bar.Tow.ForwardSpeed) > 1f, $"{bar.Tow.ForwardSpeed}");
         Assert.True(bar.Load > 0f);
 
-        bar.Tow.Controls = new VehicleControls { Drive = pull * 0.4f, Steer = 0.4f };
+        bar.Tow.Controls = new VehicleControls { Drive = pull * (bar.Tow.IsTracked ? 0.8f : 0.4f), Steer = 0.4f }; // Belts drag sideways in a bend.
         Run(fleet, 6f, () => strain = MathF.Max(strain, Strain(bar)));
         Assert.True(strain < 0.05f, $"The bar gives {strain} m.");
         var facing = Vector3.Dot(Forward(bar.Tow), Forward(bar.Towed)) * (side == end ? -1f : 1f);

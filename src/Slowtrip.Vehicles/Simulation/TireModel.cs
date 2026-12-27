@@ -32,6 +32,9 @@ public struct TireInput
     /// alone would throw the trailer from side to side at each step.
     /// </summary>
     public float MostPatchDamping;
+
+    /// <summary>Friction sideways, as a share of that lengthways: 1 but for the belts of a turning tracked vehicle.</summary>
+    public float SideGrip;
 }
 
 /// <summary>A tire's grip coefficients at its current pressure on one kind of ground (see <see cref="TirePressure"/>).</summary>
@@ -138,10 +141,12 @@ public static class TireModel
         var fy = -tire.LateralStiffness * load * slipAngle;
         var stop = MathF.Abs(vy) * input.SideMass / dt;
         fy = Math.Clamp(fy, -stop, stop);
+        var sideLimit = limit * input.SideGrip;
+        fy = input.SideGrip < 1f ? Math.Clamp(fy, -sideLimit, sideLimit) : fy;
         if (blend < 1f)
         {
             wheel.DeflectionY += vy * dt;
-            var fs = Patch(ref wheel.DeflectionY, vy, patchK, patchC, limit);
+            var fs = Patch(ref wheel.DeflectionY, vy, patchK, patchC, sideLimit);
             fy = Lerp(fs, fy, blend);
         }
         else

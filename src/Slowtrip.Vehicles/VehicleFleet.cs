@@ -28,6 +28,7 @@ public sealed partial class VehicleFleet
     public const int DefaultMaxLitVehicles = 4;
 
     private readonly Vehicle[] _all; // The motor vehicles, the cycles, then the trailers.
+    private readonly int _wheeled; // The first of them, not on tracks.
     private readonly int _motorized;
     private readonly int _drivable; // With the cycles.
     private readonly TrailerCoupler _coupler = new();
@@ -40,20 +41,23 @@ public sealed partial class VehicleFleet
     /// <param name="groundHeight">Terrain height at a world XZ position.</param>
     /// <param name="trailers">In parking order too, in their own row.</param>
     /// <param name="cycles">Driven like the vehicles, and after them; in their own row.</param>
+    /// <param name="tracked">Between the two, in their own row too.</param>
     public VehicleFleet(PhysicsWorld world, ReadOnlySpan<VehicleDefinition> definitions, ParkingLayout parking, Func<float, float, float> groundHeight, ReadOnlySpan<VehicleDefinition> trailers = default, ParkingLayout? trailerParking = null,
-        ReadOnlySpan<VehicleDefinition> cycles = default, ParkingLayout? cycleParking = null)
+        ReadOnlySpan<VehicleDefinition> cycles = default, ParkingLayout? cycleParking = null, ReadOnlySpan<VehicleDefinition> tracked = default, ParkingLayout? trackedParking = null)
     {
         _world = world;
         Parking = parking;
         TrailerParking = trailerParking;
         GroundHeight = groundHeight;
         CycleParking = cycleParking;
-        _motorized = definitions.Length;
-        _drivable = definitions.Length + cycles.Length;
+        TrackedParking = trackedParking;
+        _wheeled = definitions.Length;
+        _motorized = definitions.Length + tracked.Length;
+        _drivable = _motorized + cycles.Length;
         _all = new Vehicle[_drivable + trailers.Length];
         for (var i = 0; i < _all.Length; i++)
         {
-            var definition = i < _motorized ? definitions[i] : i < _drivable ? cycles[i - _motorized] : trailers[i - _drivable];
+            var definition = i < _wheeled ? definitions[i] : i < _motorized ? tracked[i - _wheeled] : i < _drivable ? cycles[i - _motorized] : trailers[i - _drivable];
             _all[i] = new Vehicle(definition, world, ParkedPosition(i, definition), ParkedRotation);
         }
 
@@ -69,10 +73,16 @@ public sealed partial class VehicleFleet
     /// <summary>The cycles' row; null without any.</summary>
     public ParkingLayout? CycleParking { get; }
 
+    /// <summary>The row of the vehicles on tracks; null without any.</summary>
+    public ParkingLayout? TrackedParking { get; }
+
     public Func<float, float, float> GroundHeight { get; set; }
 
     /// <summary>Those that can be driven: the motor vehicles, then the <see cref="Cycles"/>.</summary>
     public ReadOnlySpan<Vehicle> Vehicles => _all.AsSpan(0, _drivable);
+
+    /// <summary>Those on tracks, when they were given apart.</summary>
+    public ReadOnlySpan<Vehicle> Tracked => _all.AsSpan(_wheeled, _motorized - _wheeled);
 
     public ReadOnlySpan<Vehicle> Cycles => _all.AsSpan(_motorized, _drivable - _motorized);
 
@@ -602,8 +612,9 @@ public sealed partial class VehicleFleet
     /// <summary>The middle of its length, drawbar included, on the middle of the slot: its origin is between its axles, which may be far from it.</summary>
     private Vector3 ParkedPosition(int slot, VehicleDefinition definition)
     {
-        var middle = definition.Trailer?.MiddleForward(definition.Chassis) ?? definition.Chassis.BodyForward;
-        var row = slot < _motorized ? Parking.SlotCenters[slot]
+        var middle = definition.MiddleForward;
+        var row = slot < _wheeled ? Parking.SlotCenters[slot]
+            : slot < _motorized ? TrackedParking!.SlotCenters[slot - _wheeled]
             : slot < _drivable ? CycleParking!.SlotCenters[slot - _motorized]
             : TrailerParking!.SlotCenters[slot - _drivable];
         var c = row - new Vector2(0f, middle);

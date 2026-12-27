@@ -75,6 +75,12 @@ public sealed class RideBody
         var d = Blueprint.Definition;
         switch (part.Kind)
         {
+            case BlueprintPartKind.Track:
+                return Belt(part.Index);
+            case BlueprintPartKind.Wheel or BlueprintPartKind.TrackWheel when d.Tracks != null:
+                return Belt(part.Index % 2);
+            case BlueprintPartKind.Suspension when d.Tracks != null:
+                return Matrix4x4.CreateTranslation(0f, Middle(part.Index) * 0.5f, 0f);
             case BlueprintPartKind.Wheel or BlueprintPartKind.Tire:
                 var axle = d.Axles[part.Index / 2];
                 var follow = axle.Suspension.IsBeam ? _axles[part.Index / 2] : Matrix4x4.CreateTranslation(0f, Lifts[part.Index], 0f);
@@ -103,6 +109,15 @@ public sealed class RideBody
             default:
                 return Matrix4x4.Identity;
         }
+    }
+
+    /// <summary>A belt is drawn in one piece: it and its road wheels follow the ground together, from the first of them to the last.</summary>
+    private Matrix4x4 Belt(int side)
+    {
+        var wheels = Blueprint.Wheels;
+        var (front, rear) = (wheels[side].Center, wheels[^(2 - side)].Center);
+        var (up, down) = (Lifts[side], Lifts[^(2 - side)]);
+        return Matrix4x4.CreateRotationX(MathF.Atan2(up - down, rear.Z - front.Z), (front + rear) * 0.5f) * Matrix4x4.CreateTranslation(0f, (up + down) * 0.5f, 0f);
     }
 
     /// <summary>A propshaft between what drives it and its axle, each at its height.</summary>

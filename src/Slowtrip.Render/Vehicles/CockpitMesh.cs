@@ -48,10 +48,11 @@ public static class CockpitMesh
         var cushion = hip + new Vector3(0f, -CushionDrop - CushionHalfThickness, (CushionBehind - SeatSize.CushionAhead) * 0.5f);
         solid.AddBox(Matrix4x4.CreateTranslation(cushion) * world, new Vector3(SeatSize.HalfWidth, CushionHalfThickness, CushionHalfLength), SeatColor);
 
-        var baseHalf = (cushion.Y - CushionHalfThickness - driver.FloorHeight) * 0.5f;
+        var stand = driver.SeatBase ?? driver.FloorHeight;
+        var baseHalf = (cushion.Y - CushionHalfThickness - stand) * 0.5f;
         if (baseHalf * 2f > LeastBase)
         {
-            var center = new Vector3(cushion.X, driver.FloorHeight + baseHalf, cushion.Z + 0.04f);
+            var center = new Vector3(cushion.X, stand + baseHalf, cushion.Z + 0.04f);
             solid.AddBox(Matrix4x4.CreateTranslation(center) * world, new Vector3(SeatSize.HalfWidth * 0.8f, baseHalf, CushionHalfLength * 0.7f), SeatColor);
         }
 

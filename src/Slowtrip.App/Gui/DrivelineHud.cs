@@ -1,13 +1,14 @@
 using System.Numerics;
 using Hexa.NET.ImGui;
 using Slowtrip.App.Localization;
+using Slowtrip.Vehicles.Definitions;
 using Slowtrip.Vehicles.Simulation;
 
 namespace Slowtrip.App.Gui;
 
 /// <summary>
 /// Driveline options, left column under the telemetry: four-wheel drive, differential locks, low
-/// range, rear steering, one checkbox each. Options the vehicle lacks are greyed out. While the transfer case waits
+/// range, rear steering, one checkbox each: only those the vehicle has, and no panel without any. While the transfer case waits
 /// to engage (the vehicle brakes down to the shift speed), the low-range row blinks in the warning colour; the
 /// rear steering row stays in it while the speed holds the rear axles straight. Allocation-free.
 /// </summary>
@@ -23,29 +24,42 @@ public static class DrivelineHud
     public static DrivelineHudActions Draw(Vehicle vehicle)
     {
         var actions = DrivelineHudActions.None;
+        var fitted = vehicle.Definition.Driveline;
+        if (!fitted.FourWheelDrive && !fitted.DiffLocks && fitted.LowRangeRatio <= 0f && fitted.RearSteer == null && vehicle.Turret == null)
+        {
+            return actions;
+        }
+
         if (HudPanel.Begin("hud-driveline"u8, TextId.HudDriveline))
         {
             // Tight rows: the boxes sit one under the other with almost no gap.
             var style = ImGui.GetStyle();
             ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(style.ItemSpacing.X, UiTheme.Scaled(RowGap)));
             ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(style.FramePadding.X, UiTheme.Scaled(RowPadding)));
-            var fitted = vehicle.Definition.Driveline;
             var value = vehicle.FourWheelDrive;
-            actions |= UiWidgets.Checkbox(UiText.Label(TextId.HudFourWheelDrive), ref value, fitted.FourWheelDrive)
+            actions |= fitted.FourWheelDrive && UiWidgets.Checkbox(UiText.Label(TextId.HudFourWheelDrive), ref value, true)
                 ? DrivelineHudActions.FourWheelDrive : 0;
 
             value = vehicle.DiffLocked;
-            actions |= UiWidgets.Checkbox(UiText.Label(TextId.HudDiffLock), ref value, fitted.DiffLocks)
+            actions |= fitted.DiffLocks && UiWidgets.Checkbox(UiText.Label(TextId.HudDiffLock), ref value, true)
                 ? DrivelineHudActions.DiffLock : 0;
 
             value = vehicle.LowRangeRequested;
             var blinkOn = (ImGui.GetTime() * BlinkHz * 2.0 % 2.0) < 1.0;
-            actions |= UiWidgets.Checkbox(UiText.Label(TextId.HudLowRange), ref value, fitted.LowRangeRatio > 0f, vehicle.LowRangePending && blinkOn ? PendingU32 : 0u)
+            actions |= fitted.LowRangeRatio > 0f && UiWidgets.Checkbox(UiText.Label(TextId.HudLowRange), ref value, true, vehicle.LowRangePending && blinkOn ? PendingU32 : 0u)
                 ? DrivelineHudActions.LowRange : 0;
 
             value = vehicle.RearSteer;
-            actions |= UiWidgets.Checkbox(UiText.Label(TextId.HudRearSteer), ref value, fitted.RearSteer != null, vehicle.RearSteerSuspended ? PendingU32 : 0u)
+            actions |= fitted.RearSteer != null && UiWidgets.Checkbox(UiText.Label(TextId.HudRearSteer), ref value, true, vehicle.RearSteerSuspended ? PendingU32 : 0u)
                 ? DrivelineHudActions.RearSteer : 0;
+
+            if (vehicle.Turret is { } turret)
+            {
+                var works = turret.Definition.Mode == TurretMode.Work;
+                value = works ? turret.Working : turret.Locked;
+                actions |= UiWidgets.Checkbox(UiText.Label(works ? TextId.HudWorkMode : TextId.HudTurretLock), ref value, true) ? DrivelineHudActions.Turret : 0;
+            }
+
             ImGui.PopStyleVar(2);
         }
 
@@ -63,4 +77,5 @@ public enum DrivelineHudActions
     DiffLock = 2,
     LowRange = 4,
     RearSteer = 8,
+    Turret = 16,
 }

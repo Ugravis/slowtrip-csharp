@@ -2,6 +2,7 @@ using System.Numerics;
 using Hexa.NET.ImGui;
 using Slowtrip.App.Localization;
 using Slowtrip.Render.Holograms;
+using Slowtrip.Vehicles.Definitions;
 using Slowtrip.Vehicles.Display;
 
 namespace Slowtrip.App.Gui;
@@ -48,8 +49,8 @@ internal sealed unsafe class BlueprintLabels
             _right[kind] = right;
         }
 
-        Side(list, count, right: false, min, max);
-        Side(list, count, right: true, min, max);
+        Side(list, stage.Blueprint.Definition, count, right: false, min, max);
+        Side(list, stage.Blueprint.Definition, count, right: true, min, max);
     }
 
     /// <summary>The first part of each kind not seen yet.</summary>
@@ -77,7 +78,7 @@ internal sealed unsafe class BlueprintLabels
         }
     }
 
-    private void Side(ImDrawListPtr list, int count, bool right, Vector2 min, Vector2 max)
+    private void Side(ImDrawListPtr list, VehicleDefinition d, int count, bool right, Vector2 min, Vector2 max)
     {
         // Top to bottom, as the parts.
         Span<int> column = stackalloc int[VehicleBlueprint.KindCount];
@@ -110,13 +111,13 @@ internal sealed unsafe class BlueprintLabels
             next = y + row;
             _heights[kind] = _placed[kind] ? _heights[kind] + ((y - _heights[kind]) * ease) : y;
             _placed[kind] = true;
-            Label(list, (BlueprintPartKind)kind, _anchors[kind], new Vector2(right ? max.X : min.X, _heights[kind] + (row * 0.5f)), right);
+            Label(list, d, (BlueprintPartKind)kind, _anchors[kind], new Vector2(right ? max.X : min.X, _heights[kind] + (row * 0.5f)), right);
         }
     }
 
-    private static void Label(ImDrawListPtr list, BlueprintPartKind kind, Vector2 anchor, Vector2 at, bool right)
+    private static void Label(ImDrawListPtr list, VehicleDefinition d, BlueprintPartKind kind, Vector2 anchor, Vector2 at, bool right)
     {
-        var name = UiText.Text(UiNames.BlueprintPart(kind));
+        var name = UiText.Text(UiNames.BlueprintPart(d, kind));
         var color = ImGui.GetColorU32(new Vector4(BlueprintColors.Of(kind), 0.95f));
         var faint = ImGui.GetColorU32(new Vector4(BlueprintColors.Of(kind), 0.4f));
         fixed (byte* p = name)

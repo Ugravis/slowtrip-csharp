@@ -59,7 +59,7 @@ public sealed partial class Vehicle
         var empty = Definition.RunningMass;
         float goods = Cargo.Contents.Weight;
         var (center, half) = Definition.Cargo.Filled(Cargo.VolumeShare);
-        var emptyCenter = Definition.Chassis.CenterOfMass;
+        var emptyCenter = EmptyCenterOfMass;
         Mass = empty + goods;
         var moment = (emptyCenter * empty) + (center * goods);
         foreach (var load in _loads)
@@ -93,7 +93,7 @@ public sealed partial class Vehicle
         var weight = (Mass * Gravity) + added;
         var center = ((Mass * Gravity * -CenterOfMass.Z) + (hitched * (HitchInUse?.Forward ?? 0f)) + _rideMoment) / weight;
         StaticShares(Definition, center, out var share, out var slope);
-        for (var a = 0; a < _suspensions.Length; a++)
+        for (var a = 0; a < Definition.Axles.Length; a++)
         {
             var set = Definition.Axles[a].Suspension;
             var empty = _layout[a * 2].StaticLoad;

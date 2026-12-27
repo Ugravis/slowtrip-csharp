@@ -1,0 +1,114 @@
+// Medium excavator, in the proportions of the Caterpillar 320E at seven eighths, without its boom: cab on the left, rollers fixed to rigid frames, a hydraulic motor per track.
+{
+  "id": "excavator_medium",
+  "nameKey": "VehicleExcavatorMedium",
+  "mass": 17000,
+  "durability": 1800,
+  "towDrag": 0.06,
+  "chassis": {
+    "length": 3.55, "width": 2.5, "height": 2.65, "collisionBottom": 1.03, "bodyForward": -0.91,
+    "centerOfMassHeight": 1.0, "centerOfMassForward": -0.15,
+    "cabLength": 1.34, "cabForward": 1.11, "cabInset": 0.785, "cabOffset": -0.785, "beltHeight": 1.35, "ladderFrame": false, "dragArea": 5,
+    // Engine cover and counterweight, the exhaust side of its hood, then the box to the right of where the boom goes.
+    "boxes": [
+      { "length": 2.1, "width": 2.5, "bottom": 1.35, "top": 2.2, "forward": -1.635 },
+      { "length": 0.95, "width": 1.5, "bottom": 2.2, "top": 2.42, "forward": -1.75 },
+      { "length": 1.2, "width": 0.75, "bottom": 1.35, "top": 1.85, "offset": 0.875, "forward": 0.015 }
+    ]
+  },
+  "driver": {
+    "offset": 0.785, "seatHeight": 1.45, "seatForward": 0.0, "recline": 10, "floorHeight": 1.1, "pedalForward": 0.6,
+    "wheel": { "height": 1.8, "forward": 0.45, "radius": 0.17, "thickness": 0.035, "tilt": 40, "lockAngle": 120 }
+  },
+  "lights": {
+    "head": { "offset": 0.95, "height": 1.2, "forward": 0.87 },
+    "tail": { "offset": 0.95, "height": 1.2, "forward": -2.69, "width": 0.24 },
+    "headRange": 40
+  },
+  "towPoints": [
+    { "side": "Front", "height": 0.7, "forward": 1.7325 },
+    { "side": "Rear", "height": 0.7, "forward": -1.7325 },
+    { "side": "Left", "offset": -1.45, "height": 0.45, "forward": 0.0 },
+    { "side": "Right", "offset": 1.45, "height": 0.45, "forward": 0.0 }
+  ],
+  "tracks": {
+    "steering": "CounterRotation", "material": "Steel", "sprocket": "Rear",
+    "beltWidth": 0.6, "linkPitch": 0.19, "beltMass": 1100, "returnRollers": 2, "pivotRate": 50, "hullBottom": 0.42,
+    "front": { "forward": 1.565, "height": 0.435, "radius": 0.335 },
+    "rear": { "forward": -1.565, "height": 0.435, "radius": 0.335 },
+    "turntableRadius": 0.62, "chassis": "Beams"
+  },
+  // Road wheels, front to rear.
+  "axles": [
+    {
+      "forward": 1.2, "track": 2.3, "brakeTorque": 700,
+      "suspension": { "kind": "Rigid", "spring": "Coil", "stiffness": 3000000, "damping": 42000, "travel": 0.03 },
+      "wheel": { "radius": 0.09, "width": 0.3, "rimRadius": 0.06 }
+    },
+    {
+      "forward": 0.8, "track": 2.3, "brakeTorque": 700,
+      "suspension": { "kind": "Rigid", "spring": "Coil", "stiffness": 3000000, "damping": 42000, "travel": 0.03 },
+      "wheel": { "radius": 0.09, "width": 0.3, "rimRadius": 0.06 }
+    },
+    {
+      "forward": 0.4, "track": 2.3, "brakeTorque": 700,
+      "suspension": { "kind": "Rigid", "spring": "Coil", "stiffness": 3000000, "damping": 42000, "travel": 0.03 },
+      "wheel": { "radius": 0.09, "width": 0.3, "rimRadius": 0.06 }
+    },
+    {
+      "forward": 0, "track": 2.3, "brakeTorque": 700,
+      "suspension": { "kind": "Rigid", "spring": "Coil", "stiffness": 3000000, "damping": 42000, "travel": 0.03 },
+      "wheel": { "radius": 0.09, "width": 0.3, "rimRadius": 0.06 }
+    },
+    {
+      "forward": -0.4, "track": 2.3, "brakeTorque": 700,
+      "suspension": { "kind": "Rigid", "spring": "Coil", "stiffness": 3000000, "damping": 42000, "travel": 0.03 },
+      "wheel": { "radius": 0.09, "width": 0.3, "rimRadius": 0.06 }
+    },
+    {
+      "forward": -0.8, "track": 2.3, "brakeTorque": 700, "handbrakeTorque": 700,
+      "suspension": { "kind": "Rigid", "spring": "Coil", "stiffness": 3000000, "damping": 42000, "travel": 0.03 },
+      "wheel": { "radius": 0.09, "width": 0.3, "rimRadius": 0.06 }
+    },
+    {
+      "forward": -1.2, "track": 2.3, "brakeTorque": 700, "handbrakeTorque": 700,
+      "suspension": { "kind": "Rigid", "spring": "Coil", "stiffness": 3000000, "damping": 42000, "travel": 0.03 },
+      "wheel": { "radius": 0.09, "width": 0.3, "rimRadius": 0.06 }
+    }
+  ],
+  "powertrain": {
+    "maxTorque": 700, "peakTorqueRpm": 1300, "idleRpm": 800, "maxRpm": 2000, "engineInertia": 1.2,
+    "gears": [1.0], "reverseGear": 1.0, "finalDrive": 45,
+    "shiftUpRpm": 1800, "shiftDownRpm": 1000, "converterStallRatio": 1.0, "stallRpm": 1000,
+    "efficiency": 0.72,
+    "hydrostatic": { "pull": 200000, "oilTank": { "offset": -0.95, "height": 1.65, "forward": -0.95, "length": 0.5, "width": 0.45, "thickness": 0.5 } }
+  },
+  "engine": {
+    "layout": "Longitudinal",
+    "block": { "height": 1.65, "forward": -1.65, "length": 0.75, "width": 0.75, "thickness": 0.7 },
+    "bay": { "height": 1.7, "forward": -1.6, "length": 1.8, "width": 1.2, "thickness": 0.85 },
+    "radiator": { "height": 1.7, "forward": -0.8, "length": 0.08, "width": 0.85, "thickness": 0.7 },
+    "battery": { "offset": -1.05, "height": 1.6, "forward": -1.6, "length": 0.45, "width": 0.3, "thickness": 0.28 },
+    "exhaust": {
+      "radius": 0.05, "soot": 0.8, "mufflerAfter": 1, "mufflerLength": 0.4, "mufflerRadius": 0.1,
+      "path": [
+        { "offset": 0.35, "height": 1.8, "forward": -1.55 },
+        { "offset": 0.6, "height": 1.95, "forward": -1.7 },
+        { "offset": 0.6, "height": 2.1, "forward": -2.1 },
+        { "offset": 0.6, "height": 2.65, "forward": -2.1 }
+      ]
+    }
+  },
+  "fuel": {
+    "capacity": 300, "idleRate": 2.2, "perKilowattHour": 0.24,
+    "filler": { "offset": 1.25, "height": 1.2, "forward": 0.1 },
+    "tanks": [
+      { "offset": 0.87, "height": 1.52, "forward": 0.02, "length": 1.05, "width": 0.62, "thickness": 0.52 }
+    ]
+  },
+  "driveline": { "lowRangeRatio": 1.7 },
+  // The upper part on its undercarriage, in work mode.
+  "turret": { "mode": "Work", "carriesBody": true, "rate": 60, "acceleration": 60 },
+  "handling": { "steerTipShare": 0.5, "driftAngle": 0, "steerRate": 3, "steerReturnRate": 5 },
+  "tire": { "friction": 0.85, "longitudinalStiffness": 12, "lateralStiffness": 8, "rollingResistance": 0.06, "ratedDeflection": 0.012, "treadDepth": 0.03 }
+}
