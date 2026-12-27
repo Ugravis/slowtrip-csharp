@@ -69,7 +69,7 @@ public class WinchTests
             VehicleSide[] expected = id switch
             {
                 "race_gt3" or "suv_compact" => [],
-                "truck_6x6" => [VehicleSide.Front, VehicleSide.Rear],
+                "truck_6x6" or "crawler_fast_bogie" => [VehicleSide.Front, VehicleSide.Rear],
                 _ => [VehicleSide.Front],
             };
             Assert.Equal(expected, d.Winches.Select(w => w.Side));
