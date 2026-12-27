@@ -38,6 +38,15 @@ public sealed partial class VehicleHologram
     /// <summary>...and of the glow of its tail lamps.</summary>
     public static int TailBeams(VehicleBlueprint blueprint) => blueprint.Parts.Length + 1;
 
+    /// <summary>Lines across a belt...</summary>
+    public const int BeltLines = 32;
+
+    /// <summary>...and how many places each goes through before that of the next: a part each, one shown at a time.</summary>
+    public const int BeltPhases = 5;
+
+    /// <summary>The lines across a belt at one of their places: after the beams of the lamps.</summary>
+    public static int BeltPart(VehicleBlueprint blueprint, int side, int phase) => blueprint.Parts.Length + 2 + (side * BeltPhases) + phase;
+
     public void Build(VehicleBlueprint blueprint, HologramMesh mesh)
     {
         mesh.Clear();
@@ -47,7 +56,7 @@ public sealed partial class VehicleHologram
             AddPart(mesh, blueprint, i, d);
         }
 
-        for (var a = 0; d.Cycle == null && a < d.Axles.Length; a++)
+        for (var a = 0; d.Cycle == null && d.Tracks == null && a < d.Axles.Length; a++)
         {
             AddAxle(mesh, blueprint, a);
         }
@@ -83,6 +92,49 @@ public sealed partial class VehicleHologram
         {
             case BlueprintPartKind.Body:
                 AddBody(mesh, index, d);
+                return;
+            case BlueprintPartKind.Frame when d.Tracks != null:
+                TrackMesh.AddCrossBeams(ref solid, d, 0f, Matrix4x4.Identity);
+                TrackDrivetrainMesh.AddTurntable(ref solid, d, Matrix4x4.Identity);
+                Span<TrackChassis.Piece> chassis = stackalloc TrackChassis.Piece[TrackChassis.MostBoxes];
+                foreach (ref readonly var piece in chassis[..TrackChassis.Build(d, chassis)])
+                {
+                    solid.AddBox(piece.Place, piece.HalfExtents, Plain);
+                }
+
+                break;
+            case BlueprintPartKind.TrackShafts:
+                var drive = blueprint.Layout.Tracks!;
+                AddShaft(ref solid, mesh, index, part.Index == 0 ? drive.MainShaft : drive.CrossShafts[part.Index - 1]);
+                break;
+            case BlueprintPartKind.SteeringUnit:
+                TrackDrivetrainMesh.AddSteeringUnit(ref solid, blueprint.Layout.Tracks!, Matrix4x4.Identity);
+                break;
+            case BlueprintPartKind.FinalDrives:
+                TrackDrivetrainMesh.AddFinalDrives(ref solid, blueprint.Layout.Tracks!, Matrix4x4.Identity);
+                break;
+            case BlueprintPartKind.DriveMotors:
+                TrackDrivetrainMesh.AddMotors(ref solid, blueprint.Layout.Tracks!, Matrix4x4.Identity);
+                break;
+            case BlueprintPartKind.Hoses:
+                TrackDrivetrainMesh.AddHoses(ref solid, blueprint.Layout.Tracks!, Matrix4x4.Identity, Matrix4x4.Identity);
+                break;
+            case BlueprintPartKind.Turret:
+                AddTurret(mesh, index, d.Turret!);
+                return;
+            case BlueprintPartKind.TrackWheel:
+                Span<TrackCircle> circles = stackalloc TrackCircle[TrackPath.MostCircles];
+                circles = circles[..TrackPath.Circles(d, part.Index % 2, blueprint.Wheels, 0f, circles)];
+                TrackMesh.AddEnds(ref solid, d, part.Index % 2, circles, 0f, Matrix4x4.Identity, part.Index / 2);
+                break;
+            case BlueprintPartKind.Track:
+                AddTrack(mesh, index, blueprint, part.Index);
+                return;
+            case BlueprintPartKind.Suspension when d.Tracks != null:
+                _springs.Clear();
+                TrackMesh.AddSuspension(ref solid, d, part.Index, blueprint.Wheels, Matrix4x4.Identity, _springs);
+                mesh.AddSolid(index, _solid.AsSpan(0, solid.Count), 0.7f);
+                AddSprings(mesh, index);
                 return;
             case BlueprintPartKind.Frame:
                 Span<PartBox> boxes = stackalloc PartBox[VehicleDevRenderer.MaxFrameBoxes];
@@ -248,6 +300,43 @@ public sealed partial class VehicleHologram
         mesh.AddSolid(index, _solid.AsSpan(0, solid.Count));
     }
 
+    /// <summary>A belt and the frame in it, as they stand at rest.</summary>
+    private void AddTrack(HologramMesh mesh, int index, VehicleBlueprint blueprint, int side)
+    {
+        var d = blueprint.Definition;
+        Span<TrackCircle> circles = stackalloc TrackCircle[TrackPath.MostCircles];
+        circles = circles[..TrackPath.Circles(d, side, blueprint.Wheels, 0f, circles)];
+        var solid = new PropMeshBuilder(_solid);
+        TrackMesh.AddTrackFrame(ref solid, d, side, circles, Matrix4x4.Identity);
+        mesh.AddSolid(index, _solid.AsSpan(0, solid.Count), 0.45f);
+
+        // The belt as its two edges, and lines across it: every link would be a blaze of lines. Those go round: a part for each of the places they pass through.
+        const float Edge = 0.9f;
+        const float Across = 0.8f;
+        Span<Vector2> points = stackalloc Vector2[TrackPath.MostPoints];
+        points = points[..TrackPath.Build(circles, d.Tracks!.BeltThickness, points)];
+        var x = (side == 0 ? -0.5f : 0.5f) * d.Axles[0].Track;
+        var half = d.Tracks.BeltWidth * 0.5f;
+        var step = TrackPath.Length(points) / BeltLines / BeltPhases;
+        var (passed, line) = (0f, 0);
+        for (var i = 0; i < points.Length; i++)
+        {
+            var (from, to) = (points[i], points[(i + 1) % points.Length]);
+            var run = Vector2.Distance(from, to);
+            mesh.AddLine(index, At(from, -1f), At(to, -1f), Edge);
+            mesh.AddLine(index, At(from, 1f), At(to, 1f), Edge);
+            for (; line < BeltLines * BeltPhases && line * step < passed + run; line++)
+            {
+                var at = Vector2.Lerp(from, to, ((line * step) - passed) / run);
+                mesh.AddLine(BeltPart(blueprint, side, line % BeltPhases), At(at, -1f), At(at, 1f), Across);
+            }
+
+            passed += run;
+        }
+
+        Vector3 At(Vector2 point, float end) => new(x + (end * half), point.Y, -point.X);
+    }
+
     /// <summary>The cable wound on a drum, and spokes on its ends: they show it turning.</summary>
     private static void AddCoils(HologramMesh mesh, int index, in BlueprintPart part)
     {
@@ -322,13 +411,29 @@ public sealed partial class VehicleHologram
             }
 
             solid.AddBox(
-                new Vector3(-box.Width * 0.5f, box.Bottom, -box.Forward - (box.Length * 0.5f)),
-                new Vector3(box.Width * 0.5f, box.Top, -box.Forward + (box.Length * 0.5f)),
+                new Vector3(box.Offset - (box.Width * 0.5f), box.Bottom, -box.Forward - (box.Length * 0.5f)),
+                new Vector3(box.Offset + (box.Width * 0.5f), box.Top, -box.Forward + (box.Length * 0.5f)),
                 Plain);
             if (box.Curtain)
             {
                 AddPosts(mesh, index, box);
             }
+        }
+
+        mesh.AddSolid(index, _solid.AsSpan(0, solid.Count));
+    }
+
+    /// <summary>Its boxes and its barrel, straight ahead.</summary>
+    private void AddTurret(HologramMesh mesh, int index, TurretDefinition turret)
+    {
+        var solid = new PropMeshBuilder(_solid);
+        TrackDrivetrainMesh.AddRing(ref solid, turret, Matrix4x4.Identity);
+        foreach (var box in turret.Barrel is { } barrel ? [.. turret.Boxes, barrel] : turret.Boxes)
+        {
+            solid.AddBox(
+                new Vector3(box.Offset - (box.Width * 0.5f), box.Bottom, -turret.Forward - box.Forward - (box.Length * 0.5f)),
+                new Vector3(box.Offset + (box.Width * 0.5f), box.Top, -turret.Forward - box.Forward + (box.Length * 0.5f)),
+                Plain);
         }
 
         mesh.AddSolid(index, _solid.AsSpan(0, solid.Count));

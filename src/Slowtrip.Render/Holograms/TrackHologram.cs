@@ -20,7 +20,7 @@ public static class TrackHologram
     private const int Rock = MaxSlices + 2;
     private const int Sling = MaxSlices + 3; // Round the rock.
     private const int Straps = MaxSlices + 4; // Over a load, one part each.
-    private const int StrapCount = 4;
+    private const int StrapCount = RideLoad.MostStraps;
     private const float RockReach = 1.05f; // From its middle to the hook, units.
     private const float RockOpacity = 0.14f;
 

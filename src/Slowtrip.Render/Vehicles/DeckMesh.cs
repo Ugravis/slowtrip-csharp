@@ -96,20 +96,31 @@ internal static class DeckMesh
         }
     }
 
-    /// <summary>A flat band, seen from both sides, down to its ratchet, which lies on the floor.</summary>
+    /// <summary>Its way over the load, if any, and down to its ratchet, which lies on the floor.</summary>
     private static void AddStrap(ref PropMeshBuilder solid, in Strap strap, in Matrix4x4 world)
     {
-        var along = Vector3.Normalize(strap.Floor - strap.Load);
+        for (var i = 0; strap.Over is { } over && i + 1 < over.Length; i++)
+        {
+            AddBand(ref solid, over[i], over[i + 1], world);
+        }
+
+        AddBand(ref solid, strap.Load, strap.Floor, world);
+        solid.AddBox(Matrix4x4.CreateTranslation(strap.Floor + new Vector3(0f, RatchetHalf.Y, 0f)) * world, RatchetHalf, RatchetColor);
+    }
+
+    /// <summary>A flat band, seen from both sides.</summary>
+    private static void AddBand(ref PropMeshBuilder solid, Vector3 from, Vector3 to, in Matrix4x4 world)
+    {
+        var along = Vector3.Normalize(to - from);
         var across = Vector3.Cross(along, Vector3.UnitY);
         across = (across.LengthSquared() > 1e-4f ? Vector3.Normalize(across) : Vector3.UnitZ) * StrapHalfWidth;
-        var a = Vector3.Transform(strap.Load - across, world);
-        var b = Vector3.Transform(strap.Load + across, world);
-        var c = Vector3.Transform(strap.Floor + across, world);
-        var e = Vector3.Transform(strap.Floor - across, world);
+        var a = Vector3.Transform(from - across, world);
+        var b = Vector3.Transform(from + across, world);
+        var c = Vector3.Transform(to + across, world);
+        var e = Vector3.Transform(to - across, world);
         var normal = Vector3.Cross(b - a, e - a);
         var middle = (a + c) * 0.5f;
         solid.AddQuad(a, b, c, e, middle - normal, StrapColor);
         solid.AddQuad(a, b, c, e, middle + normal, StrapColor);
-        solid.AddBox(Matrix4x4.CreateTranslation(strap.Floor + new Vector3(0f, RatchetHalf.Y, 0f)) * world, RatchetHalf, RatchetColor);
     }
 }
