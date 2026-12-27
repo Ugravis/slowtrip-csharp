@@ -10,12 +10,21 @@ internal static unsafe class BlueprintFilterBar
     private const float FiltersWidth = 340f; // Unscaled, as the one below.
     private const float SortWidth = 250f;
 
+    /// <summary>A button each, one at a time.</summary>
+    private static readonly BlueprintTraits[] QuickTraits =
+    [
+        BlueprintTraits.FourWheel, BlueprintTraits.Winch, BlueprintTraits.OffRoad, BlueprintTraits.Truck,
+        BlueprintTraits.Hitch, BlueprintTraits.Trailer, BlueprintTraits.Tracked, BlueprintTraits.Cycle,
+    ];
+
+    private static readonly BlueprintTraits AllQuick = QuickTraits.Aggregate(BlueprintTraits.None, (all, trait) => all | trait);
+
     private static readonly (TextId Title, BlueprintTraits[] Traits)[] Groups =
     [
-        (TextId.BlueprintCategory, [BlueprintTraits.Car, BlueprintTraits.OffRoad, BlueprintTraits.Van, BlueprintTraits.Truck, BlueprintTraits.Tractor, BlueprintTraits.Cycle, BlueprintTraits.Trailer]),
+        (TextId.BlueprintCategory, [BlueprintTraits.Car, BlueprintTraits.OffRoad, BlueprintTraits.Van, BlueprintTraits.Truck, BlueprintTraits.Tractor, BlueprintTraits.Tracked, BlueprintTraits.Cycle, BlueprintTraits.Trailer]),
         (TextId.BlueprintMass, [BlueprintTraits.Light, BlueprintTraits.Heavy]),
         (TextId.BlueprintLayerDrivetrain, [BlueprintTraits.TwoWheel, BlueprintTraits.FourWheel, BlueprintTraits.DiffLock, BlueprintTraits.LowRange]),
-        (TextId.BlueprintPartSuspension, [BlueprintTraits.Independent, BlueprintTraits.SolidAxle, BlueprintTraits.Bogie]),
+        (TextId.BlueprintPartSuspension, [BlueprintTraits.Independent, BlueprintTraits.SolidAxle, BlueprintTraits.Bogie, BlueprintTraits.Unsprung]),
         (TextId.BlueprintLayerEngine, [BlueprintTraits.Longitudinal, BlueprintTraits.Transverse, BlueprintTraits.Mid]),
         (TextId.BlueprintStructure, [BlueprintTraits.Unibody, BlueprintTraits.Ladder]),
         (TextId.BlueprintAxles, [BlueprintTraits.TwoAxles, BlueprintTraits.ThreeAxles, BlueprintTraits.ManyAxles]),
@@ -89,12 +98,10 @@ internal static unsafe class BlueprintFilterBar
         var underSort = Under(gap);
         onButtons |= ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenBlockedByActiveItem); // They open and close it themselves.
 
-        Quick(filter, BlueprintTraits.FourWheel, 0);
-        Quick(filter, BlueprintTraits.Winch, 1);
-        Quick(filter, BlueprintTraits.OffRoad, 0);
-        Quick(filter, BlueprintTraits.Truck, 1);
-        Quick(filter, BlueprintTraits.Hitch, 0);
-        Quick(filter, BlueprintTraits.Trailer, 1);
+        for (var i = 0; i < QuickTraits.Length; i++)
+        {
+            Quick(filter, QuickTraits[i], i % 2);
+        }
 
         if (BeginPanel(Panel.Filters, "###blueprint-filters"u8, underFilters, FiltersWidth))
         {
@@ -198,7 +205,7 @@ internal static unsafe class BlueprintFilterBar
     {
         if (UiWidgets.Segment(trait == BlueprintTraits.FourWheel ? "4x4"u8 : UiText.Label(UiNames.BlueprintTrait(trait)), (filter.Picked & trait) != 0, index, 2))
         {
-            filter.Toggle(trait);
+            filter.PickOnly(trait, AllQuick);
         }
     }
 

@@ -88,7 +88,7 @@ internal sealed unsafe class BlueprintLegend
             }
 
             var kind = (BlueprintPartKind)k;
-            scoped var name = UiText.Text(UiNames.BlueprintPart(kind));
+            scoped var name = UiText.Text(UiNames.BlueprintPart(blueprint.Definition, kind));
             var count = blueprint.CountOf(kind) + (partner?.CountOf(kind) ?? 0);
             if (count > 1 && Utf8.TryWrite(text, $"{name} ×{count}", out var written))
             {

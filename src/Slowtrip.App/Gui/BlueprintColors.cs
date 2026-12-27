@@ -56,6 +56,11 @@ public static class BlueprintColors
         BlueprintPartKind.Ramp => new(1f, 0.82f, 0.45f),
         BlueprintPartKind.Chain => new(0.25f, 0.60f, 1f),
         BlueprintPartKind.AxleBeam => new(0.74f, 0.70f, 1f),
+        BlueprintPartKind.Track => new(0.52f, 0.50f, 0.78f),
+        BlueprintPartKind.SteeringUnit or BlueprintPartKind.DriveMotors => new(0.25f, 0.60f, 1f),
+        BlueprintPartKind.Hoses => new(0.30f, 0.55f, 1f),
+        BlueprintPartKind.OilTank => new(0.85f, 0.68f, 0.30f),
+        BlueprintPartKind.Turret => new(0.62f, 0.84f, 0.55f),
         BlueprintPartKind.Headlamps => new(1f, 0.95f, 0.75f),
         BlueprintPartKind.Seat => new(1f, 0.50f, 0.66f),
         BlueprintPartKind.Handlebar or BlueprintPartKind.SteeringWheel => new(1f, 0.66f, 0.78f),
@@ -69,9 +74,9 @@ public static class BlueprintColors
     /// <summary>Large boxes stay clear, so that what is inside shows.</summary>
     public static float FaceOpacity(BlueprintPartKind kind) => kind switch
     {
-        BlueprintPartKind.Body or BlueprintPartKind.Cab => 0.035f,
+        BlueprintPartKind.Body or BlueprintPartKind.Cab or BlueprintPartKind.Turret => 0.035f,
         BlueprintPartKind.EngineBay or BlueprintPartKind.Cargo => 0.02f,
-        BlueprintPartKind.Wheel or BlueprintPartKind.Tire => 0.05f,
+        BlueprintPartKind.Wheel or BlueprintPartKind.TrackWheel or BlueprintPartKind.Tire or BlueprintPartKind.Track => 0.05f,
         BlueprintPartKind.Frame or BlueprintPartKind.Drawbar or BlueprintPartKind.Fork or BlueprintPartKind.Handlebar or BlueprintPartKind.Cranks or BlueprintPartKind.Chain => 0.10f,
         BlueprintPartKind.Deck => 0.04f,
         BlueprintPartKind.Ramp => 0.10f,
@@ -80,7 +85,7 @@ public static class BlueprintColors
         BlueprintPartKind.Door => 0.05f,
         >= BlueprintPartKind.Bed => 0.09f,
         BlueprintPartKind.AxleBeam or BlueprintPartKind.Seat => 0.12f,
-        BlueprintPartKind.FuelTank or BlueprintPartKind.Radiator => 0.16f,
+        BlueprintPartKind.FuelTank or BlueprintPartKind.Radiator or BlueprintPartKind.OilTank => 0.16f,
         _ => 0.26f,
     };
 }

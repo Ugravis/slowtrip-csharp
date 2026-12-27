@@ -72,6 +72,9 @@ public static unsafe class LucideIcons
     /// <summary>Gear.</summary>
     public static ReadOnlySpan<byte> Cog => "\uE30B"u8;
 
+    /// <summary>Road works barrier: work mode.</summary>
+    public static ReadOnlySpan<byte> Construction => "\uE3B4"u8;
+
     /// <summary>Padlock.</summary>
     public static ReadOnlySpan<byte> Lock => "\uE10B"u8;
 

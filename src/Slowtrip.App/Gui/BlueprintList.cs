@@ -5,6 +5,7 @@ using Slowtrip.App.Localization;
 using Slowtrip.App.Vehicles;
 using Slowtrip.Vehicles.Definitions;
 using Slowtrip.Vehicles.Display;
+using Slowtrip.Vehicles.Simulation;
 
 namespace Slowtrip.App.Gui;
 
@@ -170,7 +171,7 @@ internal static unsafe class BlueprintList
     {
         var c = d.Chassis;
         var front = c.BodyForward + (c.Length * 0.5f);
-        front = d.Trailer != null ? MathF.Max(front, d.Trailer.CouplerForward) : front;
+        front = d.Trailer != null ? MathF.Max(front, d.Trailer.CouplerForward) : d.Tracks != null ? d.FrontEnd : front; // Belts may stick out.
         var thickness = MathF.Max(1f, UiTheme.Scaled(1f));
         if (d.IsOneVolume)
         {
@@ -216,9 +217,14 @@ internal static unsafe class BlueprintList
             Box(box.Forward, box.Length, box.Bottom, box.Top);
         }
 
+        if (d.Tracks != null)
+        {
+            Belt();
+        }
+
         foreach (var axle in d.Axles)
         {
-            var center = At(axle.Forward, axle.Wheel.Radius);
+            var center = At(axle.Forward, axle.Wheel.Radius + (d.Tracks?.BeltThickness ?? 0f));
             var radius = axle.Wheel.Radius * scale;
             list.AddCircleFilled(center, radius, ImGui.GetColorU32(BlueprintColors.Panel with { W = 1f }), 20);
             list.AddCircle(center, radius, color, 20, thickness);
@@ -249,6 +255,29 @@ internal static unsafe class BlueprintList
             foreach (var (a, b) in tubes)
             {
                 list.AddLine(a, b, color, thickness);
+            }
+        }
+
+        void Belt()
+        {
+            Span<WheelPose> wheels = stackalloc WheelPose[2 * TrackPath.MostCircles];
+            for (var i = 0; i < d.WheelCount; i++)
+            {
+                wheels[i].Center = TrackPath.RestCenter(d, i);
+            }
+
+            Span<TrackCircle> circles = stackalloc TrackCircle[TrackPath.MostCircles];
+            Span<Vector2> points = stackalloc Vector2[TrackPath.MostPoints];
+            points = points[..TrackPath.Build(circles[..TrackPath.Circles(d, 0, wheels, 0f, circles)], d.Tracks!.BeltThickness, points)];
+            foreach (ref var point in points)
+            {
+                point = At(point.X, point.Y);
+            }
+
+            fixed (Vector2* p = points)
+            {
+                list.AddConcavePolyFilled(p, points.Length, ImGui.GetColorU32(BlueprintColors.Panel with { W = 1f }));
+                list.AddPolyline(p, points.Length, color, ImDrawFlags.Closed, thickness);
             }
         }
 

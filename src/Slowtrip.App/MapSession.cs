@@ -47,9 +47,11 @@ public sealed class MapSession : IDisposable
     private const float LabGridSpacing = 1f;
     private const float MannequinInset = 1f; // Meters behind the spawn's front edge.
     private const float SlotMargin = 0.5f; // Around the largest vehicle, per side.
+    private const float SlotWidth = 4.5f; // The same in every row but the two-wheelers': just enough for the excavator to turn its body beside its neighbours.
     private const float SpawnBorder = 2f; // Flat ground around the parking row.
     private const float TrailerRowGap = 15f; // From the vehicles' row back to the trailers': room to reverse to one.
-    private const float CycleRowGap = TrailerRowGap; // From the trailers' row back to the cycles'.
+    private const float TrackedRowGap = TrailerRowGap; // From the trailers' row back to that of the vehicles on tracks...
+    private const float CycleRowGap = TrailerRowGap; // ...and from there back to the cycles'.
     private const float MannequinSpace = 4f; // Flat ground ahead of the parking row, for the mannequin.
     private const float LabelLift = 1.1f; // Sign centre above the tallest vehicle's roof.
     private const float LabelTextHeight = 0.2f;
@@ -87,14 +89,17 @@ public sealed class MapSession : IDisposable
     private readonly Vector2[] _footprints;
     private readonly Vector2[] _trailerFootprints;
     private readonly Vector2[] _cycleFootprints;
+    private readonly Vector2[] _trackedFootprints;
     private readonly Vector2 _parkingSize;
     private readonly Vector2 _trailerParkingSize;
     private readonly Vector2 _cycleParkingSize;
+    private readonly Vector2 _trackedParkingSize;
     private readonly VehicleCatalog _catalog;
-    private readonly Vector3[] _labelAnchors; // The motor vehicles', the cycles', then the trailers'.
+    private readonly Vector3[] _labelAnchors; // In the order of the fleet.
     private readonly float _labelLift;
     private readonly float _trailerLabelLift;
     private readonly float _cycleLabelLift;
+    private readonly float _trackedLabelLift;
     private readonly OrientedBox[] _boxes; // The vehicles', the trailers', then those of each interactable.
     private readonly int[] _boxOwners; // Fleet index, for each of the vehicles'.
     private readonly int _vehicleBoxCount;
@@ -121,17 +126,21 @@ public sealed class MapSession : IDisposable
         var definitions = catalog.Definitions;
         var trailers = catalog.Trailers;
         var cycles = catalog.Cycles;
+        var tracked = catalog.Tracked;
         _footprints = Array.ConvertAll(definitions, Footprint);
         _trailerFootprints = Array.ConvertAll(trailers, Footprint);
         _cycleFootprints = Array.ConvertAll(cycles, Footprint);
+        _trackedFootprints = Array.ConvertAll(tracked, Footprint);
         _catalog = catalog;
-        _labelAnchors = new Vector3[definitions.Length + cycles.Length + trailers.Length];
+        _labelAnchors = new Vector3[definitions.Length + tracked.Length + cycles.Length + trailers.Length];
         _labelLift = definitions.Max(d => d.Chassis.OverallHeight) + LabelLift;
         _trailerLabelLift = trailers.Max(d => d.Chassis.OverallHeight) + LabelLift;
         _cycleLabelLift = cycles.Max(d => d.Chassis.OverallHeight) + LabelLift;
+        _trackedLabelLift = tracked.Max(d => d.Chassis.OverallHeight) + LabelLift;
         _parkingSize = ParkingLayout.Measure(_footprints, SlotMargin);
         _trailerParkingSize = ParkingLayout.Measure(_trailerFootprints, SlotMargin);
         _cycleParkingSize = ParkingLayout.Measure(_cycleFootprints, SlotMargin);
+        _trackedParkingSize = ParkingLayout.Measure(_trackedFootprints, SlotMargin);
         Map = new MapInstance(WithParking(settings));
         Physics = new PhysicsWorld();
         if (Map.Kind == MapKind.Lab)
@@ -164,7 +173,8 @@ public sealed class MapSession : IDisposable
         _groundHeight = Course != null ? ProbeGround : Terrain.SampleHeight;
         Fleet = new VehicleFleet(Physics, definitions, ParkingLayout.Create(_footprints, ParkingCenter(), SlotMargin), _groundHeight,
             trailers, ParkingLayout.Create(_trailerFootprints, TrailerParkingCenter(), SlotMargin),
-            cycles, ParkingLayout.Create(_cycleFootprints, CycleParkingCenter(), SlotMargin));
+            cycles, ParkingLayout.Create(_cycleFootprints, CycleParkingCenter(), SlotMargin),
+            tracked, ParkingLayout.Create(_trackedFootprints, TrackedParkingCenter(), SlotMargin));
         Fleet.MaxLitVehicles = (SceneLights.MaxSpots - 1) / 2; // Two headlamps each, and the flashlight.
         StartVehicleIndex = Math.Max(Fleet.IndexOf(VehicleCatalog.StartVehicleId), 0);
         Fleet.Select(StartVehicleIndex);
@@ -211,7 +221,7 @@ public sealed class MapSession : IDisposable
 
         TerrainRenderer = new TerrainRenderer(gpu, Map.Terrain);
         var coneVertices = (Cones?.Bodies.Length ?? 0) * PropMeshBuilder.ConeVertexCount(ConeSegments);
-        PropRenderer = new PropRenderer(gpu, MannequinMesh.VertexCount + ((trailers.Length + cycles.Length + 6) * PropMeshBuilder.BoxVertexCount) + _interactables.Sum(s => InteractableMesh.SolidVertices(s.Kind)) + _stationPaint.Sum(p => p.Indices.Length) + (_roadPaint?.Indices.Length ?? 0) + coneVertices);
+        PropRenderer = new PropRenderer(gpu, MannequinMesh.VertexCount + ((trailers.Length + cycles.Length + tracked.Length + 9) * PropMeshBuilder.BoxVertexCount) + _interactables.Sum(s => InteractableMesh.SolidVertices(s.Kind)) + _stationPaint.Sum(p => p.Indices.Length) + (_roadPaint?.Indices.Length ?? 0) + coneVertices);
         if (_interactables.Length > 0)
         {
             ShellRenderer = new PropRenderer(gpu, _interactables.Sum(s => InteractableMesh.ShellVertices(s.Kind)), translucent: true);
@@ -757,9 +767,10 @@ public sealed class MapSession : IDisposable
         var vehicles = Fleet.Vehicles;
         var maxWidth = Fleet.Parking.SlotSize.X - (2f * LabelSideMargin);
         var maxCycleWidth = Fleet.CycleParking!.SlotSize.X - (2f * LabelSideMargin);
+        var maxTrackedWidth = Fleet.TrackedParking!.SlotSize.X - (2f * LabelSideMargin);
         for (var i = 0; i < vehicles.Length; i++)
         {
-            labels.Add(_labelAnchors[i], UiText.Text(_catalog.NameOf(vehicles[i].Definition)), LabelTextHeight, vehicles[i].IsCycle ? maxCycleWidth : maxWidth);
+            labels.Add(_labelAnchors[i], UiText.Text(_catalog.NameOf(vehicles[i].Definition)), LabelTextHeight, vehicles[i].IsCycle ? maxCycleWidth : vehicles[i].IsTracked ? maxTrackedWidth : maxWidth);
         }
 
         var trailers = Fleet.Trailers;
@@ -825,15 +836,15 @@ public sealed class MapSession : IDisposable
         }
     }
 
-    /// <summary>Width and length on the ground, a trailer's drawbar or neck included.</summary>
-    private static Vector2 Footprint(VehicleDefinition d) => new(d.OverallWidth, d.Trailer?.OverallLength(d.Chassis) ?? d.Chassis.Length);
+    /// <summary>Width of a slot, less its margins, and length on the ground, a trailer's drawbar or neck included.</summary>
+    private static Vector2 Footprint(VehicleDefinition d) => d.Cycle != null ? d.Footprint : new(MathF.Max(SlotWidth, d.Footprint.X) - (2f * SlotMargin), d.Footprint.Y);
 
     /// <summary>Grows the flat spawn rectangle to hold the parking rows and the mannequin ahead of them.</summary>
     private TerrainSettings WithParking(in TerrainSettings settings)
     {
         var needed = new Vector2(
-            MathF.Max(MathF.Max(_parkingSize.X, _trailerParkingSize.X), _cycleParkingSize.X) + (2f * SpawnBorder),
-            _cycleParkingSize.Y + CycleRowGap + _trailerParkingSize.Y + TrailerRowGap + _parkingSize.Y + SpawnBorder + MannequinSpace);
+            MathF.Max(MathF.Max(_parkingSize.X, _trailerParkingSize.X), MathF.Max(_cycleParkingSize.X, _trackedParkingSize.X)) + (2f * SpawnBorder),
+            _cycleParkingSize.Y + CycleRowGap + _trackedParkingSize.Y + TrackedRowGap + _trailerParkingSize.Y + TrailerRowGap + _parkingSize.Y + SpawnBorder + MannequinSpace);
         return settings with { SpawnSize = Vector2.Max(settings.SpawnSize, needed) };
     }
 
@@ -847,15 +858,19 @@ public sealed class MapSession : IDisposable
         return new Vector2(spawn.Center.X, spawn.Min.Y + SpawnBorder + (_cycleParkingSize.Y * 0.5f));
     }
 
-    /// <summary>The trailers' row, <see cref="CycleRowGap"/> ahead of the cycles'.</summary>
+    /// <summary>The row of the vehicles on tracks, <see cref="CycleRowGap"/> ahead of the cycles'.</summary>
+    private Vector2 TrackedParkingCenter() =>
+        CycleParkingCenter() + new Vector2(0f, ((_cycleParkingSize.Y + _trackedParkingSize.Y) * 0.5f) + CycleRowGap);
+
+    /// <summary>The trailers' row, <see cref="TrackedRowGap"/> ahead of the vehicles on tracks.</summary>
     private Vector2 TrailerParkingCenter() =>
-        CycleParkingCenter() + new Vector2(0f, ((_cycleParkingSize.Y + _trailerParkingSize.Y) * 0.5f) + CycleRowGap);
+        TrackedParkingCenter() + new Vector2(0f, ((_trackedParkingSize.Y + _trailerParkingSize.Y) * 0.5f) + TrackedRowGap);
 
     /// <summary>The vehicles' row, <see cref="TrailerRowGap"/> ahead of the trailers'.</summary>
     private Vector2 ParkingCenter() =>
         TrailerParkingCenter() + new Vector2(0f, ((_trailerParkingSize.Y + _parkingSize.Y) * 0.5f) + TrailerRowGap);
 
-    /// <summary>The row of the trailers or of the cycles, painted like the vehicles', whose lines the terrain shader draws: it knows one row only.</summary>
+    /// <summary>The row of the trailers, of the vehicles on tracks or of the cycles, painted like the vehicles', whose lines the terrain shader draws: it knows one row only.</summary>
     private CourseMesh PaintSlots(ParkingLayout parking)
     {
         var slots = parking.SlotCenters;
@@ -892,7 +907,8 @@ public sealed class MapSession : IDisposable
         var s = Terrain.Settings;
         var slots = Fleet.Parking.SlotCenters;
         PlaceLabels(slots, _labelLift, _labelAnchors);
-        PlaceLabels(Fleet.CycleParking!.SlotCenters, _cycleLabelLift, _labelAnchors.AsSpan(slots.Length));
+        PlaceLabels(Fleet.TrackedParking!.SlotCenters, _trackedLabelLift, _labelAnchors.AsSpan(slots.Length));
+        PlaceLabels(Fleet.CycleParking!.SlotCenters, _cycleLabelLift, _labelAnchors.AsSpan(slots.Length + Fleet.Tracked.Length));
         PlaceLabels(Fleet.TrailerParking!.SlotCenters, _trailerLabelLift, _labelAnchors.AsSpan(Fleet.Vehicles.Length));
 
         TerrainRenderer.View = TerrainRenderer.View with
@@ -909,6 +925,7 @@ public sealed class MapSession : IDisposable
 
         var builder = PropRenderer.BeginMesh();
         builder.AddCourseMesh(PaintSlots(Fleet.TrailerParking!));
+        builder.AddCourseMesh(PaintSlots(Fleet.TrackedParking!));
         builder.AddCourseMesh(PaintSlots(Fleet.CycleParking!));
         MannequinMesh.Build(ref builder, Map.SpawnFrontPoint(MannequinInset), MannequinMesh.DefaultColor);
         var shell = ShellRenderer != null ? ShellRenderer.BeginMesh() : default;

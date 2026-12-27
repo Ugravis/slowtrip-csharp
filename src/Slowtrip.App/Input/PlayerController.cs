@@ -366,7 +366,15 @@ public sealed unsafe class PlayerController
         _session.UseHeld = keyboardFree && useHeld && _useArmed;
         if (!OnFoot)
         {
-            Vehicle.Controls = keyboardFree ? VehicleInput.Read(Vehicle.IsCycle) : VehicleControls.None;
+            var controls = keyboardFree ? VehicleInput.Read(Vehicle.IsCycle) : VehicleControls.None;
+            controls.Aims = true;
+            controls.Aim = -(View == VehicleView.Cockpit ? _cockpitCamera : _chaseCamera).Yaw;
+            if (Vehicle.Turret is { Working: true }) // Left and right turn it, not the vehicle.
+            {
+                (controls.Swing, controls.Steer) = (controls.Steer, 0f);
+            }
+
+            Vehicle.Controls = controls;
             return;
         }
 
@@ -482,7 +490,8 @@ public sealed unsafe class PlayerController
             _cockpit.Look(look);
             var definition = Vehicle.Definition;
             var (neck, eye) = Vehicle.IsCycle ? CyclePose.Sight(definition, Vehicle.Posture, Vehicle.InterpolateCranks(alpha)) : (definition.Driver.NeckPivot, definition.Driver.EyePosition);
-            var head = new HeadMount(neck, eye, -definition.CabHalfWidth, Vehicle.IsCycle ? CyclePose.SightTilt : 0f);
+            var head = new HeadMount(neck, eye, definition.Chassis.CabOffset - definition.CabHalfWidth, Vehicle.IsCycle ? CyclePose.SightTilt : 0f);
+            Vehicle.InterpolateBodywork(alpha, out position, out rotation); // On a turntable, turns with it.
             _cockpit.Update(ref _cockpitCamera, head, position, rotation, Vehicle.ForwardSpeed, dt);
         }
 

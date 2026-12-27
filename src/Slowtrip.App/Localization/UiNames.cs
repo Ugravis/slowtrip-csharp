@@ -73,7 +73,32 @@ public static class UiNames
         SpringKind.Leaf => TextId.BlueprintLeaf,
         SpringKind.Air => TextId.BlueprintAir,
         SpringKind.RubberTorsion => TextId.BlueprintRubber,
+        SpringKind.TorsionBar => TextId.BlueprintTorsionBar,
         _ => TextId.BlueprintCoil,
+    };
+
+    /// <summary>How the wheels of an axle are held; on tracks, also what holds them all.</summary>
+    public static TextId Suspension(VehicleDefinition d, SuspensionKind kind) => kind switch
+    {
+        SuspensionKind.Independent => TextId.BlueprintIndependent,
+        SuspensionKind.SolidAxle => TextId.BlueprintSolidAxle,
+        SuspensionKind.TrackBogie => TextId.BlueprintRockingBeam,
+        SuspensionKind.Rigid => d.Tracks?.Frames != null ? TextId.BlueprintTrackFrames : TextId.BlueprintRigid,
+        _ => TextId.BlueprintBogie,
+    };
+
+    public static TextId Steering(TrackSteering steering) => steering switch
+    {
+        TrackSteering.ClutchBrake => TextId.BlueprintClutchBrake,
+        TrackSteering.Differential => TextId.BlueprintDoubleDifferential,
+        _ => TextId.BlueprintCounterRotation,
+    };
+
+    public static TextId Material(TrackMaterial material) => material switch
+    {
+        TrackMaterial.Steel => TextId.BlueprintSteel,
+        TrackMaterial.SteelPads => TextId.BlueprintSteelPads,
+        _ => TextId.BlueprintRubberBelt,
     };
 
     public static TextId BlueprintLayer(LayerKind layer) => layer switch
@@ -89,7 +114,16 @@ public static class UiNames
         _ => TextId.BlueprintLayerEquipment,
     };
 
-    public static TextId BlueprintPart(BlueprintPartKind part) => part switch
+    /// <summary>Of a part of <paramref name="d"/>: some have a name of their own on tracks.</summary>
+    public static TextId BlueprintPart(VehicleDefinition d, BlueprintPartKind part) => part switch
+    {
+        BlueprintPartKind.Wheel when d.Tracks != null => TextId.BlueprintPartRoadWheel,
+        BlueprintPartKind.Frame when d.Tracks != null => TextId.BlueprintPartHull,
+        BlueprintPartKind.Gearbox when d.Powertrain.Hydrostatic != null => TextId.BlueprintPartPump,
+        _ => BlueprintPart(part),
+    };
+
+    private static TextId BlueprintPart(BlueprintPartKind part) => part switch
     {
         BlueprintPartKind.Body => TextId.BlueprintPartBody,
         BlueprintPartKind.Cab => TextId.BlueprintPartCab,
@@ -130,6 +164,15 @@ public static class UiNames
         BlueprintPartKind.Handlebar => TextId.BlueprintPartHandlebar,
         BlueprintPartKind.Cranks => TextId.BlueprintPartCranks,
         BlueprintPartKind.Chain => TextId.BlueprintPartChain,
+        BlueprintPartKind.Track => TextId.BlueprintPartTrack,
+        BlueprintPartKind.TrackShafts => TextId.BlueprintPartTrackShafts,
+        BlueprintPartKind.SteeringUnit => TextId.BlueprintPartSteeringUnit,
+        BlueprintPartKind.FinalDrives => TextId.BlueprintPartFinalDrives,
+        BlueprintPartKind.DriveMotors => TextId.BlueprintPartDriveMotors,
+        BlueprintPartKind.Hoses => TextId.BlueprintPartHoses,
+        BlueprintPartKind.OilTank => TextId.BlueprintPartOilTank,
+        BlueprintPartKind.Turret => TextId.BlueprintPartTurret,
+        BlueprintPartKind.TrackWheel => TextId.BlueprintPartTrackWheel,
         BlueprintPartKind.Bed => TextId.BlueprintPartBed,
         BlueprintPartKind.Kitchen => TextId.BlueprintPartKitchen,
         BlueprintPartKind.Shower => TextId.BlueprintPartShower,
@@ -191,6 +234,8 @@ public static class UiNames
         BlueprintTraits.Winch => TextId.BlueprintPartWinch,
         BlueprintTraits.RearSteer => TextId.HudRearSteer,
         BlueprintTraits.Van => TextId.BlueprintVan,
+        BlueprintTraits.Tracked => TextId.BlueprintTracked,
+        BlueprintTraits.Unsprung => TextId.BlueprintRigid,
         BlueprintTraits.Tractor => TextId.BlueprintTractor,
         BlueprintTraits.Cycle => TextId.BlueprintCycles,
         BlueprintTraits.Trailer => TextId.HudTrailer,

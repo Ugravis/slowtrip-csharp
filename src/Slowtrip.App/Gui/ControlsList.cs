@@ -65,6 +65,10 @@ public static unsafe class ControlsList
                 Row("2"u8, TextId.HudDiffLock);
                 Row("3"u8, TextId.HudLowRange);
                 Row("4"u8, TextId.HudRearSteer);
+                Group(TextId.GroupTurret);
+                Row(Key(keys, SDL_Scancode.SDL_SCANCODE_Q), TextId.HudTurretLock);
+                Row(Key(keys, SDL_Scancode.SDL_SCANCODE_Q), TextId.HudWorkMode);
+                Row(TurretKeys(keys), TextId.ControlSwing);
                 Group(TextId.GroupWinch);
                 Row(Key(keys, SDL_Scancode.SDL_SCANCODE_T), TextId.ControlWinch);
                 Row(Join(keys, "Shift"u8, "|&|"u8, SDL_Scancode.SDL_SCANCODE_T), TextId.ControlWinchSelect);
@@ -283,6 +287,13 @@ public static unsafe class ControlsList
         length = Append(buf, length, SDL_Scancode.SDL_SCANCODE_A);
         buf[length++] = (byte)'|';
         length = Append(buf, length, SDL_Scancode.SDL_SCANCODE_S);
+        buf[length++] = (byte)'|';
+        return Terminate(buf, Append(buf, length, SDL_Scancode.SDL_SCANCODE_D));
+    }
+
+    private static ReadOnlySpan<byte> TurretKeys(Span<byte> buf)
+    {
+        var length = Append(buf, 0, SDL_Scancode.SDL_SCANCODE_A);
         buf[length++] = (byte)'|';
         return Terminate(buf, Append(buf, length, SDL_Scancode.SDL_SCANCODE_D));
     }
