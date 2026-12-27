@@ -11,7 +11,11 @@ public sealed class RideLoad
     private const float StrapReach = 0.7f; // m along the floor, away from its middle.
 
     private readonly VehicleBlueprint _trailer;
-    private readonly (Vector3 Load, Vector3 Floor)[] _straps = new (Vector3, Vector3)[4];
+    /// <summary>Runs of its straps, at most: four down to the floor, and those over both belts of one on tracks.</summary>
+    public const int MostStraps = 4 + (2 * (TrackPath.MostStrapPoints - 1));
+
+    private readonly (Vector3 Load, Vector3 Floor)[] _straps;
+    private readonly Vector2[] _over = []; // Over a belt, in its own space.
     private readonly float _rear; // End of the floor, in the space of the trailer.
     private readonly float _run; // Of the ramps down, along the ground.
     private readonly float _from; // Of its origin, along...
@@ -21,6 +25,13 @@ public sealed class RideLoad
     {
         _trailer = trailer;
         Shape = new RideBody(load);
+        if (load.Definition.Tracks is { } tracks)
+        {
+            Span<Vector2> points = stackalloc Vector2[TrackPath.MostStrapPoints];
+            _over = points[..TrackPath.StrapOver(tracks, tracks.Front.Forward + tracks.Front.Radius + StrapReach, tracks.Rear.Forward - tracks.Rear.Radius - StrapReach, points)].ToArray();
+        }
+
+        _straps = new (Vector3, Vector3)[4 + (2 * Math.Max(_over.Length - 1, 0))];
         var c = trailer.Definition.Chassis;
         var deck = trailer.Definition.Trailer!.Deck!;
         _rear = deck.RampHinge(c, 0).Z;
@@ -86,7 +97,7 @@ public sealed class RideLoad
 
     /// <param name="trailer">Body of the trailer.</param>
     /// <param name="way">0 behind the ramps, 1 in its place.</param>
-    internal void Arrange(in Matrix4x4 trailer, float way, float gathered)
+    internal void Arrange(Matrix4x4 trailer, float way, float gathered)
     {
         var load = Shape.Blueprint;
         var wheels = load.Wheels;
@@ -104,6 +115,24 @@ public sealed class RideLoad
         Shape.Arrange(body, gathered);
 
         var c = _trailer.Definition.Chassis;
+        if (load.Definition.Tracks is { } tracks)
+        {
+            var next = 4;
+            for (var belt = 0; belt < 2; belt++)
+            {
+                var x = wheels[belt].Center.X;
+                for (var i = 0; i + 1 < _over.Length; i++)
+                {
+                    _straps[next++] = (Over(i, x), Over(i + 1, x));
+                }
+
+                _straps[belt] = (Over(0, x), Foot(x, tracks.Front.Forward + tracks.Front.Radius + StrapReach));
+                _straps[belt + 2] = (Over(_over.Length - 1, x), Foot(x, tracks.Rear.Forward - tracks.Rear.Radius - StrapReach));
+            }
+
+            return;
+        }
+
         for (var i = 0; i < _straps.Length; i++)
         {
             var hub = i < 2 ? wheels[i].Center : wheels[wheels.Length - 4 + i].Center;
@@ -111,6 +140,10 @@ public sealed class RideLoad
             var floor = new Vector3(side * ((c.Width * 0.5f) - 0.05f), c.BeltHeight, at + hub.Z + (i < 2 ? -StrapReach : StrapReach));
             _straps[i] = (Vector3.Transform(hub, body), Vector3.Transform(floor, trailer));
         }
+
+        Vector3 Over(int i, float x) => Vector3.Transform(new Vector3(x, _over[i].Y, -_over[i].X), body);
+
+        Vector3 Foot(float x, float forward) => Vector3.Transform(new Vector3(x, c.BeltHeight, at - forward), trailer);
     }
 
     /// <summary>How high a wheel of <paramref name="radius"/> stands there, over the ground the trailer is on.</summary>

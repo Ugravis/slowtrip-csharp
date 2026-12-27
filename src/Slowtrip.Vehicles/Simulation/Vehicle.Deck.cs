@@ -225,7 +225,7 @@ public sealed partial class Vehicle
         var length = _deck!.Ramps.Length;
         for (var i = 0; i < vehicle._wheels.Length; i++)
         {
-            var wheel = vehicle.Definition.Axles[i / 2].Wheel;
+            var wheel = vehicle._axles[i / 2].Wheel;
             var hub = position + Vector3.Transform(vehicle.WheelCenter(i, vehicle._wheels[i].Compression), rotation);
             for (var side = 0; side < 2; side++)
             {

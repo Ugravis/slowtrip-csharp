@@ -11,7 +11,8 @@ namespace Slowtrip.Vehicles.Tests;
 
 public class WinchTests
 {
-    public static readonly string[] Winched = ["pickup_ifs", "pickup_hd_ifs_leaf", "pickup_hd_coil_leaf", "truck_6x6", "military_10x10"];
+    public static readonly string[] Winched = ["pickup_ifs", "pickup_hd_ifs_leaf", "pickup_hd_coil_leaf", "truck_6x6", "military_10x10",
+        "crawler_carrier", "crawler_carrier_bogie", "crawler_fast_bogie"];
 
     public static TheoryData<string> WinchedIds => [.. Winched];
 
@@ -370,6 +371,33 @@ public class WinchTests
         var (moved, held) = towedBraked ? (tractorMoved, towedMoved) : (towedMoved, tractorMoved);
         Assert.True(moved > 1.5f, $"{moved} m");
         Assert.InRange(held, -0.3f, 0.3f);
+    }
+
+    /// <summary>Tracks on either end of a cable: they pull, and roll freely behind.</summary>
+    [Theory]
+    [InlineData("crawler_carrier", "truck_6x6")]
+    [InlineData("crawler_carrier_bogie", "crawler_fast_bogie")]
+    [InlineData("truck_6x6", "tracked_transport")]
+    [InlineData("military_10x10", "bulldozer")]
+    [InlineData("military_10x10", "excavator_medium")]
+    public void Towed_ByCable_TracksPullAndFollow(string tractorId, string towedId)
+    {
+        using var world = new TestWorld();
+        var fleet = CreateFleet(world, tractorId, towedId);
+        var (tractor, towed) = (fleet.Active, fleet.Vehicles[1]);
+        fleet.Place(towed, new Vector2(0f, 18f), -Vector2.UnitY); // Nose to nose: the tractor backs up.
+        towed.HandbrakeEngaged = false;
+        tractor.ToggleEngine();
+        Run(fleet, 1f);
+        var winch = tractor.Winches[0];
+        Assert.True(winch.Attach(WinchTarget.On(towed, Array.FindIndex(towed.Definition.TowPoints, p => p.Side == VehicleSide.Front))));
+        var from = towed.Body.Position.Z;
+        tractor.Controls = new VehicleControls { Drive = -0.6f };
+        Run(fleet, 14f);
+        Assert.True(winch.Attached);
+        Assert.True(from - towed.Body.Position.Z > 5f, $"{from - towed.Body.Position.Z} m");
+        Assert.True(Vector3.Transform(Vector3.UnitZ, towed.Body.Rotation).Z > 0.9f);
+        Assert.Equal(0f, towed.TotalDamageTaken);
     }
 
     /// <summary>Straight block across the way, sloping sides of 45°, from x = -halfWidth to halfWidth.</summary>

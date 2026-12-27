@@ -7,7 +7,7 @@ public static class Suspension
 {
     public const float BumpStopStart = 0.9f; // Fraction of travel where the bump stop engages.
     private const float BumpStopFactor = 15f; // Bump-stop rate, in spring rates.
-    private const float BogieDroopStop = 0.25f; // Fraction of travel a bogie's axle hangs below its unloaded height, the other one up.
+    internal const float BogieDroopStop = 0.25f; // Fraction of travel a bogie's axle hangs below its unloaded height, the other one up.
     private const float FrictionVelocity = 0.03f; // m/s over which a spring's own friction builds up.
 
     /// <summary>

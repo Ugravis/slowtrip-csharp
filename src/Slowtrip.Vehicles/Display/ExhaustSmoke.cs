@@ -110,7 +110,7 @@ public sealed class ExhaustSmoke
 
         var d = vehicle.Definition;
         var exhaust = d.Engine.Exhaust;
-        vehicle.InterpolateBody(alpha, out var position, out var rotation);
+        vehicle.InterpolateBodywork(alpha, out var position, out var rotation);
         var tip = exhaust.Path[^1].Position;
         var outwards = Vector3.Normalize(tip - exhaust.Path[^2].Position);
         var from = pipe.Placed && Vector3.DistanceSquared(position, pipe.LastPosition) < Jump * Jump ? pipe.LastPosition : position;

@@ -180,8 +180,13 @@ public sealed partial class Vehicle
         var points = _hits.Step(hit + _rigidStop, HitFree, HitPoints, dt); // Rims and underbody only meet the static world.
         for (var i = 0; i < _wheels.Length; i++)
         {
+            if (_axles[_layout[i].Axle].Suspension.Kind == SuspensionKind.Rigid)
+            {
+                continue; // No suspension to bottom out.
+            }
+
             var lost = _wheels[i].BumpForce * Gravity / (_layout[i].StaticLoad * laden) * dt; // Of the mass the wheel carries.
-            var independent = Definition.Axles[_layout[i].Axle].Suspension.Kind == SuspensionKind.Independent;
+            var independent = !Definition.Axles[_layout[i].Axle].Suspension.IsBeam;
             points += _bottoming[i].Step(lost, independent ? BottomingFree : AxleBottomingFree, BottomingPoints / _wheels.Length, dt);
         }
 

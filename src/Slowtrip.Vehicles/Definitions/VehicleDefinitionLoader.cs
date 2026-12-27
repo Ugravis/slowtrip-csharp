@@ -43,6 +43,8 @@ public static class VehicleDefinitionLoader
         ValidateTowing(d);
         ValidateHitches(d);
         ValidateAxles(d);
+        ValidateTracks(d);
+        ValidateTurret(d);
         ValidatePressure(d);
     }
 
@@ -81,7 +83,7 @@ public static class VehicleDefinitionLoader
             throw new InvalidDataException($"{d.Id}: driveline needs lowRangeRatio 0 (not fitted) or > 1, 0 < rangeShiftRpm <= 1 and lowRangeMaxGear >= 0.");
         }
 
-        if (!Array.Exists(d.Axles, a => a.Driven))
+        if (d.Tracks == null && !Array.Exists(d.Axles, a => a.Driven))
         {
             throw new InvalidDataException($"{d.Id}: at least one axle must be driven.");
         }
@@ -215,9 +217,9 @@ public static class VehicleDefinitionLoader
             }
         }
         else if (c.BeltHeight <= c.CollisionBottom || c.BeltHeight >= c.Height || c.CabLength <= 0f || c.CabLength > c.Length
-            || c.CabInset < 0f || c.CabInset >= c.Width * 0.5f)
+            || c.CabInset < 0f || c.CabInset >= c.Width * 0.5f || MathF.Abs(c.CabOffset) > c.CabInset + 1e-3f)
         {
-            throw new InvalidDataException($"{d.Id}: the body is a lower box and a cab: collisionBottom < beltHeight < height, 0 < cabLength <= length, 0 <= cabInset < width / 2.");
+            throw new InvalidDataException($"{d.Id}: the body is a lower box and a cab: collisionBottom < beltHeight < height, 0 < cabLength <= length, 0 <= cabInset < width / 2, cabOffset within cabInset.");
         }
 
         if (c.BareFrame < 0f || c.BareFrame >= c.Length || (c.BareFrame > 0f && !c.LadderFrame))
@@ -227,7 +229,7 @@ public static class VehicleDefinitionLoader
 
         foreach (var box in c.Boxes)
         {
-            if (box.Length <= 0f || box.Width <= 0f || box.Bottom < 0f || box.Top <= box.Bottom)
+            if (box.Length <= 0f || box.Width <= 0f || box.Bottom < 0f || box.Top <= box.Bottom || (box.Offset != 0f && MathF.Abs(box.Offset) + (box.Width * 0.5f) > (c.Width * 0.5f) + 1e-3f))
             {
                 throw new InvalidDataException($"{d.Id}: body boxes need a positive length and width, and 0 <= bottom < top.");
             }
@@ -311,6 +313,79 @@ public static class VehicleDefinitionLoader
         }
     }
 
+    /// <summary>A turret has something to turn, and a way to.</summary>
+    private static void ValidateTurret(VehicleDefinition d)
+    {
+        if (d.Turret is not { } turret)
+        {
+            return;
+        }
+
+        if (turret.Rate <= 0f || turret.Acceleration <= 0f || turret.CarriesBody != (turret.Boxes.Length == 0) || (turret.CarriesBody && (d.Tracks == null || d.HasCargo))
+            || d.Trailer != null || d.Cycle != null || Array.Exists(turret.Boxes, b => b.Length <= 0f || b.Width <= 0f || b.Top <= b.Bottom)
+            || (turret.Barrel is { } barrel && (barrel.Length <= 0f || barrel.Width <= 0f || barrel.Top <= barrel.Bottom)))
+        {
+            throw new InvalidDataException($"{d.Id}: a turret needs a positive rate and acceleration, and either boxes of its own or carriesBody, on tracks and without cargo.");
+        }
+    }
+
+    /// <summary>Two belts round the road wheels, and what only goes with them.</summary>
+    private static void ValidateTracks(VehicleDefinition d)
+    {
+        var hydrostatic = d.Powertrain.Hydrostatic;
+        if (d.Tracks is not { } tracks)
+        {
+            if (hydrostatic != null || Array.Exists(d.Axles, a => a.Suspension.Kind is SuspensionKind.TrackBogie or SuspensionKind.Rigid || a.Suspension.Spring == SpringKind.TorsionBar))
+            {
+                throw new InvalidDataException($"{d.Id}: powertrain.hydrostatic, trackBogie, rigid and torsionBar need tracks.");
+            }
+
+            return;
+        }
+
+        var driveline = d.Driveline;
+        if (d.Trailer != null || d.Cycle != null || d.Interior != null || driveline.FourWheelDrive || driveline.DiffLocks || driveline.RearSteer != null || d.Handling.DriftAngle != 0f)
+        {
+            throw new InvalidDataException($"{d.Id}: a vehicle on tracks is no trailer nor cycle, has no interior, fourWheelDrive, diffLocks nor rearSteer, and does not drift (driftAngle 0).");
+        }
+
+        if (Array.Exists(d.Axles, a => a.Driven || a.MaxSteer != 0f || a.Track != d.Axles[0].Track || a.Suspension.IsBeam || a.Suspension.Spring is SpringKind.Leaf or SpringKind.RubberTorsion))
+        {
+            throw new InvalidDataException($"{d.Id}: the road wheels of tracks are neither driven nor steered, all on the same track, independent, on trackBogie or rigid.");
+        }
+
+        if ((tracks.Steering == TrackSteering.CounterRotation) != (hydrostatic != null) || (hydrostatic != null && d.Powertrain.Gears.Length != 1)
+            || hydrostatic is { Pull: <= 0f } or { StrokeTime: <= 0f } or { WorkRpm: <= 0f or > 1f })
+        {
+            throw new InvalidDataException($"{d.Id}: counterRotation goes with powertrain.hydrostatic, which has one gear, a positive pull and strokeTime, and 0 < workRpm <= 1.");
+        }
+
+        if ((tracks.Sprocket == TrackSprocket.Top) != (tracks.Top != null))
+        {
+            throw new InvalidDataException($"{d.Id}: tracks.top is the sprocket of a triangular belt, and only it.");
+        }
+
+        foreach (var end in (ReadOnlySpan<TrackWheelDefinition?>)[tracks.Front, tracks.Rear, tracks.Top])
+        {
+            if (end != null && (end.Radius <= 0f || end.Height - end.Radius < tracks.BeltThickness))
+            {
+                throw new InvalidDataException($"{d.Id}: the wheels at the ends of the tracks need a positive radius and to stand clear of the ground.");
+            }
+        }
+
+        if (tracks.Front.Forward <= d.Axles[0].Forward || tracks.Rear.Forward >= d.Axles[^1].Forward)
+        {
+            throw new InvalidDataException($"{d.Id}: tracks.front and tracks.rear go ahead of and behind every road wheel.");
+        }
+
+        if (tracks.BeltWidth <= 0f || tracks.BeltThickness <= 0f || tracks.LinkPitch <= 0f || tracks.BeltMass <= 0f || tracks.ReturnRollers < 0 || tracks.PivotRate <= 0f
+            || tracks.TurnGrip is not (> 0f and <= 1f) || tracks.HullBottom <= 0f || tracks.HullBottom >= d.Chassis.CollisionBottom || d.Hull!.Width <= 0f
+            || tracks.Frames is { MaxAngle: <= 0f or > 10f })
+        {
+            throw new InvalidDataException($"{d.Id}: tracks need positive belts and pivotRate, 0 < turnGrip <= 1, room for a hull between them, 0 < hullBottom < collisionBottom, and frames.maxAngle within 0..10.");
+        }
+    }
+
     private static void ValidateAxles(VehicleDefinition d)
     {
         var driveline = d.Driveline;
@@ -357,7 +432,7 @@ public static class VehicleDefinitionLoader
             }
 
             var s = d.Axles[a].Suspension;
-            if (partner >= d.Axles.Length || (d.Axles.Length < 3 && d.Trailer == null) || s.Spring != SpringKind.Leaf || d.Axles[partner].Suspension.SpringTrack != s.SpringTrack)
+            if (partner >= d.Axles.Length || (d.Axles.Length < 3 && d.Trailer == null) || (s.Spring != SpringKind.Leaf && d.Tracks == null) || d.Axles[partner].Suspension.SpringTrack != s.SpringTrack)
             {
                 throw new InvalidDataException($"{d.Id}: bogie axles come in consecutive pairs on the same leaf springs (same springTrack), with another axle ahead or behind unless it is a trailer.");
             }
@@ -538,7 +613,7 @@ public static class VehicleDefinitionLoader
     {
         var driver = d.Driver;
         var wheel = driver.Wheel;
-        if (driver.Offset < 0f || driver.Offset >= d.CabHalfWidth || driver.TorsoTop.Y + SeatedBody.HeadRise + SeatedBody.HeadRadius >= d.Chassis.Height)
+        if (driver.Offset < 0f || MathF.Abs(driver.Offset + d.Chassis.CabOffset) >= d.CabHalfWidth || driver.TorsoTop.Y + SeatedBody.HeadRise + SeatedBody.HeadRadius >= d.Chassis.Height)
         {
             throw new InvalidDataException($"{d.Id}: the driver must fit in the cab (0 <= offset < half its width, head under the roof).");
         }
@@ -580,7 +655,7 @@ public static class VehicleDefinitionLoader
             throw new InvalidDataException($"{d.Id}: engine.transferDrop cannot be negative.");
         }
 
-        if (engine.Layout != EngineLayout.Longitudinal && (d.Driveline.FourWheelDrive || Array.FindAll(d.Axles, a => a.Driven).Length != 1
+        if (d.Tracks == null && engine.Layout != EngineLayout.Longitudinal && (d.Driveline.FourWheelDrive || Array.FindAll(d.Axles, a => a.Driven).Length != 1
             || Array.Find(d.Axles, a => a.Driven)!.Suspension.IsBeam))
         {
             throw new InvalidDataException($"{d.Id}: a transverse or mid engine drives one axle, with independent suspension.");
@@ -686,6 +761,13 @@ public static class VehicleDefinitionLoader
         const float Margin = 0.03f;
         const float Tolerance = 0.005f;
         var c = d.Chassis;
+        var outside = side is VehicleSide.Left or VehicleSide.Right && at.Y < c.CollisionBottom && MathF.Abs(MathF.Abs(at.X) - (d.OverallWidth * 0.5f)) < Tolerance;
+        if (d.Tracks is { } tracks && (outside || d.Turret is { CarriesBody: true } || at.Y < c.CollisionBottom))
+        {
+            RequireOnUndercarriage(tracks);
+            return;
+        }
+
         var halfLength = c.Length * 0.5f;
         var alongFace = side is VehicleSide.Front or VehicleSide.Rear;
         var lengthwise = -at.Z - c.BodyForward; // From the middle of the body.
@@ -699,6 +781,20 @@ public static class VehicleDefinitionLoader
             || at.Y - halfHeight - Margin < bottom || at.Y + halfHeight + Margin > top)
         {
             throw new InvalidDataException($"{d.Id}: the {side} {part} must stand whole on the body's face, {Margin} m from its edges.");
+        }
+
+        // On the ends of the hull, or outside of the track frames.
+        void RequireOnUndercarriage(TracksDefinition t)
+        {
+            var hull = d.Hull!;
+            var good = side is VehicleSide.Left or VehicleSide.Right
+                ? outside && Vector3.Dot(side.Outward(), at) > 0f && at.Y - halfHeight > t.BeltThickness && at.Y + halfHeight < t.Highest
+                : MathF.Abs(MathF.Abs(-at.Z - hull.Forward) - (hull.Length * 0.5f)) < Tolerance && Vector3.Dot(side.Outward(), at) > 0f
+                    && MathF.Abs(at.X) + halfWidth < hull.Width * 0.5f && at.Y - halfHeight > hull.Bottom && at.Y + halfHeight < hull.Top;
+            if (!good)
+            {
+                throw new InvalidDataException($"{d.Id}: the {side} {part} must stand on the end of the hull, or on the outside of the track frames.");
+            }
         }
     }
 }

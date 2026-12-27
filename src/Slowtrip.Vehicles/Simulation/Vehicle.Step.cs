@@ -15,6 +15,10 @@ public sealed partial class Vehicle
     private const float AirDensity = 1.2f;
     private const float HoldSpeed = 3f; // m/s. Off the pedals below it, the brakes ease the vehicle to a stop and hold it.
     private const float HoldBrake = 0.35f; // Brake fraction once stopped.
+    private const float BeltHoldBrake = 1f; // The same on tracks: their grip takes them up slopes that weaker brakes would not hold.
+    private const float BeltCoastDecel = 2f; // m/s². Belts do not roll on by themselves: off the pedals, the transmission holds them back.
+    private const float BeltCoastGain = 1f;
+    private const float BeltStoppedSpeed = 0.8f;
     private const float CoastDecel = 0.5f; // m/s². Below HoldSpeed, the speed is eased down no faster than this: no jolt at the stop.
     private const float CoastGain = 0.25f; // Brake fraction per m/s above that eased speed (a slope pushing).
     private const float StoppedSpeed = 0.15f; // m/s. Below it the hold brake fades in...
@@ -23,6 +27,7 @@ public sealed partial class Vehicle
     private const float EmergencyFrom = 1f; // m/s. Below it only the parking brake's own axle holds...
     private const float EmergencyRise = 0.25f; // ...and the other brakes fade in or out over this many seconds.
     private const float ParkMargin = 1.5f; // On a slope, the parking brake holds this many times what pulls the vehicle down, on every wheel.
+    private const float BeltPitchHeight = 0.45f; // On tracks: at that share of the height of the centre of mass. The arms of the road wheels and the pull of the belts hold the body level.
     private const float AntiPitch = 0.6f; // Share of the axle's link height (wheel centre, or arms) at which drive and brake forces act.
     private const float LaunchGrip = 0.5f; // Extra friction of the driven tires when launching from full revs...
     private const float LaunchTime = 1.5f; // ...fading out over this many seconds.
@@ -44,6 +49,7 @@ public sealed partial class Vehicle
     /// </summary>
     public void Step(PhysicsWorld world, float dt)
     {
+        StepTurret(dt);
         WeighCargo();
         if (StrappedTo != null)
         {
@@ -123,12 +129,13 @@ public sealed partial class Vehicle
         }
 
         var contacts = 0;
-        for (var a = 0; a < Definition.Axles.Length; a++)
+        for (var a = 0; a < _axles.Length; a++)
         {
             contacts += SolveAxle(world, a, position, rotation, up, dt);
             _axleSideForce[a] = 0f; // Re-accumulated by the tires below, used by the next step.
         }
 
+        settling |= SwingFrames(dt);
         SteerDrop(contacts, forward, right, dt);
         foreach (ref readonly var w in _wheels.AsSpan())
         {
@@ -144,7 +151,7 @@ public sealed partial class Vehicle
         // torque between them (differentials open or locked, see Driveline).
         var drivenWheels = 0;
         var meanOmega = 0f;
-        for (var a = 0; a < Definition.Axles.Length; a++)
+        for (var a = 0; !IsTracked && a < Definition.Axles.Length; a++)
         {
             _axleDriven[a] = Definition.Axles[a].Driven || _driveline.FourWheelDrive;
             if (_axleDriven[a])
@@ -161,7 +168,7 @@ public sealed partial class Vehicle
         {
             torque = PedalDrive.Step(ref _pedals, pedals, Throttle, Sprinting, meanOmega, dt) - PushBack(meanOmega);
         }
-        else if (!IsTrailer)
+        else if (!IsTrailer && !IsTracked)
         {
             UpdateLaunch(dt);
             UpdateBoost(dt);
@@ -172,7 +179,7 @@ public sealed partial class Vehicle
             }
         }
 
-        for (var i = 0; i < _wheels.Length; i++)
+        for (var i = 0; !IsTracked && i < _wheels.Length; i++)
         {
             PrepareTire(i, forward, right, contacts, dt);
         }
@@ -183,11 +190,33 @@ public sealed partial class Vehicle
             walls += w.WallNormal != Vector3.Zero ? 1 : 0;
         }
 
-        var locked = _driveline.DiffLocked;
-        Driveline.Solve(_spins, _axleDriven, locked, locked || _driveline.FourWheelDrive, torque, reflected, meanOmega, dt, _spinOmega, _spinTorque);
+        if (IsTracked)
+        {
+            DriveTracks(forward, right, contacts, dt);
+        }
+        else
+        {
+            var locked = _driveline.DiffLocked;
+            Driveline.Solve(_spins, _axleDriven, locked, locked || _driveline.FourWheelDrive, torque, reflected, meanOmega, dt, _spinOmega, _spinTorque);
+        }
+
+        for (var i = 0; IsTracked && i < _wheels.Length; i++)
+        {
+            ApplyTire(i, up, right, dt); // All of them first: what stops one contact holds the push of the whole belts.
+        }
+
+        if (IsTracked)
+        {
+            StopNoses(world, position, rotation, up, dt);
+        }
+
         for (var i = 0; i < _wheels.Length; i++)
         {
-            ApplyTire(i, up, right, dt);
+            if (!IsTracked)
+            {
+                ApplyTire(i, up, right, dt);
+            }
+
             ApplyEdgeStop(i, position, rotation, up, contacts, walls, dt);
         }
 
@@ -254,7 +283,7 @@ public sealed partial class Vehicle
     }
 
     private bool WantsToMove() =>
-        Controls.Drive != 0f || (Assist.Active ? _steer != SteerTarget : Controls.Steer != 0f || _steer != 0f) || (EngineRunning && !HandbrakeEngaged)
+        Controls.Drive != 0f || SwingLoad > 0f || (Assist.Active ? _steer != SteerTarget : Controls.Steer != 0f || _steer != 0f) || (EngineRunning && !HandbrakeEngaged)
         || TirePressure != _tirePressureTarget || EngineSettling || Trailer is { Body.IsActive: true } || TowedBy is { Body.IsActive: true }
         || TowBar?.Other(this) is { Body.IsActive: true };
 
@@ -322,7 +351,7 @@ public sealed partial class Vehicle
     private TireGrip Grip(int i)
     {
         var grip = _grip[(int)_wheels[i].Surface];
-        if (_drift > 0f && !Definition.Axles[_layout[i].Axle].FrontSteered)
+        if (_drift > 0f && !_axles[_layout[i].Axle].FrontSteered)
         {
             grip = grip with { Friction = grip.Friction * float.Lerp(1f, Definition.Handling.DriftGrip, _drift) };
         }
@@ -401,6 +430,11 @@ public sealed partial class Vehicle
             throttle = drive;
         }
 
+        if (IsTracked)
+        {
+            AskPivot(drive, ref throttle, ref brake);
+        }
+
         // Low range asked for at speed: off the throttle at once (the usual ramp keeps it soft) so the
         // speed stops rising, and a light brake fades in, until it engages; then the brake fades out
         // and the throttle fades back. The driver's own braking still goes through.
@@ -412,7 +446,7 @@ public sealed partial class Vehicle
     }
 
     /// <summary>
-    /// Off the pedals: nothing above <see cref="HoldSpeed"/>. Below, a light brake only where the vehicle
+    /// Off the pedals: nothing above <see cref="HoldSpeed"/>, but on tracks. Below, a light brake only where the vehicle
     /// does not slow by itself, then the hold brake once it stands.
     /// </summary>
     private float CoastBrake(float dt)
@@ -421,12 +455,13 @@ public sealed partial class Vehicle
         if (speed > HoldSpeed)
         {
             ResetCoast();
-            return 0f;
+            return IsTracked ? BeltCoastDecel / FullBraking : 0f;
         }
 
-        _coastSpeed = MathF.Max(MathF.Min(_coastSpeed, speed) - (CoastDecel * dt), 0f);
-        _holdBlend = speed < StoppedSpeed ? MathF.Min(_holdBlend + (dt / HoldRise), 1f) : _holdBlend;
-        return MathF.Max(MathF.Min((speed - _coastSpeed) * CoastGain, HoldBrake), _holdBlend * HoldBrake);
+        var (most, gain, still) = IsTracked ? (BeltHoldBrake, BeltCoastGain, BeltStoppedSpeed) : (HoldBrake, CoastGain, StoppedSpeed);
+        _coastSpeed = MathF.Max(MathF.Min(_coastSpeed, speed) - ((IsTracked ? BeltCoastDecel : CoastDecel) * dt), 0f);
+        _holdBlend = speed < still ? MathF.Min(_holdBlend + (dt / HoldRise), 1f) : _holdBlend;
+        return MathF.Max(MathF.Min((speed - _coastSpeed) * gain, most), _holdBlend * most);
     }
 
     /// <summary>
@@ -444,13 +479,19 @@ public sealed partial class Vehicle
     }
 
     /// <summary>Steering asked for, -1..1: the driver's, or along the cable towing the vehicle.</summary>
-    private float SteerTarget => Math.Clamp(Assist.Active ? Assist.Steer / MathF.Max(Definition.Axles[0].MaxSteer * (MathF.PI / 180f), 1e-3f) : Controls.Steer, -1f, 1f);
+    private float SteerTarget => IsTracked && Assist.Active ? 0f : Math.Clamp(Assist.Active ? Assist.Steer / MathF.Max(Definition.Axles[0].MaxSteer * (MathF.PI / 180f), 1e-3f) : Controls.Steer, -1f, 1f);
 
     private void UpdateSteering(float dt)
     {
         var target = SteerTarget;
         var rate = MathF.Abs(target) > MathF.Abs(_steer) && MathF.Sign(target) != -MathF.Sign(_steer) ? Definition.Handling.SteerRate : Definition.Handling.SteerReturnRate;
         _steer = Approach(_steer, target, rate * dt);
+
+        if (IsTracked)
+        {
+            _steering = _steer; // Nothing turns but the driver's hands: see DriveTracks.
+            return;
+        }
 
         UpdateRearSteer(dt);
         var front = Definition.Axles[0];
@@ -527,7 +568,7 @@ public sealed partial class Vehicle
     /// <summary>Resolves an axle's kinematics, applies its spring forces, sets wheel loads. Returns wheels in contact.</summary>
     private int SolveAxle(PhysicsWorld world, int axleIndex, Vector3 position, Quaternion rotation, Vector3 up, float dt)
     {
-        var axle = Definition.Axles[axleIndex];
+        var axle = _axles[axleIndex];
         var s = _suspensions[axleIndex];
         ref var left = ref _wheels[axleIndex * 2];
         ref var right = ref _wheels[(axleIndex * 2) + 1];
@@ -592,8 +633,11 @@ public sealed partial class Vehicle
         }
         else
         {
-            var hangLeft = Suspension.Fall(s, left.PreviousCompression, 0f, dt);
-            var hangRight = Suspension.Fall(s, right.PreviousCompression, 0f, dt);
+            var bogie = _bogiePartner[axleIndex] >= 0; // On tracks: each side has its own.
+            var endLeft = _bogieEnds[axleIndex * 2];
+            var endRight = _bogieEnds[(axleIndex * 2) + 1];
+            var hangLeft = Suspension.Fall(s, left.PreviousCompression, bogie ? Suspension.BogieDroop(s, endLeft) : 0f, dt);
+            var hangRight = Suspension.Fall(s, right.PreviousCompression, bogie ? Suspension.BogieDroop(s, endRight) : 0f, dt);
             left.InContact &= rawLeft >= hangLeft;
             right.InContact &= rawRight >= hangRight;
             var l = left.InContact ? rawLeft : hangLeft;
@@ -601,8 +645,8 @@ public sealed partial class Vehicle
             var lifted = LiftAxle(world, axleIndex, position, rotation, up, ref l, ref r, dt);
             left.Compression = MathF.Min(l, s.Travel);
             right.Compression = MathF.Min(r, s.Travel);
-            var forceLeft = SpringStep(ref left, s, l, l, dt);
-            var forceRight = SpringStep(ref right, s, r, r, dt);
+            var forceLeft = SpringStep(ref left, s, l, bogie ? Suspension.BogieFlex(l, endLeft) : l, dt);
+            var forceRight = SpringStep(ref right, s, r, bogie ? Suspension.BogieFlex(r, endRight) : r, dt);
             var antiRoll = s.AntiRoll * (left.Compression - right.Compression);
             forceLeft = left.InContact || lifted ? MathF.Max(forceLeft + antiRoll, 0f) : 0f;
             forceRight = right.InContact || lifted ? MathF.Max(forceRight - antiRoll, 0f) : 0f;
@@ -667,14 +711,16 @@ public sealed partial class Vehicle
     private void PrepareTire(int i, Vector3 forward, Vector3 right, int contacts, float dt)
     {
         ref readonly var w = ref _wheels[i];
-        var axle = Definition.Axles[_layout[i].Axle];
-        var inertia = axle.Wheel.Inertia;
+        var axle = _axles[_layout[i].Axle];
+        var inertia = IsTracked ? 2f * Definition.Tracks!.BeltMass / _wheels.Length : axle.Wheel.Inertia;
         var brake = (MathF.Max(Brake, _emergencyBlend * EmergencyBrake) * axle.BrakeTorque) + (HandbrakeEngaged ? axle.HandbrakeTorque : 0f);
         brake = MathF.Max(brake, _parkHold * MathF.Max(w.Load, 0f) * axle.Wheel.Radius);
         brake += Assist.Active ? Definition.TowDrag * MathF.Max(w.Load, 0f) * axle.Wheel.Radius : 0f;
+        brake = IsTracked ? BeltResistance(i, w.InContact ? MathF.Max(w.Load, 0f) : 0f) : brake;
         if (!w.InContact || w.Load <= 0f)
         {
             _spins[i] = TireModel.AirSpin(w, brake, inertia);
+            _spins[i].Omega0 = IsTracked ? _belts[i & 1] : _spins[i].Omega0;
             return;
         }
 
@@ -698,11 +744,13 @@ public sealed partial class Vehicle
             SideVelocity = Vector3.Dot(v, fy),
             BrakeTorque = brake,
             Inertia = inertia,
-            Radius = axle.Wheel.Radius - w.TireDeflection, // Rolls on its squashed radius.
+            Radius = IsTracked ? 1f : axle.Wheel.Radius - w.TireDeflection, // Rolls on its squashed radius. A belt: see TrackDrive.
             SideMass = sideMass,
+            SideGrip = IsTracked ? BeltSideGrip : 1f,
             MostPatchDamping = shared ? sideMass / dt : 0f,
         };
         _spins[i] = TireModel.GroundSpin(w, _tireInputs[i], Grip(i));
+        _spins[i].Omega0 = IsTracked ? _belts[i & 1] : _spins[i].Omega0;
     }
 
     /// <summary>Wheel <paramref name="i"/> takes the spin the driveline solved; on the ground, its tire pushes the body.</summary>
@@ -736,6 +784,11 @@ public sealed partial class Vehicle
             _ridePush[i] = w.Platform == null ? Vector3.Zero : (-w.Load * up) - force;
             PushPlatform(w.Platform, _ridePush[i], w.ContactPoint);
             _axleSideForce[_layout[i].Axle] += Vector3.Dot(force, right);
+        }
+
+        if (IsTracked)
+        {
+            w.AngularVelocity = omega / (_layout[i].Axle < Definition.Axles.Length ? Definition.Axles[_layout[i].Axle].Wheel.Radius : _axles[_layout[i].Axle].Wheel.RimFlangeRadius);
         }
 
         w.SpinAngle += w.AngularVelocity * dt;

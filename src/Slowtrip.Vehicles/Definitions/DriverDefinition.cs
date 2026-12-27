@@ -24,6 +24,9 @@ public sealed record DriverDefinition
     /// <summary>Height above the ground of the floor under the heels.</summary>
     public float FloorHeight { get; set; } = 0.64f;
 
+    /// <summary>What the seat stands on, height above the ground: a housing under it. Null for the floor.</summary>
+    public float? SeatBase { get; init; }
+
     /// <summary>Distance of the ankles ahead of the origin, feet on the pedals.</summary>
     public float PedalForward { get; set; } = 0.72f;
 

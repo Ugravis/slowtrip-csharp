@@ -1,10 +1,16 @@
 using System.Numerics;
 using Slowtrip.Physics;
+using Slowtrip.Vehicles.Definitions;
+using Slowtrip.Vehicles.Display;
 
 namespace Slowtrip.Vehicles.Simulation;
 
 /// <summary>A strap, in the space of the trailer that carries the load.</summary>
-public readonly record struct Strap(Vector3 Load, Vector3 Floor);
+public readonly record struct Strap(Vector3 Load, Vector3 Floor)
+{
+    /// <summary>Its way over the load to where the one across from it starts, both ends included; null when each holds on its own.</summary>
+    public Vector3[]? Over { get; init; }
+}
 
 /// <summary>
 /// Vehicles strapped on a trailer's floor. A strapped one is out of the physics: it goes where its carrier goes, and its weight
@@ -134,7 +140,7 @@ public sealed partial class Vehicle
             w.InContact = true;
             w.OnEdge = false;
             w.ContactNormal = Vector3.Transform(Vector3.UnitY, carrier.Body.Rotation);
-            w.ContactPoint = position + Vector3.Transform(new Vector3(0f, 0f, -Definition.Axles[_layout[i].Axle].Forward), rotation);
+            w.ContactPoint = position + Vector3.Transform(new Vector3(0f, 0f, -_axles[_layout[i].Axle].Forward), rotation);
         }
     }
 
@@ -251,7 +257,7 @@ public sealed partial class Vehicle
 
     private static Vector3 LoadCenter(Vehicle load) => load._strappedPosition + Vector3.Transform(load.CenterOfMass, load._strappedRotation);
 
-    /// <summary>Four per load: from its front and rear ends, down to both sides of the floor.</summary>
+    /// <summary>Four per load: from its front and rear ends, down to both sides of the floor. Those of a load on tracks go over its belts.</summary>
     private void TieStraps()
     {
         _straps.Clear();
@@ -267,6 +273,12 @@ public sealed partial class Vehicle
             }
 
             var d = load.Definition;
+            if (d.Tracks is { } tracks)
+            {
+                TieTracks(load, tracks, side, rear);
+                continue;
+            }
+
             var front = -d.Chassis.BodyForward - (d.Chassis.Length * 0.5f);
             for (var end = -1f; end <= 1f; end += 2f)
             {
@@ -283,6 +295,41 @@ public sealed partial class Vehicle
                 }
             }
         }
+    }
+
+    /// <summary>One over each belt, front to rear, drawn tight from floor to floor: the front half has the way over it.</summary>
+    /// <inheritdoc cref="TieCycle"/>
+    private void TieTracks(Vehicle load, TracksDefinition t, float side, float rear)
+    {
+        var c = Definition.Chassis;
+        var back = Quaternion.Conjugate(load._strappedRotation);
+        Span<Vector3> feet = stackalloc Vector3[4]; // Front left, front right, rear left, rear right, as the straps.
+        for (var i = 0; i < feet.Length; i++)
+        {
+            var forward = i < 2 ? t.Front.Forward + t.Front.Radius + StrapSpread : t.Rear.Forward - t.Rear.Radius - StrapSpread;
+            var foot = load._strappedPosition + Vector3.Transform(new Vector3((i % 2 == 0 ? -0.5f : 0.5f) * load.Definition.Axles[0].Track, 0f, -forward), load._strappedRotation);
+            foot = new Vector3(Math.Clamp(foot.X, -side, side), 0f, Math.Clamp(foot.Z, -c.BodyForward - (c.Length * 0.5f) + StrapEdge, rear));
+            feet[i] = foot with { Y = FloorTop(foot.Z) };
+        }
+
+        Span<Vector2> bends = stackalloc Vector2[TrackPath.MostStrapPoints];
+        var over = new Vector3[2][];
+        for (var i = 0; i < over.Length; i++)
+        {
+            var count = TrackPath.StrapOver(t, Ahead(feet[i]), Ahead(feet[i + 2]), bends);
+            over[i] = new Vector3[count];
+            for (var p = 0; p < count; p++)
+            {
+                over[i][p] = load._strappedPosition + Vector3.Transform(new Vector3((i == 0 ? -0.5f : 0.5f) * load.Definition.Axles[0].Track, bends[p].Y, -bends[p].X), load._strappedRotation);
+            }
+        }
+
+        for (var i = 0; i < feet.Length; i++)
+        {
+            _straps.Add(new Strap(over[i % 2][i < 2 ? 0 : ^1], feet[i]) { Over = i < 2 ? over[i] : null });
+        }
+
+        float Ahead(Vector3 foot) => -Vector3.Transform(foot - load._strappedPosition, back).Z;
     }
 
     /// <summary>

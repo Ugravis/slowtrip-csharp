@@ -30,5 +30,14 @@ public struct VehicleControls
     /// <summary>The ignition key is held: the starter does not let go of an engine that cannot run. <see cref="Vehicle.ToggleIgnition"/> starts it.</summary>
     public bool Ignition;
 
+    /// <summary>The driver looks somewhere: a turret that follows them turns to <see cref="Aim"/>.</summary>
+    public bool Aims;
+
+    /// <summary>Heading they look to, radians, clockwise from -Z seen from above.</summary>
+    public float Aim;
+
+    /// <summary>-1 (left) to 1 (right): turns a turret in work mode.</summary>
+    public float Swing;
+
     public static VehicleControls None => default;
 }

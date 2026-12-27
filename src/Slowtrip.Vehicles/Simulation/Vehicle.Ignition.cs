@@ -74,7 +74,7 @@ public sealed partial class Vehicle
     {
         // Only as the pedal goes down: held, it neither undoes a stop nor insists on a dead engine.
         // Nor does one held to shift a dropped vehicle.
-        var pedal = _controls.Drive != 0f;
+        var pedal = _controls.Drive != 0f || (_controls.Swing != 0f && Turret is { Working: true });
         if (pedal && !_pedalDown && !Dropping && !Frozen && !EngineRunning && !Cranking)
         {
             Crank();

@@ -1,3 +1,5 @@
+using System.Numerics;
+
 namespace Slowtrip.Vehicles.Definitions;
 
 /// <summary>
@@ -51,6 +53,12 @@ public sealed record VehicleDefinition
     /// <summary>Set for a two-wheeler, bicycle or motorcycle: it has a rider. Null for others.</summary>
     public CycleDefinition? Cycle { get; init; }
 
+    /// <summary>Set for a vehicle on tracks: its <see cref="Axles"/> are then its road wheels, none of them steered nor driven. Null for others.</summary>
+    public TracksDefinition? Tracks { get; init; }
+
+    /// <summary>What turns on it; null for nothing.</summary>
+    public TurretDefinition? Turret { get; init; }
+
     /// <summary>More torque on demand; null without.</summary>
     public BoostDefinition? Boost { get; init; }
 
@@ -95,7 +103,7 @@ public sealed record VehicleDefinition
     /// Top of the ladder frame's rails, where the body sits: 0.25 m over the front wheel centres at ride height. A trailer's
     /// is where its body is, or right under the floor of the room it carries.
     /// </summary>
-    public float FrameTop => Trailer != null ? (Interior != null ? Interior.Floor - FloorUnderside : Chassis.CollisionBottom) : Axles[0].Wheel.Radius + 0.25f;
+    public float FrameTop => Trailer != null ? (Interior != null ? Interior.Floor - FloorUnderside : Chassis.CollisionBottom) : Tracks != null ? Chassis.CollisionBottom : Axles[0].Wheel.Radius + 0.25f;
 
     /// <summary>Underside of the rails. Deeper under a trailer, down to 0.3 m over its wheel centres.</summary>
     public float FrameBottom => Trailer != null ? MathF.Min(FrameTop - 0.08f, Axles[0].Wheel.Radius + 0.3f) : FrameTop - 0.11f;
@@ -138,19 +146,72 @@ public sealed record VehicleDefinition
             var width = Chassis.Width;
             foreach (var axle in Axles)
             {
-                width = MathF.Max(width, axle.Track + axle.Wheel.Width);
+                width = MathF.Max(width, axle.Track + (Tracks?.BeltWidth ?? axle.Wheel.Width));
             }
 
             return width;
         }
     }
 
-    /// <summary>Distance from the centreline to the cab's side windows.</summary>
+    /// <summary>The hull between the belts of a vehicle on tracks, under its body. Built once: it is drawn every frame.</summary>
+    public BodyBoxDefinition? Hull => field ??= Tracks is not { } tracks ? null : new BodyBoxDefinition
+    {
+        Length = MathF.Min(Chassis.Length, tracks.Front.Forward - tracks.Rear.Forward + tracks.Front.Radius),
+        Width = Axles[0].Track - tracks.BeltWidth - (2f * HullGap),
+        Bottom = tracks.HullBottom,
+        Top = Chassis.CollisionBottom - (tracks.TurntableRadius > 0f ? TracksDefinition.TurntableHeight : 0f),
+        Forward = (tracks.Front.Forward + tracks.Rear.Forward) * 0.5f,
+    };
+
+    private const float HullGap = 0.05f; // From the hull to a belt, m.
+
+    /// <summary>Front end, distance ahead of the origin: that of the body or of what sticks out of it, belts or drawbar.</summary>
+    public float FrontEnd => Trailer != null ? Trailer.MiddleForward(Chassis) + (Trailer.OverallLength(Chassis) * 0.5f)
+        : MathF.Max(Chassis.BodyForward + (Chassis.Length * 0.5f), Tracks is { } t ? t.Front.Forward + t.Front.Radius + t.BeltThickness : float.MinValue);
+
+    /// <summary>The same for the rear one.</summary>
+    public float RearEnd => Trailer != null ? Trailer.MiddleForward(Chassis) - (Trailer.OverallLength(Chassis) * 0.5f)
+        : MathF.Min(Chassis.BodyForward - (Chassis.Length * 0.5f), Tracks is { } t ? t.Rear.Forward - t.Rear.Radius - t.BeltThickness : float.MaxValue);
+
+    /// <summary>Length on the ground, all included.</summary>
+    public float OverallLength => FrontEnd - RearEnd;
+
+    /// <summary>How far its body reaches from the axis it turns about on its undercarriage, m; 0 when it does not.</summary>
+    public float SwingRadius
+    {
+        get
+        {
+            if (Turret is not { CarriesBody: true } turret)
+            {
+                return 0f;
+            }
+
+            var radius = Reach(0f, Chassis.Width, Chassis.BodyForward, Chassis.Length);
+            foreach (var box in Chassis.Boxes)
+            {
+                radius = MathF.Max(radius, Reach(box.Offset, box.Width, box.Forward, box.Length));
+            }
+
+            return radius;
+
+            float Reach(float offset, float width, float forward, float length) =>
+                new Vector2(MathF.Abs(offset) + (width * 0.5f), MathF.Abs(forward - turret.Forward) + (length * 0.5f)).Length();
+        }
+    }
+
+    /// <summary>Width, length it takes parked: beside others, room to turn its body all the way round.</summary>
+    public Vector2 Footprint => new(MathF.Max(OverallWidth, (OverallWidth * 0.5f) + SwingRadius), OverallLength);
+
+    /// <summary>Middle of that, distance ahead of the origin.</summary>
+    public float MiddleForward => (FrontEnd + RearEnd) * 0.5f;
+
+    /// <summary>Half the width of the cab: from its middle to its side windows.</summary>
     public float CabHalfWidth => (Chassis.Width * 0.5f) - Chassis.CabInset;
 
     /// <summary>What broad sort of vehicle it is.</summary>
     public VehicleCategory Category => Trailer != null ? VehicleCategory.Trailer
         : Cycle != null ? (Cycle.Motor != null ? VehicleCategory.Motorcycle : VehicleCategory.Cycle)
+        : Tracks != null ? VehicleCategory.Tracked
         : Array.Exists(Hitches, h => h.Kind.IsFifthWheel()) ? VehicleCategory.Tractor
         : Mass >= HeavyMass ? VehicleCategory.Truck
         : !Chassis.LadderFrame && Chassis.Height >= VanHeight ? VehicleCategory.Van
@@ -193,17 +254,18 @@ public sealed record VehicleDefinition
 
     /// <summary>
     /// The other axle of the bogie <paramref name="axle"/> belongs to, -1 when it is not on one. Consecutive
-    /// <see cref="SuspensionKind.Bogie"/> axles pair up from the front.
+    /// <see cref="SuspensionKind.Bogie"/> axles, or <see cref="SuspensionKind.TrackBogie"/> ones, pair up from the front.
     /// </summary>
     public int BogiePartner(int axle)
     {
-        if (Axles[axle].Suspension.Kind != SuspensionKind.Bogie)
+        var kind = Axles[axle].Suspension.Kind;
+        if (kind is not (SuspensionKind.Bogie or SuspensionKind.TrackBogie))
         {
             return -1;
         }
 
         var before = 0;
-        while (axle - before > 0 && Axles[axle - before - 1].Suspension.Kind == SuspensionKind.Bogie)
+        while (axle - before > 0 && Axles[axle - before - 1].Suspension.Kind == kind)
         {
             before++;
         }
@@ -211,12 +273,6 @@ public sealed record VehicleDefinition
         return before % 2 == 0 ? axle + 1 : axle - 1;
     }
 
-    /// <summary>
-    /// Where the driver stands after getting out, in vehicle space: on the ground beside the driver's
-    /// door, <paramref name="clearance"/> meters from the body's side.
-    /// </summary>
-    public System.Numerics.Vector3 DriverExitPoint(float clearance) =>
-        new(-((Chassis.Width * 0.5f) + clearance), 0f, -Driver.SeatForward);
 }
 
 /// <summary>Broad sorts of vehicles: what the UI has a picture for.</summary>
@@ -234,6 +290,9 @@ public enum VehicleCategory
     /// <summary>A bicycle.</summary>
     Cycle,
     Motorcycle,
+
+    /// <summary>On tracks, whatever its mass.</summary>
+    Tracked,
 }
 
 /// <summary>Driving aids, on top of the physics: how forgiving the vehicle is.</summary>
@@ -297,6 +356,9 @@ public sealed record ChassisDefinition
     /// <summary>Visual and collision: how much narrower than the body the cab is, on each side.</summary>
     public float CabInset { get; set; } = 0.08f;
 
+    /// <summary>Visual and collision: how far to the right of the centreline the middle of the cab is (negative left).</summary>
+    public float CabOffset { get; init; }
+
     /// <summary>Visual and collision: top of the lower body, where the cab starts.</summary>
     public float BeltHeight { get; set; } = 1.3f;
 
@@ -346,7 +408,7 @@ public sealed record ChassisDefinition
     }
 }
 
-/// <summary>A box of the body, centred on the vehicle's centreline.</summary>
+/// <summary>A box of the body, centred on the vehicle's centreline unless <see cref="Offset"/>.</summary>
 public sealed record BodyBoxDefinition
 {
     public required float Length { get; init; }
@@ -361,6 +423,9 @@ public sealed record BodyBoxDefinition
 
     /// <summary>Distance of its centre ahead of the origin (negative behind).</summary>
     public required float Forward { get; init; }
+
+    /// <summary>Distance of its centre to the right of the centreline (negative left).</summary>
+    public float Offset { get; init; }
 
     /// <summary>Dev visual: curtains along its sides, on the posts that hold its roof (<see cref="CurtainBays"/>).</summary>
     public bool Curtain { get; init; }
@@ -385,6 +450,15 @@ public enum SuspensionKind
     /// carry the same load. Goes by pairs of consecutive axles.
     /// </summary>
     Bogie,
+
+    /// <summary>
+    /// Tracks: two road wheels of the same side, one behind the other, on a beam that rocks about its middle, on a spring. The two sides
+    /// are independent. Goes by pairs of consecutive axles.
+    /// </summary>
+    TrackBogie,
+
+    /// <summary>Tracks: no suspension. The spring stands for how little the frame, the rollers and the belt give.</summary>
+    Rigid,
 }
 
 public enum SpringKind
@@ -406,6 +480,9 @@ public enum SpringKind
     /// Independent wheels only.
     /// </summary>
     RubberTorsion,
+
+    /// <summary>Tracks: a steel bar across the hull, twisted by the arm the road wheel trails on. Neither friction nor progression.</summary>
+    TorsionBar,
 }
 
 public sealed record AxleDefinition
@@ -454,7 +531,7 @@ public sealed record SuspensionDefinition
     public required SpringKind Spring { get; init; }
 
     /// <summary>Both wheels on one beam.</summary>
-    public bool IsBeam => Kind != SuspensionKind.Independent;
+    public bool IsBeam => Kind is SuspensionKind.SolidAxle or SuspensionKind.Bogie;
 
     /// <summary>Share of the spring's force that friction inside it adds on the way up and takes on the way down.</summary>
     public float Friction => Spring switch
@@ -625,6 +702,9 @@ public sealed record PowertrainDefinition
 
     /// <summary>How long a gear change cuts the drive, s.</summary>
     public float ShiftDuration { get; set; } = 0.35f;
+
+    /// <summary>Set for a vehicle on tracks without a gearbox; null for others.</summary>
+    public HydrostaticDefinition? Hydrostatic { get; init; }
 }
 
 /// <summary>

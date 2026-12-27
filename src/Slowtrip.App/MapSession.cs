@@ -604,7 +604,7 @@ public sealed class MapSession : IDisposable
             rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.Atan2(-ahead.X, -ahead.Z)); // Lying down, its left side may be the sky.
         }
 
-        var feet = vehicle.Body.Position + Vector3.Transform(vehicle.Definition.DriverExitPoint(ExitClearance), rotation);
+        var feet = vehicle.Body.Position + Vector3.Transform(vehicle.DriverExitPoint(ExitClearance), rotation);
         feet = Pedestrian.KeepIn(feet);
         feet.Y = _groundHeight(feet.X, feet.Z);
         PlaceOnFoot(feet);

@@ -26,6 +26,12 @@ public class DeckTests
         { "tractor_6x4", "semi_lowbed", "truck_6x6" },
         { "tractor_6x4", "semi_lowbed", "tractor_4x2" },
         { "tractor_6x4", "semi_lowbed", "military_10x10" },
+        { "tractor_6x4", "semi_lowbed", "tracked_transport" },
+        { "tractor_6x4", "semi_lowbed", "excavator_medium" },
+        { "tractor_6x4", "semi_lowbed", "crawler_carrier" },
+        { "tractor_6x4", "semi_lowbed", "crawler_carrier_bogie" },
+        { "tractor_6x4", "semi_lowbed", "bulldozer" },
+        { "tractor_6x4", "semi_lowbed", "crawler_fast_bogie" },
     };
 
     public static TheoryData<string, string> Pairs => new()
@@ -125,6 +131,12 @@ public class DeckTests
         Assert.Same(deck, cargo.StrappedTo);
         Assert.Equal(bare + cargo.Mass, deck.Mass, 1f);
         Assert.Equal(4, deck.Straps.Count);
+        if (cargo.Definition.Tracks is { } tracks)
+        {
+            Assert.All(deck.Straps.Take(2), strap => AssertRoundTheBelt(cargo, tracks, [strap.Floor, .. strap.Over!], deck));
+            Assert.All(deck.Straps.Skip(2), strap => AssertRoundTheBelt(cargo, tracks, [strap.Load, strap.Floor], deck));
+        }
+
         Assert.False(cargo.Body.IsActive);
         yard.Run(3f);
         Assert.InRange(yard.Weight(), 0.98f * on, 1.02f * on);
@@ -147,6 +159,24 @@ public class DeckTests
         yard.BackDown(1);
         Assert.InRange(cargo.Body.Position.Y, -0.1f, 0.1f);
         Assert.InRange(Lean(cargo), 0f, 2f);
+    }
+
+    /// <summary>Clear of the belt all along, and tight: never far from it but between its ends and the floor.</summary>
+    private static void AssertRoundTheBelt(Vehicle cargo, TracksDefinition tracks, Vector3[] way, Vehicle deck)
+    {
+        for (var i = 0; i + 1 < way.Length; i++)
+        {
+            for (var share = 0f; share <= 1f; share += 0.1f)
+            {
+                var at = cargo.ToLocal(deck.Body.Position + Vector3.Transform(Vector3.Lerp(way[i], way[i + 1], share), deck.Body.Rotation));
+                Assert.Equal(cargo.Definition.Axles[0].Track * 0.5f, MathF.Abs(at.X), 0.35f);
+                foreach (var wheel in (TrackWheelDefinition?[])[tracks.Front, tracks.Rear, tracks.Top])
+                {
+                    var apart = wheel != null ? Vector2.Distance(new Vector2(-at.Z, at.Y), new Vector2(wheel.Forward, wheel.Height)) - wheel.Radius - tracks.BeltThickness : 1f;
+                    Assert.True(apart > 0f, $"{at} is {apart} m from the belt.");
+                }
+            }
+        }
     }
 
     /// <summary>Two-wheelers, side by side anywhere across the floor, either way round: each is held by straps of its own, on what there is of floor.</summary>
