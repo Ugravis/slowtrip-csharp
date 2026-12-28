@@ -35,4 +35,7 @@ public record struct BlueprintMotion
 
     /// <summary>A tipping bed: 0 lowered, 1 as high as it goes, its tailgate hanging open.</summary>
     public float Tip;
+
+    /// <summary>An articulated vehicle: 0 straight, -1 folded all the way left, 1 right.</summary>
+    public float Fold;
 }

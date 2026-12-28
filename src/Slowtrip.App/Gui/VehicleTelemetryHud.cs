@@ -291,11 +291,13 @@ public static unsafe class VehicleTelemetryHud
 
                 // Wheel, turned by its steer (positive turns right: the top towards +x).
                 var tire = Pack(WheelLoadColors.Evaluate(w.Load, vehicle.NominalWheelLoad, w.InContact));
+                var folds = d.IsHinged(layout[i].Axle);
+                var steer = folds ? vehicle.Articulation!.Angle : w.Steer; // The whole frame turns, wheels and all.
 
-                RoundedRect(draw, new Vector2(wheelX, rowY), new Vector2(wheelW, wheelH) * 0.5f, w.Steer, MathF.Round(WheelRounding * k), tire);
+                RoundedRect(draw, new Vector2(wheelX, rowY), new Vector2(wheelW, wheelH) * 0.5f, steer, MathF.Round(WheelRounding * k), tire);
 
                 // Load, and steer on steered axles, outside the wheel.
-                var steered = axle.MaxSteer > 0f;
+                var steered = axle.MaxSteer > 0f || folds;
                 var textX = wheelX + (sign * ((wheelW * 0.5f) + space));
                 var align = side == 0 ? 1f : 0f;
                 var textY = rowY - (line * (steered ? 1f : 0.5f));
@@ -305,7 +307,7 @@ public static unsafe class VehicleTelemetryHud
                 ImGui.PopFont();
                 if (steered)
                 {
-                    Utf8.TryWrite(buf, $"{MathF.Round(w.Steer * RadToDeg):+0;-0;0}°", out n);
+                    Utf8.TryWrite(buf, $"{MathF.Round(steer * RadToDeg):+0;-0;0}°", out n);
                     Text(draw, buf[..n], new Vector2(textX, textY + line), align, SteerU32);
                 }
             }

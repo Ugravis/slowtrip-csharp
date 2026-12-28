@@ -13,6 +13,9 @@ public enum EngineLayout
 
     /// <summary>Along, just ahead of the driven rear axle: the gearbox behind that axle, a clutch shaft to it under the differential.</summary>
     Mid,
+
+    /// <summary>Along, at the rear: the gearbox ahead of it, then a transfer case that sends the drive both ways.</summary>
+    Rear,
 }
 
 /// <summary>
@@ -41,7 +44,7 @@ public sealed record EngineDefinition
     /// <summary>Engine compartment, around the block.</summary>
     public required PartBoxDefinition Bay { get; init; }
 
-    /// <summary>A fan stands behind it.</summary>
+    /// <summary>A fan stands behind it, ahead of it for an engine at the <see cref="EngineLayout.Rear"/>.</summary>
     public required PartBoxDefinition Radiator { get; init; }
 
     public required PartBoxDefinition Battery { get; init; }

@@ -82,6 +82,8 @@ public static class UiNames
     {
         SuspensionKind.Independent => TextId.BlueprintIndependent,
         SuspensionKind.SolidAxle => TextId.BlueprintSolidAxle,
+        SuspensionKind.FixedAxle => TextId.BlueprintFixedAxle,
+        SuspensionKind.OscillatingAxle => TextId.BlueprintOscillatingAxle,
         SuspensionKind.TrackBogie => TextId.BlueprintRockingBeam,
         SuspensionKind.Rigid => d.Tracks?.Frames != null ? TextId.BlueprintTrackFrames : TextId.BlueprintRigid,
         _ => TextId.BlueprintBogie,
@@ -175,6 +177,8 @@ public static class UiNames
         BlueprintPartKind.Tipper => TextId.BlueprintPartTipper,
         BlueprintPartKind.Ram => TextId.BlueprintPartRam,
         BlueprintPartKind.Tailgate => TextId.BlueprintPartTailgate,
+        BlueprintPartKind.HingedFrame => TextId.BlueprintPartHingedFrame,
+        BlueprintPartKind.HingedBody => TextId.BlueprintPartHingedBody,
         BlueprintPartKind.TrackWheel => TextId.BlueprintPartTrackWheel,
         BlueprintPartKind.Bed => TextId.BlueprintPartBed,
         BlueprintPartKind.Kitchen => TextId.BlueprintPartKitchen,

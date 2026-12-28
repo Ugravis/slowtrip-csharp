@@ -296,7 +296,11 @@ internal static unsafe class BlueprintSheet
                 var last = (SpringKind)(-1);
                 foreach (var axle in d.Axles)
                 {
-                    if (axle.Suspension.Spring != last)
+                    if (axle.Suspension.IsUnsprung)
+                    {
+                        MenuWidgets.ValueRow(UiText.Text(label), UiText.Text(UiNames.Suspension(d, axle.Suspension.Kind)), ImGui.GetColorU32(color));
+                    }
+                    else if (axle.Suspension.Spring != last)
                     {
                         last = axle.Suspension.Spring;
                         MenuWidgets.ValueRow(UiText.Text(label), UiText.Text(UiNames.Spring(last)), ImGui.GetColorU32(color));

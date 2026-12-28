@@ -187,13 +187,17 @@ public sealed partial class Vehicle
     }
 
     /// <summary>Velocity of a point of the body over the ground there, which may move too.</summary>
-    private Vector3 VelocityOver(Platform? ground, Vector3 point) =>
-        ground == null ? Body.PointVelocity(point) : Body.PointVelocity(point) - ground.Carrier.PointVelocity(point);
+    private Vector3 VelocityOver(Platform? ground, Vector3 point) => VelocityOver(Body, ground, point);
+
+    private static Vector3 VelocityOver(PhysicsBody body, Platform? ground, Vector3 point) =>
+        ground == null ? body.PointVelocity(point) : body.PointVelocity(point) - ground.Carrier.PointVelocity(point);
 
     /// <summary>Mass seen by an impulse between the body and the ground there: less than the body's own when the ground gives way.</summary>
-    private float MassAgainst(Platform? ground, Vector3 point, Vector3 direction)
+    private float MassAgainst(Platform? ground, Vector3 point, Vector3 direction) => MassAgainst(Body, ground, point, direction);
+
+    private static float MassAgainst(PhysicsBody body, Platform? ground, Vector3 point, Vector3 direction)
     {
-        var own = Body.EffectiveMass(point, direction);
+        var own = body.EffectiveMass(point, direction);
         return ground is not { Carrier.IsActive: true } ? own : 1f / ((1f / own) + (1f / ground.Carrier.EffectiveMass(point, direction)));
     }
 }

@@ -103,6 +103,21 @@ public static class Suspension
         return Math.Clamp(asked, least, most);
     }
 
+    /// <summary>
+    /// Oscillating axle: compression of a hanging wheel, the other one at <paramref name="other"/>. The beam rocks about its middle, which stays where
+    /// it is, up to its stop.
+    /// </summary>
+    public static float SwingDroop(SuspensionDefinition s, float track, float other) => MathF.Max(-other, other - s.SwingTravel(track));
+
+    /// <summary>
+    /// Oscillating axle: what a stop pushes up at the left one and holds down at the right one, before <see cref="BeamAntiRoll"/> keeps it to what the
+    /// load allows. Nothing while it rocks freely; on one wheel, all that the load on it asks for.
+    /// </summary>
+    /// <param name="asked">On a stop: load of the left wheel less the right one's that the tires ask for, beyond what is there without it, N.</param>
+    public static float SwingStop(bool stopped, float asked, float springRatio, bool leftTouches, bool rightTouches) =>
+        leftTouches != rightTouches ? (leftTouches ? float.MaxValue : float.MinValue)
+        : stopped ? asked / (2f * springRatio) : 0f;
+
     /// <summary>Solid axle: spring compressions at the two seats from the two wheel compressions.</summary>
     public static void SolidAxleSprings(float left, float right, float springRatio, out float springLeft, out float springRight)
     {

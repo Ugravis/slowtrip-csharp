@@ -58,7 +58,8 @@ public sealed class RideBody
         for (var i = 0; i < _parts.Length; i++)
         {
             ref readonly var part = ref Blueprint.Parts[i];
-            _parts[i] = Scatter(part, i, gathered) * Articulate(part, steering, drum) * Body;
+            var folded = d.Articulation is { } hinge ? Blueprint.Folded(part, steering * hinge.Most) : Matrix4x4.Identity;
+            _parts[i] = Scatter(part, i, gathered) * Articulate(part, steering, drum) * folded * Body;
         }
     }
 
@@ -104,7 +105,7 @@ public sealed class RideBody
                 return d.Axles[part.Index].Suspension.IsBeam ? _axles[part.Index] : Matrix4x4.Identity;
             case BlueprintPartKind.Winch when d.Winches[part.Index].Side == VehicleSide.Front:
                 return Matrix4x4.CreateRotationX(drum, part.Center);
-            case BlueprintPartKind.Propshaft:
+            case BlueprintPartKind.Propshaft when part.Index < d.Axles.Length:
                 return Follow(Blueprint.Shafts[part.Index], part.Index);
             default:
                 return Matrix4x4.Identity;

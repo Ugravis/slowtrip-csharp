@@ -26,7 +26,7 @@ public static class DrivelineHud
     {
         var actions = DrivelineHudActions.None;
         var fitted = vehicle.Definition.Driveline;
-        if (!fitted.FourWheelDrive && !fitted.DiffLocks && fitted.LowRangeRatio <= 0f && fitted.RearSteer == null && vehicle.Turret == null && vehicle.Tipper == null)
+        if (!fitted.FourWheelDrive && !fitted.DiffLocks && fitted.LowRangeRatio <= 0f && fitted.RearSteer == null && vehicle.Turret == null && vehicle.Tipper == null && vehicle.Articulation == null)
         {
             return actions;
         }
@@ -66,6 +66,14 @@ public static class DrivelineHud
                 Span<byte> text = stackalloc byte[16];
                 Utf8.TryWrite(text, $"{tipper.Angle * (180f / MathF.PI):F0}°", out var written);
                 ConditionHud.Row(UiText.Text(TextId.HudTipper), text[..written], dim: tipper.Lowered);
+            }
+
+            if (vehicle.Articulation is { } articulation) // Standing, it stays folded: worth telling.
+            {
+                Span<byte> text = stackalloc byte[16];
+                var angle = MathF.Round(articulation.Angle * (180f / MathF.PI));
+                Utf8.TryWrite(text, $"{angle:+0;-0;0}°", out var written);
+                ConditionHud.Row(UiText.Text(TextId.HudArticulation), text[..written], dim: angle == 0f);
             }
 
             ImGui.PopStyleVar(2);

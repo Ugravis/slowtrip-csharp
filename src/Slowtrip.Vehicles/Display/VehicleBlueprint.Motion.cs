@@ -14,7 +14,7 @@ public sealed partial class VehicleBlueprint
     private const float HookShare = 0.2f; // ...then up onto its hinge; the rest, down.
 
     /// <summary>It has something to open, put down or raise: see <see cref="Unfolded"/>.</summary>
-    public bool Unfolds => Definition.Interior != null || Definition.Tipper != null || Definition.Trailer is { Deck: not null } or { Coupling: CouplingKind.Gooseneck }
+    public bool Unfolds => Definition.Interior != null || Definition.Tipper != null || Definition.Articulation != null || Definition.Trailer is { Deck: not null } or { Coupling: CouplingKind.Gooseneck }
         || Array.Exists(Definition.Hitches, h => h.Kind.IsLifted());
 
     /// <summary>How far its ramps reach behind it once down, m; 0 without any.</summary>
@@ -35,6 +35,7 @@ public sealed partial class VehicleBlueprint
             InnerDoors = share,
             Ramps = share,
             Tip = share,
+            Fold = share,
             Stands = share,
             NeckRamps = share,
             PostDown = MathF.Max(motion.PostDown, share),
@@ -43,13 +44,18 @@ public sealed partial class VehicleBlueprint
     }
 
     /// <summary>Bit per kind of part that is enough to tell a vehicle by its outline.</summary>
-    public static readonly ulong Silhouette = MaskOf(BlueprintPartKind.Body) | MaskOf(BlueprintPartKind.Cab) | MaskOf(BlueprintPartKind.Turret) | MaskOf(BlueprintPartKind.Tipper) | MaskOf(BlueprintPartKind.Tire) | MaskOf(BlueprintPartKind.Track)
+    public static readonly ulong Silhouette = MaskOf(BlueprintPartKind.Body) | MaskOf(BlueprintPartKind.Cab) | MaskOf(BlueprintPartKind.Turret) | MaskOf(BlueprintPartKind.Tipper) | MaskOf(BlueprintPartKind.HingedBody) | MaskOf(BlueprintPartKind.Tire) | MaskOf(BlueprintPartKind.Track)
         | MaskOf(BlueprintPartKind.Hitch);
 
     /// <summary>Where a part goes from where it is at rest, assembled, in vehicle space.</summary>
     public Matrix4x4 Move(in BlueprintPart part, in BlueprintMotion motion)
     {
         var d = Definition;
+        if (motion.Fold != 0f && d.Articulation is { } hinge)
+        {
+            return Folded(part, motion.Fold * hinge.Most);
+        }
+
         switch (part.Kind)
         {
             case BlueprintPartKind.Door when motion.Doors > 0f:
@@ -90,6 +96,37 @@ public sealed partial class VehicleBlueprint
             default:
                 return Matrix4x4.Identity;
         }
+    }
+
+    /// <summary>Where a part of an articulated vehicle goes from where it is straight ahead when it is folded by <paramref name="angle"/>, radians, to the right.</summary>
+    internal Matrix4x4 Folded(in BlueprintPart part, float angle)
+    {
+        var d = Definition;
+        if (d.Articulation is not { } hinge)
+        {
+            return Matrix4x4.Identity;
+        }
+
+        var turned = hinge.Turn(angle);
+        if (part.Kind != BlueprintPartKind.Ram)
+        {
+            var axle = part.Kind switch
+            {
+                BlueprintPartKind.HalfShaft or BlueprintPartKind.Wheel or BlueprintPartKind.Tire => part.Index / 2,
+                BlueprintPartKind.AxleBeam or BlueprintPartKind.Suspension or BlueprintPartKind.Differential or BlueprintPartKind.Propshaft => part.Index, // The shaft up to the hinge comes after every axle.
+                _ => int.MaxValue,
+            };
+            return part.Kind is BlueprintPartKind.HingedFrame or BlueprintPartKind.HingedBody || (part.Kind == BlueprintPartKind.TowPoint && d.IsHinged(d.TowPoints[part.Index].Side)) || (axle < d.Axles.Length && d.IsHinged(axle)) ? turned : Matrix4x4.Identity;
+        }
+
+        var ram = hinge.Rams[part.Index / 2];
+        var shut = hinge.ShutLength(ram);
+        var (from, to) = (RamPose.Of(ram, Matrix4x4.Identity, shut), RamPose.Of(ram, turned, shut));
+        var (before, after) = (from.Tip - from.Base, to.Tip - to.Base);
+        var turn = Matrix4x4.CreateRotationY(MathF.Atan2(after.X, after.Z) - MathF.Atan2(before.X, before.Z)); // They lie level.
+        return part.Index % 2 == 0
+            ? Matrix4x4.CreateTranslation(-from.Base) * turn * Matrix4x4.CreateTranslation(to.Base)
+            : Matrix4x4.CreateTranslation(-from.Tip) * turn * Matrix4x4.CreateTranslation(to.Tip);
     }
 
     private static Matrix4x4 Tipped(TipperDefinition tipper, in BlueprintPart part, float share)

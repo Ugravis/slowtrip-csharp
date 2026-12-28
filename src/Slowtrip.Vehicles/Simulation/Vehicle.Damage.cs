@@ -152,7 +152,7 @@ public sealed partial class Vehicle
     {
         _stepTime = dt;
         _hitWorld = world;
-        _freeVelocity = Body.LinearVelocity + (((Body.AccumulatedForce / Mass) + world.Gravity) * dt);
+        _freeVelocity = WholeVelocity + (((WholeForce / Mass) + world.Gravity) * dt);
     }
 
     /// <summary>
@@ -170,8 +170,8 @@ public sealed partial class Vehicle
         var dt = _stepTime;
         var pulled = Trailer != null ? _joint!.Impulse / Mass : Vector3.Zero; // By its trailer: no hit.
         pulled += TowBar != null ? TowBar.ImpulseFrom(this) / Mass : Vector3.Zero; // Nor by a tow bar.
-        var hit = Vector3.Distance(Body.LinearVelocity, _freeVelocity - pulled);
-        if (hit > ImpactMeter.Fade * dt && _hitWorld!.TouchesMovable(Body, LightProp * Mass)) // Rare: only a hit asks.
+        var hit = Vector3.Distance(WholeVelocity, _freeVelocity - pulled);
+        if (hit > ImpactMeter.Fade * dt && (_hitWorld!.TouchesMovable(Body, LightProp * Mass) || (_hingedBody != null && _hitWorld.TouchesMovable(_hingedBody, LightProp * Mass)))) // Rare: only a hit asks.
         {
             hit = 0f;
         }
@@ -180,7 +180,7 @@ public sealed partial class Vehicle
         var points = _hits.Step(hit + _rigidStop, HitFree, HitPoints, dt); // Rims and underbody only meet the static world.
         for (var i = 0; i < _wheels.Length; i++)
         {
-            if (_axles[_layout[i].Axle].Suspension.Kind == SuspensionKind.Rigid)
+            if (_axles[_layout[i].Axle].Suspension.IsUnsprung)
             {
                 continue; // No suspension to bottom out.
             }

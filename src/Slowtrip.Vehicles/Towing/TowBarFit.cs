@@ -30,13 +30,13 @@ public readonly record struct TowBarFit(Vehicle Tow, int TowPoint, Vehicle Towed
     private static readonly float MostSlopeSin = MathF.Sin(45f * (MathF.PI / 180f)); // Up or down.
 
     /// <summary>World position of the tip now, as the physics has it.</summary>
-    public Vector3 Tip() => ToWorld(Tow, Tow.Definition.TowPoints[TowPoint].Hook);
+    public Vector3 Tip() => ToWorld(Tow, Tow.Definition.TowPoints[TowPoint].Side, Tow.Definition.TowPoints[TowPoint].Hook);
 
     /// <summary>World position of an end of the base now, as the physics has it. <paramref name="side"/>: -1 left, 1 right.</summary>
-    public Vector3 Foot(int side) => ToWorld(Towed, Foot(Towed.Definition, End, side));
+    public Vector3 Foot(int side) => ToWorld(Towed, End, Foot(Towed.Definition, End, side));
 
     /// <summary>World position of the middle of the base at that end of a vehicle.</summary>
-    public static Vector3 Base(Vehicle towed, VehicleSide end) => ToWorld(towed, Base(towed.Definition, end));
+    public static Vector3 Base(Vehicle towed, VehicleSide end) => ToWorld(towed, end, Base(towed.Definition, end));
 
     /// <summary>An end of the base, in vehicle space. <paramref name="side"/>: -1 left, 1 right.</summary>
     public static Vector3 Foot(VehicleDefinition towed, VehicleSide end, int side) =>
@@ -80,15 +80,15 @@ public readonly record struct TowBarFit(Vehicle Tow, int TowPoint, Vehicle Towed
             return false;
         }
 
-        var span = ToWorld(tow, tow.Definition.TowPoints[towPoint].Hook) - Base(towed, end);
+        var span = ToWorld(tow, outwards, tow.Definition.TowPoints[towPoint].Hook) - Base(towed, end);
         var length = span.Length();
         if (length is < MinLength or > MaxLength)
         {
             return false;
         }
 
-        var local = Vector3.Transform(span, Quaternion.Conjugate(towed.Body.Rotation)) / length;
-        var pull = Vector3.Transform(-span, Quaternion.Conjugate(tow.Body.Rotation)) / length;
+        var local = Vector3.Transform(span, Quaternion.Conjugate(towed.BodyAt(end).Rotation)) / length;
+        var pull = Vector3.Transform(-span, Quaternion.Conjugate(tow.BodyAt(outwards).Rotation)) / length;
         fit = new TowBarFit(tow, towPoint, towed, end, length, local.X * length);
         return Vector3.Dot(local, end.Outward()) >= LeastTowedCos * new Vector2(local.X, local.Z).Length()
             && MathF.Abs(local.Y) <= MostSlopeSin
@@ -97,5 +97,10 @@ public readonly record struct TowBarFit(Vehicle Tow, int TowPoint, Vehicle Towed
 
     private static bool IsFree(Vehicle vehicle) => vehicle.Definition.HasEngine && !vehicle.IsCycle && vehicle.TowBar == null && vehicle.StrappedTo == null && !vehicle.Dropping;
 
-    private static Vector3 ToWorld(Vehicle vehicle, Vector3 local) => vehicle.Body.Position + Vector3.Transform(local, vehicle.Body.Rotation);
+    /// <param name="end">Where it is on the vehicle: the two ends of an articulated one are not on the same frame.</param>
+    private static Vector3 ToWorld(Vehicle vehicle, VehicleSide end, Vector3 local)
+    {
+        var body = vehicle.BodyAt(end);
+        return body.Position + Vector3.Transform(local, body.Rotation);
+    }
 }

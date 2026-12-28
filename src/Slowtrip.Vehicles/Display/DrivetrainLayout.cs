@@ -30,11 +30,13 @@ public struct ShaftPose
 /// <item>Longitudinal: gearbox bolted behind the engine, on the crankshaft's line. If an axle ahead of it can be
 /// driven, a transfer case behind brings the drive down and sends it both ways. A propshaft goes to the nearest
 /// axle on each side, and from each axle to the next: tandems are driven through their first axle.</item>
+/// <item>Rear: the same the other way round, the gearbox ahead of the engine, always with a transfer case.</item>
 /// <item>Transverse: gearbox at the engine's left end, on the axle; no propshaft.</item>
 /// <item>Mid: gearbox behind the axle, a clutch shaft from the engine passing under the differential.</item>
 /// </list>
 /// Shafts are numbered: the propshaft of each axle, then the half-shaft of each wheel (independent axles only, a
-/// beam hides its own), then the shaft into the transfer case or the transaxle. Built once per vehicle model.
+/// beam hides its own), then the shaft into the transfer case or the transaxle, then, on an articulated vehicle, the one to the double joint on
+/// the axis of its hinge, from which the propshaft of the hinged axle goes on. Built once per vehicle model.
 /// </summary>
 public sealed class DrivetrainLayout
 {
@@ -76,7 +78,8 @@ public sealed class DrivetrainLayout
         Engine = new PartBox(block.Position, block.HalfExtents);
         var radiator = definition.Engine.Radiator;
         var fan = MathF.Min(radiator.HalfExtents.X, radiator.HalfExtents.Y) * 0.9f;
-        Fan = new PartBox(radiator.Position + new Vector3(0f, 0f, radiator.HalfExtents.Z + FanGap), new Vector3(fan, fan, FanHalfDepth));
+        var towardsEngine = definition.Engine.Layout == EngineLayout.Rear ? -1f : 1f;
+        Fan = new PartBox(radiator.Position + new Vector3(0f, 0f, towardsEngine * (radiator.HalfExtents.Z + FanGap)), new Vector3(fan, fan, FanHalfDepth));
         var crank = Engine.Min.Y + (block.Thickness * CrankHeight);
         switch (definition.Engine.Layout)
         {
@@ -86,6 +89,14 @@ public sealed class DrivetrainLayout
             case EngineLayout.Mid:
                 Gearbox = MidGearbox(crank, out _input);
                 break;
+            case EngineLayout.Rear:
+                Gearbox = new PartBox(
+                    new Vector3(block.Offset, crank, Engine.Min.Z - (block.Length * 0.3f)),
+                    new Vector3(block.Width * 0.25f, block.Thickness * 0.25f, block.Length * 0.3f));
+                TransferCase = Transfer(crank, Gearbox.Min.Z, -1f, out _input, out _frontOutput, out _rearOutput);
+                Chain();
+                Sump = StepSump(block);
+                break;
             default:
                 Gearbox = new PartBox(
                     new Vector3(block.Offset, crank, Engine.Max.Z + (block.Length * 0.3f)),
@@ -93,19 +104,7 @@ public sealed class DrivetrainLayout
                 _frontOutput = _rearOutput = new Vector3(0f, crank, Gearbox.Max.Z);
                 if (DrivenAhead(Gearbox.Max.Z))
                 {
-                    var scale = block.Width / 0.6f;
-                    var drop = definition.Engine.TransferDrop;
-                    var half = new Vector3(0.16f * scale, (drop * 0.5f) + (0.1f * scale), 0.13f * scale);
-                    var center = new Vector3(0f, crank - (drop * 0.5f), Gearbox.Max.Z + InputShaftLength + half.Z);
-                    TransferCase = new PartBox(center, half);
-                    _input = new ShaftPose
-                    {
-                        Start = _rearOutput,
-                        End = new Vector3(0f, crank, center.Z - half.Z),
-                        Radius = PropshaftRadius * 1.3f * Scale(0),
-                    };
-                    _frontOutput = new Vector3(0f, crank - drop, center.Z - half.Z);
-                    _rearOutput = _frontOutput with { Z = center.Z + half.Z };
+                    TransferCase = Transfer(crank, Gearbox.Max.Z, 1f, out _input, out _frontOutput, out _rearOutput);
                 }
 
                 Chain();
@@ -132,12 +131,16 @@ public sealed class DrivetrainLayout
 
     public PartBox? TransferCase { get; }
 
-    public int ShaftCount => ShaftCountFor(_definition.Axles.Length);
+    public int ShaftCount => InputShaft + (_definition.Articulation != null ? 2 : 1);
 
     /// <summary>Index of the shaft into the transfer case, or into the transaxle.</summary>
-    public int InputShaft => ShaftCount - 1;
+    public int InputShaft => _definition.Axles.Length * 3;
 
-    public static int ShaftCountFor(int axles) => (axles * 3) + 1;
+    /// <summary>Index of the shaft to the joint on the hinge of an articulated vehicle; -1 for others.</summary>
+    public int HingeShaft => _definition.Articulation != null ? InputShaft + 1 : -1;
+
+    /// <summary>Most a vehicle has.</summary>
+    public static int ShaftCountFor(int axles) => (axles * 3) + 2;
 
     /// <summary>Index of a wheel's half-shaft.</summary>
     public int HalfShaft(int wheel) => _definition.Axles.Length + wheel;
@@ -146,7 +149,7 @@ public sealed class DrivetrainLayout
     public int AxleOf(int shaft)
     {
         var axles = _definition.Axles.Length;
-        return shaft < axles ? shaft : shaft == InputShaft ? -1 : (shaft - axles) / 2;
+        return shaft < axles ? shaft : shaft == InputShaft ? -1 : shaft == HingeShaft ? HingeAxle() : (shaft - axles) / 2;
     }
 
     /// <summary>Axle whose differential feeds the propshaft of <paramref name="axle"/>; negative: none, it comes from the gearbox or the transfer case.</summary>
@@ -204,6 +207,50 @@ public sealed class DrivetrainLayout
         }
 
         shafts[InputShaft] = _input;
+        if (HingeShaft >= 0 && HingeAxle() is >= 0 and var hinged)
+        {
+            var center = Differential(hinged, wheels);
+            shafts[HingeShaft] = new ShaftPose { Start = Output(center), End = HingeJoint(center), Radius = PropshaftRadius * Scale(hinged) };
+        }
+    }
+
+    /// <summary>The axle fed through the hinge, -1 for none.</summary>
+    private int HingeAxle()
+    {
+        for (var a = 0; a < _sources.Length; a++)
+        {
+            if (_sources[a] == FromGearbox && _definition.IsHinged(a))
+            {
+                return a;
+            }
+        }
+
+        return -1;
+    }
+
+    private Vector3 Output(Vector3 towards) => towards.Z < _frontOutput.Z ? _frontOutput : _rearOutput;
+
+    /// <summary>On the axis of the hinge: the drive goes through whatever the angle.</summary>
+    private Vector3 HingeJoint(Vector3 towards) => _definition.Articulation!.Pivot with { Y = Output(towards).Y };
+
+    /// <summary>A transfer case past the gearbox, and the shaft into it.</summary>
+    /// <param name="from">Z of the end of the gearbox.</param>
+    /// <param name="way">1 behind it, -1 ahead.</param>
+    private PartBox Transfer(float crank, float from, float way, out ShaftPose input, out Vector3 front, out Vector3 rear)
+    {
+        var scale = _definition.Engine.Block.Width / 0.6f;
+        var drop = _definition.Engine.TransferDrop;
+        var half = new Vector3(0.16f * scale, (drop * 0.5f) + (0.1f * scale), 0.13f * scale);
+        var center = new Vector3(0f, crank - (drop * 0.5f), from + (way * (InputShaftLength + half.Z)));
+        input = new ShaftPose
+        {
+            Start = new Vector3(0f, crank, from),
+            End = new Vector3(0f, crank, center.Z - (way * half.Z)),
+            Radius = PropshaftRadius * 1.3f * Scale(0),
+        };
+        front = new Vector3(0f, crank - drop, center.Z - half.Z);
+        rear = front with { Z = center.Z + half.Z };
+        return new PartBox(center, half);
     }
 
     private ShaftPose Propshaft(int axle, Vector3 center, ReadOnlySpan<WheelPose> wheels)
@@ -211,7 +258,11 @@ public sealed class DrivetrainLayout
         var source = _sources[axle];
         var end = center;
         Vector3 start;
-        if (source == FromGearbox)
+        if (source == FromGearbox && _definition.IsHinged(axle))
+        {
+            start = HingeJoint(center);
+        }
+        else if (source == FromGearbox)
         {
             start = center.Z < _frontOutput.Z ? _frontOutput : _rearOutput;
         }

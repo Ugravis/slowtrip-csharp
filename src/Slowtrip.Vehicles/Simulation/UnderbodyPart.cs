@@ -90,6 +90,11 @@ public readonly struct UnderbodyPart
             Add(0f, 0f, 0f, DifferentialRadius * scale, DifferentialRadius * scale, 1f);
         }
 
+        if (s.IsUnsprung)
+        {
+            return; // Bolted or pinned to the frame: no arm nor spring.
+        }
+
         var rearward = axle.Forward > 0f ? 1f : -1f; // Towards the vehicle's middle, the origin.
         var frameEye = d.Axles[0].Wheel.Radius + LeafEyeHeight - ride; // Above the axle at ride height.
         for (var side = -1f; side <= 1f; side += 2f)

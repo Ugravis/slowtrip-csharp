@@ -195,6 +195,7 @@
   "VehicleCrawlerCarrierBogie": "Porteur à bogies",
   "VehicleBulldozer": "Bulldozer",
   "VehicleCrawlerFastBogie": "Porteur rapide à bogies",
+  "VehicleLoaderArticulated": "Chargeuse articulée",
   "TrailerCompact": "Remorque compacte (boule)",
   "TrailerUtility": "Remorque utilitaire (crochet)",
   "TrailerCentralAxle": "Remorque à essieux centraux (crochet)",
@@ -230,6 +231,7 @@
   "GroupTurret": "Tourelle",
   "ControlSwing": "Pivoter à gauche, à droite (mode travail)",
   "HudTipper": "Benne",
+  "HudArticulation": "Articulation",
   "ControlTipUp": "Lever la benne (moteur en marche)",
   "ControlTipDown": "Baisser la benne (moteur en marche)",
   "HudCondition": "État",
@@ -594,5 +596,9 @@
   "BlueprintMaterial": "Chenilles",
   "BlueprintSteel": "acier",
   "BlueprintSteelPads": "acier à patins",
-  "BlueprintRubberBelt": "caoutchouc"
+  "BlueprintRubberBelt": "caoutchouc",
+  "BlueprintPartHingedFrame": "Châssis articulé",
+  "BlueprintPartHingedBody": "Carrosserie articulée",
+  "BlueprintFixedAxle": "Pont fixe",
+  "BlueprintOscillatingAxle": "Pont oscillant"
 }

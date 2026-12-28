@@ -69,7 +69,7 @@ public sealed class RideLoad
 
     private static bool Fits(VehicleDefinition vehicle, VehicleDefinition trailer)
     {
-        if (trailer.Trailer?.Deck is not { } deck || vehicle.Category is VehicleCategory.Trailer or VehicleCategory.Tractor || vehicle.Mass > deck.MaxWeight)
+        if (trailer.Trailer?.Deck is not { } deck || vehicle.Category is VehicleCategory.Trailer or VehicleCategory.Tractor or VehicleCategory.Articulated || vehicle.Mass > deck.MaxWeight)
         {
             return false;
         }

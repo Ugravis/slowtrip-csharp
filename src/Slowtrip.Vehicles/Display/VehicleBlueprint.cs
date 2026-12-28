@@ -107,7 +107,7 @@ public enum BlueprintPartKind
     /// <summary>A bed that tips...</summary>
     Tipper,
 
-    /// <summary>...what raises it: twice its place in the definition for a barrel, plus 1 for its rod...</summary>
+    /// <summary>...what raises it, or what folds an articulated vehicle: twice its place in the definition for a barrel, plus 1 for its rod...</summary>
     Ram,
 
     /// <summary>...and the gate at its rear end.</summary>
@@ -115,6 +115,12 @@ public enum BlueprintPartKind
 
     /// <summary>A sprocket, an idler or a return roller: twice its place in <see cref="TrackPath.Circles"/>, plus 1 on the right.</summary>
     TrackWheel,
+
+    /// <summary>The frame of an articulated vehicle that its cab is not on, with the hinge...</summary>
+    HingedFrame,
+
+    /// <summary>...and the bodywork on it.</summary>
+    HingedBody,
 
     /// <summary>The first of what one lives in: nothing else after it.</summary>
     Bed,
@@ -154,8 +160,8 @@ public readonly record struct BlueprintPart
 
     public static BlueprintLayer LayerOf(BlueprintPartKind kind) => kind switch
     {
-        BlueprintPartKind.Body or BlueprintPartKind.Cab or BlueprintPartKind.Door or BlueprintPartKind.Tipper or BlueprintPartKind.Tailgate => BlueprintLayer.Body,
-        BlueprintPartKind.Frame or BlueprintPartKind.Drawbar => BlueprintLayer.Frame,
+        BlueprintPartKind.Body or BlueprintPartKind.Cab or BlueprintPartKind.Door or BlueprintPartKind.Tipper or BlueprintPartKind.Tailgate or BlueprintPartKind.HingedBody => BlueprintLayer.Body,
+        BlueprintPartKind.Frame or BlueprintPartKind.Drawbar or BlueprintPartKind.HingedFrame => BlueprintLayer.Frame,
         BlueprintPartKind.EngineBay or BlueprintPartKind.Engine or BlueprintPartKind.Radiator or BlueprintPartKind.Fan or BlueprintPartKind.Battery or BlueprintPartKind.Exhaust => BlueprintLayer.Engine,
         BlueprintPartKind.Gearbox or BlueprintPartKind.TransferCase or BlueprintPartKind.InputShaft or BlueprintPartKind.Propshaft
             or BlueprintPartKind.HalfShaft or BlueprintPartKind.Differential or BlueprintPartKind.Cranks or BlueprintPartKind.Chain => BlueprintLayer.Drivetrain,
@@ -304,7 +310,8 @@ public sealed partial class VehicleBlueprint
     {
         BlueprintPartKind.Engine or BlueprintPartKind.Gearbox or BlueprintPartKind.TransferCase or BlueprintPartKind.InputShaft
             or BlueprintPartKind.Cranks or BlueprintPartKind.Chain or (>= BlueprintPartKind.Track and <= BlueprintPartKind.Hoses) or BlueprintPartKind.TrackWheel => true,
-        BlueprintPartKind.Propshaft or BlueprintPartKind.Differential => IsDriven(part.Index, fourWheel),
+        BlueprintPartKind.Propshaft => IsDriven(Layout.AxleOf(part.Index), fourWheel),
+        BlueprintPartKind.Differential => IsDriven(part.Index, fourWheel),
         BlueprintPartKind.HalfShaft or BlueprintPartKind.Wheel or BlueprintPartKind.Tire => IsDriven(part.Index / 2, fourWheel),
         _ => false,
     };
@@ -446,6 +453,11 @@ public sealed partial class VehicleBlueprint
             AddTipper(tipper);
         }
 
+        if (d.Articulation is { } hinge)
+        {
+            AddHinged(hinge);
+        }
+
         var rail = UnderbodyPart.FrameHalfWidth;
         if (d.Hull is { } hull)
         {
@@ -490,11 +502,37 @@ public sealed partial class VehicleBlueprint
                 AddBox(BlueprintPartKind.Tailgate, 0, center, gate, (up * 1.05f) + new Vector3(0f, 0f, 0.4f * unit));
             }
 
-            void AddRod(int index, Vector3 from, Vector3 to, float radius) =>
-                Add(BlueprintPartKind.Ram, index, Vector3.Min(from, to) - new Vector3(radius), Vector3.Max(from, to) + new Vector3(radius), up * 0.75f);
         }
 
-        void AddFrame() => Add(BlueprintPartKind.Frame, 0, new Vector3(-rail, d.RailsBottom, d.Trailer != null ? -d.Trailer.FrameFront(c) : z - (c.Length * 0.5f)), new Vector3(rail, d.RailsTop, z + (c.Length * 0.5f)), up * 0.55f);
+        void AddRod(int index, Vector3 from, Vector3 to, float radius) =>
+            Add(BlueprintPartKind.Ram, index, Vector3.Min(from, to) - new Vector3(radius), Vector3.Max(from, to) + new Vector3(radius), up * 0.75f);
+
+        void AddHinged(ArticulationDefinition on)
+        {
+            var (low, high) = (new Vector3(float.MaxValue), new Vector3(float.MinValue));
+            foreach (var box in on.Boxes)
+            {
+                low = Vector3.Min(low, new Vector3(box.Offset - (box.Width * 0.5f), box.Bottom, -box.Forward - (box.Length * 0.5f)));
+                high = Vector3.Max(high, new Vector3(box.Offset + (box.Width * 0.5f), box.Top, -box.Forward + (box.Length * 0.5f)));
+            }
+
+            var ahead = new Vector3(0f, 0f, on.HingedAhead ? -0.35f * unit : 0.35f * unit);
+            Add(BlueprintPartKind.HingedBody, 0, low, high, (up * 1.35f) + ahead);
+            var (front, rear) = on.Rails;
+            Add(BlueprintPartKind.HingedFrame, 0, new Vector3(-UnderbodyPart.FrameHalfWidth, on.LowerPlate, -front), new Vector3(UnderbodyPart.FrameHalfWidth, on.UpperPlate, -rear), (up * 0.55f) + ahead);
+            for (var i = 0; i < on.Rams.Length; i++)
+            {
+                var pose = RamPose.Of(on.Rams[i], Matrix4x4.Identity, on.ShutLength(on.Rams[i]));
+                AddRod(i * 2, pose.Base, pose.Mouth, on.Rams[i].Radius);
+                AddRod((i * 2) + 1, pose.Heel, pose.Tip, on.Rams[i].RodRadius);
+            }
+        }
+
+        void AddFrame()
+        {
+            var (front, rear) = d.RailEnds;
+            Add(BlueprintPartKind.Frame, 0, new Vector3(-rail, d.RailsBottom, -front), new Vector3(rail, d.RailsTop, -rear), up * 0.55f);
+        }
 
         if (d.Trailer is { } trailer)
         {
@@ -522,7 +560,7 @@ public sealed partial class VehicleBlueprint
                 AddBox(BlueprintPartKind.AxleBeam, a, hub with { X = 0f }, new Vector3(reach, tube, tube), Vector3.Zero);
             }
 
-            if (axle.Suspension.Kind != SuspensionKind.Rigid) // Nothing to show.
+            if (axle.Suspension.Kind is not (SuspensionKind.Rigid or SuspensionKind.FixedAxle)) // Nothing to show there.
             {
                 AddSuspension();
             }
@@ -796,7 +834,7 @@ public sealed partial class VehicleBlueprint
                 continue;
             }
 
-            var half = i >= Definition.Axles.Length && i != Layout.InputShaft;
+            var half = i >= Definition.Axles.Length && i < Layout.InputShaft;
             var along = Vector3.Normalize(shaft.End - shaft.Start);
             parts.Add(new BlueprintPart
             {

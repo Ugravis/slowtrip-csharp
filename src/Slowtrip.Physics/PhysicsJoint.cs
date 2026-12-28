@@ -42,6 +42,7 @@ public sealed class PhysicsJoint
     public Vector3 Impulse => _constraint switch
     {
         SixDOFConstraint joint => joint.TotalLambdaPosition,
+        HingeConstraint hinge => hinge.TotalLambdaPosition,
         DistanceConstraint rod => RodDirection() * rod.TotalLambdaPosition,
         _ => Vector3.Zero,
     };
@@ -58,6 +59,12 @@ public sealed class PhysicsJoint
 
     /// <summary>Another length for a rod (<see cref="PhysicsWorld.CreateRod"/>), m. A little at a time: the bodies are moved to it.</summary>
     public void SetRodLength(float length) => ((DistanceConstraint)_constraint).SetDistance(length, length);
+
+    /// <summary>Of a hinge (<see cref="PhysicsWorld.CreateHinge"/>): how far <see cref="B"/> has turned about +Y from <see cref="A"/>, rad.</summary>
+    public float HingeAngle => ((HingeConstraint)_constraint).CurrentAngle;
+
+    /// <summary>How fast the motor of a hinge turns <see cref="B"/>, rad/s, as hard as it can: 0 holds it.</summary>
+    public void DriveHinge(float speed) => ((HingeConstraint)_constraint).TargetAngularVelocity = speed;
 
     /// <summary>Unit world direction from the end on <see cref="A"/> to the one on <see cref="B"/>.</summary>
     private Vector3 RodDirection()

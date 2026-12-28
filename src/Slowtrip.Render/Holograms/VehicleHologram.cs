@@ -137,6 +137,39 @@ public sealed partial class VehicleHologram
                 }
 
                 break;
+            case BlueprintPartKind.HingedFrame:
+                Span<PartBox> beams = stackalloc PartBox[ArticulationMesh.FrameBoxCount];
+                ArticulationMesh.FrameBoxes(d, beams);
+                foreach (ref readonly var beam in beams)
+                {
+                    solid.AddBox(beam.Min, beam.Max, Plain);
+                }
+
+                ArticulationMesh.AddHinge(ref solid, d.Articulation!, Matrix4x4.Identity, Matrix4x4.Identity);
+                break;
+            case BlueprintPartKind.HingedBody:
+                foreach (var piece in d.Articulation!.Boxes)
+                {
+                    solid.AddBox(
+                        new Vector3(piece.Offset - (piece.Width * 0.5f), piece.Bottom, -piece.Forward - (piece.Length * 0.5f)),
+                        new Vector3(piece.Offset + (piece.Width * 0.5f), piece.Top, -piece.Forward + (piece.Length * 0.5f)),
+                        Plain);
+                }
+
+                break;
+            case BlueprintPartKind.Ram when d.Articulation is { } folds:
+                var steers = folds.Rams[part.Index / 2];
+                var reached = RamPose.Of(steers, Matrix4x4.Identity, folds.ShutLength(steers));
+                if (part.Index % 2 == 0)
+                {
+                    ArticulationMesh.AddBarrel(ref solid, steers, reached, Matrix4x4.Identity);
+                }
+                else
+                {
+                    ArticulationMesh.AddRod(ref solid, steers, reached.Heel, reached.Tip, Matrix4x4.Identity);
+                }
+
+                break;
             case BlueprintPartKind.Ram:
                 var ram = d.Tipper!.Rams[part.Index / 2];
                 var pose = RamPose.Of(ram, Matrix4x4.Identity);
@@ -209,6 +242,11 @@ public sealed partial class VehicleHologram
                 break;
             case BlueprintPartKind.Propshaft:
                 AddShaft(ref solid, mesh, index, blueprint.Shafts[part.Index]);
+                if (part.Index == blueprint.Layout.HingeShaft)
+                {
+                    DrivetrainMesh.AddJoint(ref solid, blueprint.Shafts[part.Index], 0f, Matrix4x4.Identity);
+                }
+
                 break;
             case BlueprintPartKind.HalfShaft:
                 AddShaft(ref solid, mesh, index, blueprint.Shafts[blueprint.Layout.HalfShaft(part.Index)]);
@@ -623,7 +661,7 @@ public sealed partial class VehicleHologram
 
         const float Brightness = 0.9f;
         const float Shortest = 0.1f; // Leaves keep their edges, not the joints between their segments.
-        var suspension = IndexOf(blueprint, BlueprintPartKind.Suspension, axle);
+        var suspension = d.Axles[axle].Suspension.Kind == SuspensionKind.FixedAxle ? IndexOf(blueprint, BlueprintPartKind.AxleBeam, axle) : IndexOf(blueprint, BlueprintPartKind.Suspension, axle); // Bolted: nothing but its beam.
         mesh.AddSolid(suspension, _solid.AsSpan(0, beam), Brightness, shortest: Shortest, without: [DifferentialPacked, BeamPacked]);
         mesh.AddSolid(suspension, _solid.AsSpan(beam, solid.Count - beam), Brightness * 0.6f, shortest: Shortest); // Thicker packs.
         mesh.AddSolid(suspension, _shell.AsSpan(0, shell.Count), Brightness, shortest: Shortest);

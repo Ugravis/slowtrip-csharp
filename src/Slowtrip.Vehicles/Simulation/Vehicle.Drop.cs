@@ -34,7 +34,7 @@ public sealed partial class Vehicle
         if (contacts > 0 || TowedBy is { Dropping: false })
         {
             _dropLeft = 0f;
-            Body.AddForce((velocity with { Y = 0f }) * (-Mass / dt));
+            Accelerate((velocity with { Y = 0f }) * (-1f / dt));
             return;
         }
 
@@ -44,6 +44,6 @@ public sealed partial class Vehicle
         wanted *= DropSpeed / MathF.Max(wanted.Length(), 1f); // No faster on the diagonal.
         var change = wanted - (velocity with { Y = 0f });
         var most = DropAcceleration * dt;
-        Body.AddForce(change * (MathF.Min(1f, most / MathF.Max(change.Length(), 1e-6f)) * Mass / dt));
+        Accelerate(change * (MathF.Min(1f, most / MathF.Max(change.Length(), 1e-6f)) / dt));
     }
 }

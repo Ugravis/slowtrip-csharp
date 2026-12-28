@@ -232,7 +232,8 @@ public sealed class ColliderDebugView
         var wheels = vehicle.Wheels;
         for (var i = 0; i < layout.Length; i++)
         {
-            var mount = position + Vector3.Transform(layout[i].Mount, rotation);
+            var place = vehicle.Definition.IsHinged(layout[i].Axle) ? Vector3.Transform(layout[i].Mount, vehicle.InterpolateHinge(alpha)) : layout[i].Mount;
+            var mount = position + Vector3.Transform(place, rotation);
             _lines.AddLine(mount, mount + (down * layout[i].Reach), RayColor);
             if (wheels[i].InContact)
             {

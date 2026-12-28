@@ -88,6 +88,11 @@ public sealed partial class Vehicle
             Body.Wake();
         }
 
+        if (_hingedBody is { IsActive: false })
+        {
+            _hingedBody.Wake(); // Both or none: asleep, it would miss the forces of this step.
+        }
+
         var position = Body.Position;
         var rotation = Body.Rotation;
         var up = Vector3.Transform(Vector3.UnitY, rotation);
@@ -101,17 +106,27 @@ public sealed partial class Vehicle
         _parkHold = ParkHold(forward, up);
         UpdateDrift(velocity, forward, right, dt);
         UpdateSteering(dt);
+        PlaceFrames();
         var settling = IsTrailer && StepLegs(world, position, rotation, up, dt);
         settling |= _deck != null && StepDeck(world, position, rotation, up, dt);
         for (var i = 0; i < _wheels.Length; i++)
         {
-            settling |= ProbeTire(world, i, position, rotation, up, dt);
+            ref readonly var on = ref _frames[_axleFrame[_layout[i].Axle]];
+            settling |= ProbeTire(world, i, on.Position, on.Rotation, on.Up, dt);
             if (_fallen)
             {
                 _tires[i].Height = float.NegativeInfinity;
             }
 
-            settling |= BalanceTire(i, dt);
+            if (_suspensions[_layout[i].Axle].Kind != SuspensionKind.OscillatingAxle)
+            {
+                settling |= BalanceTire(i, dt);
+            }
+            else if (i % 2 == 1)
+            {
+                settling |= BalanceSwing(i - 1, dt); // Both wheels at once.
+            }
+
             if (IsCycle)
             {
                 i++; // The other half of the same wheel: no cast of its own.
@@ -132,7 +147,10 @@ public sealed partial class Vehicle
         var contacts = 0;
         for (var a = 0; a < _axles.Length; a++)
         {
-            contacts += SolveAxle(world, a, position, rotation, up, dt);
+            ref var on = ref _frames[_axleFrame[a]];
+            var touching = SolveAxle(world, a, on.Position, on.Rotation, on.Up, dt);
+            on.Contacts += touching;
+            contacts += touching;
             _axleSideForce[a] = 0f; // Re-accumulated by the tires below, used by the next step.
         }
 
@@ -182,7 +200,8 @@ public sealed partial class Vehicle
 
         for (var i = 0; !IsTracked && i < _wheels.Length; i++)
         {
-            PrepareTire(i, forward, right, contacts, dt);
+            ref readonly var on = ref _frames[_axleFrame[_layout[i].Axle]];
+            PrepareTire(i, on.Forward, on.Right, on.Contacts, dt);
         }
 
         var walls = 0;
@@ -213,12 +232,13 @@ public sealed partial class Vehicle
 
         for (var i = 0; i < _wheels.Length; i++)
         {
+            ref readonly var on = ref _frames[_axleFrame[_layout[i].Axle]];
             if (!IsTracked)
             {
-                ApplyTire(i, up, right, dt);
+                ApplyTire(i, on.Up, on.Right, dt);
             }
 
-            ApplyEdgeStop(i, position, rotation, up, contacts, walls, dt);
+            ApplyEdgeStop(i, on.Position, on.Rotation, on.Up, on.Contacts, walls, dt);
         }
 
         ApplyUnderbody(dt);
@@ -245,6 +265,7 @@ public sealed partial class Vehicle
 
         // Wheel stand-ins go where the body is heading, over this step: they push the cones.
         _wheelProxy.MoveKinematic(position + (velocity * dt), Quaternion.Normalize(rotation), dt);
+        _hingedProxy?.MoveKinematic(_frames[1].Position + (_hingedBody!.LinearVelocity * dt), Quaternion.Normalize(_frames[1].Rotation), dt);
         _wheelProxyMoving = true;
     }
 
@@ -257,6 +278,7 @@ public sealed partial class Vehicle
         if (_wheelProxyMoving)
         {
             _wheelProxy.MoveKinematic(Body.Position, Body.Rotation, dt);
+            _hingedProxy?.MoveKinematic(_hingedBody!.Position, _hingedBody.Rotation, dt);
             _wheelProxyMoving = false;
         }
     }
@@ -439,7 +461,7 @@ public sealed partial class Vehicle
         // Low range asked for at speed: off the throttle at once (the usual ramp keeps it soft) so the
         // speed stops rising, and a light brake fades in, until it engages; then the brake fades out
         // and the throttle fades back. The driver's own braking still goes through.
-        throttle *= LowRangePending ? 0f : 1f - _rangeShiftBlend;
+        throttle *= (LowRangePending ? 0f : 1f - _rangeShiftBlend) * CornerThrottle();
         brake = MathF.Max(brake, MathF.Max(_rangeShiftBlend * RangeShiftBrake, Assist.Brake));
 
         Throttle = Approach(Throttle, throttle, (throttle > Throttle ? ThrottleRise : ThrottleFall) * dt);
@@ -484,6 +506,12 @@ public sealed partial class Vehicle
 
     private void UpdateSteering(float dt)
     {
+        if (Articulation != null)
+        {
+            StepArticulation(dt);
+            return;
+        }
+
         var target = SteerTarget;
         var rate = MathF.Abs(target) > MathF.Abs(_steer) && MathF.Sign(target) != -MathF.Sign(_steer) ? Definition.Handling.SteerRate : Definition.Handling.SteerReturnRate;
         _steer = Approach(_steer, target, rate * dt);
@@ -581,28 +609,43 @@ public sealed partial class Vehicle
             var ratio = s.SpringTrack / axle.Track;
             var minimum = _layout[axleIndex * 2].MinCompression;
             var bogie = _bogiePartner[axleIndex] >= 0;
+            var swings = s.Kind == SuspensionKind.OscillatingAxle;
             var endLeft = _bogieEnds[axleIndex * 2]; // The packs' other ends, on the other axle.
             var endRight = _bogieEnds[(axleIndex * 2) + 1];
             var seatLeft = bogie ? Suspension.BogieDroop(s, endLeft) : 0f; // Where the springs leave the seats of an axle in the air.
             var seatRight = bogie ? Suspension.BogieDroop(s, endRight) : 0f;
 
             // Ground farther than a wheel hangs, or than it can fall in a step, does not touch it.
-            var hangLeft = Suspension.Fall(s, left.PreviousCompression, AxleDroop(right, rawRight, seatLeft), dt);
-            left.InContact &= rawLeft >= hangLeft;
-            var hangRight = Suspension.Fall(s, right.PreviousCompression, AxleDroop(left, rawLeft, seatRight), dt);
-            right.InContact &= rawRight >= hangRight;
+            float hangLeft, hangRight;
+            if (swings)
+            {
+                HangSwing(s, axle.Track, ref left, ref right, dt, out hangLeft, out hangRight);
+            }
+            else
+            {
+                hangLeft = Suspension.Fall(s, left.PreviousCompression, AxleDroop(right, rawRight, seatLeft), dt);
+                left.InContact &= rawLeft >= hangLeft;
+                hangRight = Suspension.Fall(s, right.PreviousCompression, AxleDroop(left, rawLeft, seatRight), dt);
+                right.InContact &= rawRight >= hangRight;
+            }
+
             var l = left.InContact ? rawLeft : hangLeft;
             var r = right.InContact ? rawRight : hangRight;
             var lifted = LiftAxle(world, axleIndex, position, rotation, up, ref l, ref r, dt);
             left.Compression = Math.Clamp(l, minimum, s.Travel);
             right.Compression = Math.Clamp(r, minimum, s.Travel);
-            Suspension.SolidAxleSprings(l, r, ratio, out var springLeft, out var springRight);
+            Suspension.SolidAxleSprings(l, r, swings ? 0f : ratio, out var springLeft, out var springRight);
             var antiRoll = s.AntiRoll * (left.Compression - right.Compression);
             var flexLeft = bogie ? Suspension.BogieFlex(springLeft, endLeft) : springLeft;
             var flexRight = bogie ? Suspension.BogieFlex(springRight, endRight) : springRight;
             var forceLeft = SpringStep(ref left, s, springLeft, flexLeft, dt);
             var forceRight = SpringStep(ref right, s, springRight, flexRight, dt);
             var sideLoad = 2f * axle.Wheel.Radius / axle.Track * _axleSideForce[axleIndex];
+            if (swings)
+            {
+                antiRoll = Suspension.SwingStop(_swingStopped[axleIndex], _swingHold[axleIndex] - sideLoad, ratio, left.InContact, right.InContact);
+            }
+
             if (left.InContact || right.InContact)
             {
                 antiRoll = Suspension.BeamAntiRoll(antiRoll, forceLeft + forceRight, (ratio * (forceLeft - forceRight)) + sideLoad, ratio);
@@ -616,8 +659,8 @@ public sealed partial class Vehicle
             }
 
             var seatY = _layout[axleIndex * 2].Mount.Y - s.Travel;
-            ApplyUp(position, rotation, up, new Vector3(-s.SpringTrack * 0.5f, seatY + springLeft, -axle.Forward), forceLeft);
-            ApplyUp(position, rotation, up, new Vector3(s.SpringTrack * 0.5f, seatY + springRight, -axle.Forward), forceRight);
+            ApplyUp(BodyOf(axleIndex), position, rotation, up, new Vector3(-s.SpringTrack * 0.5f, seatY + springLeft, -axle.Forward), forceLeft);
+            ApplyUp(BodyOf(axleIndex), position, rotation, up, new Vector3(s.SpringTrack * 0.5f, seatY + springRight, -axle.Forward), forceRight);
 
             // Massless beam: loads follow from the force and moment balance about the axle centre.
             // Side forces act at the ground, a wheel radius below it: they shift load across the whole
@@ -657,8 +700,8 @@ public sealed partial class Vehicle
             }
 
 
-            ApplyUp(position, rotation, up, WheelCenter(axleIndex * 2, left.Compression), forceLeft);
-            ApplyUp(position, rotation, up, WheelCenter((axleIndex * 2) + 1, right.Compression), forceRight);
+            ApplyUp(BodyOf(axleIndex), position, rotation, up, WheelCenter(axleIndex * 2, left.Compression), forceLeft);
+            ApplyUp(BodyOf(axleIndex), position, rotation, up, WheelCenter((axleIndex * 2) + 1, right.Compression), forceRight);
             left.Load = left.InContact ? forceLeft : 0f;
             right.Load = right.InContact ? forceRight : 0f;
             FinishAxle(lifted, l, r, forceLeft + forceRight);
@@ -676,6 +719,32 @@ public sealed partial class Vehicle
             {
                 ShareUnderbodyLoad(axleIndex, l, r, total, dt);
             }
+        }
+    }
+
+    /// <summary>
+    /// Where the wheels of an oscillating axle hang, and which of them the ground reaches: first the one on the higher ground, then the other, as low as
+    /// the beam rocking over that one lets it.
+    /// </summary>
+    private static void HangSwing(SuspensionDefinition s, float track, ref WheelState left, ref WheelState right, float dt, out float hangLeft, out float hangRight)
+    {
+        if (left.Compression >= right.Compression)
+        {
+            Hang(ref left, ref right, out hangLeft, out hangRight);
+        }
+        else
+        {
+            Hang(ref right, ref left, out hangRight, out hangLeft);
+        }
+
+        const float Touching = 1e-4f; // m. On its stop, it is right there.
+
+        void Hang(ref WheelState high, ref WheelState low, out float hangHigh, out float hangLow)
+        {
+            hangHigh = Suspension.Fall(s, high.PreviousCompression, 0f, dt);
+            high.InContact &= high.Compression >= hangHigh;
+            hangLow = Suspension.Fall(s, low.PreviousCompression, high.InContact ? Suspension.SwingDroop(s, track, MathF.Min(high.Compression, s.Travel)) : 0f, dt);
+            low.InContact &= low.Compression >= hangLow - Touching;
         }
     }
 
@@ -700,11 +769,11 @@ public sealed partial class Vehicle
         return Suspension.SpringForce(s, compression, rate, flex);
     }
 
-    private void ApplyUp(Vector3 position, Quaternion rotation, Vector3 up, Vector3 localPoint, float force)
+    private static void ApplyUp(PhysicsBody body, Vector3 position, Quaternion rotation, Vector3 up, Vector3 localPoint, float force)
     {
         if (force != 0f)
         {
-            Body.AddForce(up * force, position + Vector3.Transform(localPoint, rotation));
+            body.AddForce(up * force, position + Vector3.Transform(localPoint, rotation));
         }
     }
 
@@ -731,13 +800,14 @@ public sealed partial class Vehicle
         var heading = (forward * cos) + (right * sin);
         var fx = Vector3.Normalize(heading - (n * Vector3.Dot(heading, n)));
         var fy = Vector3.Cross(fx, n);
-        var v = VelocityOver(w.Platform, w.ContactPoint);
+        var body = BodyOf(_layout[i].Axle);
+        var v = VelocityOver(body, w.Platform, w.ContactPoint);
         _contactX[i] = fx;
         _contactY[i] = fy;
 
         // A floor and what rides on it push on each other from both sides: each takes half of what would stop them in a step.
         var shared = w.Platform != null || HasDeck;
-        var sideMass = MassAgainst(w.Platform, w.ContactPoint, fy) / Math.Max(contacts, 1) * (shared ? 0.5f : 1f);
+        var sideMass = MassAgainst(body, w.Platform, w.ContactPoint, fy) / Math.Max(contacts, 1) * (shared ? 0.5f : 1f);
         _tireInputs[i] = new TireInput
         {
             Load = w.Load,
@@ -779,8 +849,9 @@ public sealed partial class Vehicle
             var force = (_contactX[i] * forceX) + (_contactY[i] * forceY);
             // Side forces reach the body at the roll centre; drive and brake forces much lower, so the body
             // squats and dives.
-            Body.AddForce(_contactX[i] * forceX, w.ContactPoint + (n * _pitchCenterHeight[_layout[i].Axle]));
-            Body.AddForce(_contactY[i] * forceY, w.ContactPoint + (n * _rollCenterHeight[_layout[i].Axle]));
+            var body = BodyOf(_layout[i].Axle);
+            body.AddForce(_contactX[i] * forceX, w.ContactPoint + (n * _pitchCenterHeight[_layout[i].Axle]));
+            body.AddForce(_contactY[i] * forceY, w.ContactPoint + (n * _rollCenterHeight[_layout[i].Axle]));
             _tireForce[i] = force;
             _ridePush[i] = w.Platform == null ? Vector3.Zero : (-w.Load * up) - force;
             PushPlatform(w.Platform, _ridePush[i], w.ContactPoint);

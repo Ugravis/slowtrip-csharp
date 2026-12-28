@@ -42,15 +42,15 @@ public sealed class TowBar
         _rightFoot = TowBarFit.Foot(towed, fit.End, 1);
         _halfBase = TowBarFit.HalfBase(towed);
         _offset = fit.Offset;
-        _left = world.CreateRod(Tow.Body, Towed.Body, _tip, _leftFoot, LeftArm);
-        _right = world.CreateRod(Tow.Body, Towed.Body, _tip, _rightFoot, RightArm);
+        _left = world.CreateRod(TowBody, TowedBody, _tip, _leftFoot, LeftArm);
+        _right = world.CreateRod(TowBody, TowedBody, _tip, _rightFoot, RightArm);
 
-        var tipForward = -Vector3.Transform(fit.Tip() - Towed.Body.Position, Quaternion.Conjugate(Towed.Body.Rotation)).Z;
+        var tipForward = -Vector3.Transform(fit.Tip() - TowedBody.Position, Quaternion.Conjugate(TowedBody.Rotation)).Z;
         var pivot = towed.FixedSteerPivot; // Those wheels do not slide sideways: everything turns about them.
         _steerShare = (towed.Axles[0].Forward - pivot) / (tipForward - pivot);
         PlaceColliders();
-        Tow.Body.Wake();
-        Towed.Body.Wake();
+        TowBody.Wake();
+        TowedBody.Wake();
     }
 
     /// <summary>What it joins, and how it was fitted.</summary>
@@ -71,6 +71,12 @@ public sealed class TowBar
     /// <summary>The vehicle pulled.</summary>
     public Vehicle Towed => Fit.Towed;
 
+    /// <summary>What it pulls with: the frame its tip is on.</summary>
+    private PhysicsBody TowBody => Tow.BodyAt(Tow.Definition.TowPoints[Fit.TowPoint].Side);
+
+    /// <summary>What it pulls: the frame its base is on.</summary>
+    private PhysicsBody TowedBody => Towed.BodyAt(End);
+
     /// <summary>The end of <see cref="Towed"/> it is under.</summary>
     public VehicleSide End => Fit.End;
 
@@ -81,10 +87,10 @@ public sealed class TowBar
     public Vehicle Other(Vehicle vehicle) => vehicle == Tow ? Towed : Tow;
 
     /// <summary>World position of the tip between the last two steps, as drawn.</summary>
-    public Vector3 Tip(float alpha) => Tow.InterpolatePoint(_tip, alpha);
+    public Vector3 Tip(float alpha) => Tow.InterpolatePoint(_tip, Tow.Definition.TowPoints[Fit.TowPoint].Side, alpha);
 
     /// <summary>World position of a foot between the last two steps, as drawn. <paramref name="side"/>: -1 left, 1 right.</summary>
-    public Vector3 Foot(int side, float alpha) => Towed.InterpolatePoint(side < 0 ? _leftFoot : _rightFoot, alpha);
+    public Vector3 Foot(int side, float alpha) => Towed.InterpolatePoint(side < 0 ? _leftFoot : _rightFoot, End, alpha);
 
     /// <summary>What the bar took from the momentum of that vehicle at the last step, N·s, world space.</summary>
     internal Vector3 ImpulseFrom(Vehicle vehicle)
@@ -97,7 +103,7 @@ public sealed class TowBar
     internal void Settle(float dt)
     {
         _offsetSpeed = 0f;
-        var speed = Tow.Body.LinearVelocity.Length();
+        var speed = TowBody.LinearVelocity.Length();
         if (Locked || speed < SettleSpeed)
         {
             return;
@@ -117,8 +123,8 @@ public sealed class TowBar
     /// <summary>A box along each arm, in the space of the vehicle pulled.</summary>
     private void PlaceColliders()
     {
-        var tip = Vector3.Transform(Fit.Tip() - Towed.Body.Position, Quaternion.Conjugate(Towed.Body.Rotation));
-        Towed.SetBarColliders([Box(_leftFoot, tip), Box(_rightFoot, tip)]);
+        var tip = Vector3.Transform(Fit.Tip() - TowedBody.Position, Quaternion.Conjugate(TowedBody.Rotation));
+        Towed.SetBarColliders([Box(_leftFoot, tip), Box(_rightFoot, tip)], End);
 
         static ColliderBox Box(Vector3 foot, Vector3 tip)
         {
@@ -137,7 +143,7 @@ public sealed class TowBar
     /// <summary>After the physics step.</summary>
     internal void Measure(float dt)
     {
-        var force = Tow.Body.IsActive || Towed.Body.IsActive ? (_left.Impulse + _right.Impulse).Length() / dt : 0f;
+        var force = TowBody.IsActive || TowedBody.IsActive ? (_left.Impulse + _right.Impulse).Length() / dt : 0f;
         Load += (force - Load) * MathF.Min(dt / LoadSmoothing, 1f);
     }
 
@@ -145,7 +151,7 @@ public sealed class TowBar
     {
         world.DestroyJoint(_left);
         world.DestroyJoint(_right);
-        Towed.SetBarColliders([]);
+        Towed.SetBarColliders([], End);
     }
 
     /// <summary>
@@ -155,10 +161,10 @@ public sealed class TowBar
     internal TowAssist Assist()
     {
         var steer = Towed.Assist.Steer; // Standing, the wheels do not turn on the spot.
-        var velocity = Tow.Body.PointVelocity(Tow.Body.Position + Vector3.Transform(_tip, Tow.Body.Rotation));
+        var velocity = TowBody.PointVelocity(TowBody.Position + Vector3.Transform(_tip, TowBody.Rotation));
         if (velocity.LengthSquared() > TowAssist.SteerFromSpeed * TowAssist.SteerFromSpeed)
         {
-            var local = Vector3.Transform(velocity, Quaternion.Conjugate(Towed.Body.Rotation));
+            var local = Vector3.Transform(velocity, Quaternion.Conjugate(TowedBody.Rotation));
             var along = MathF.CopySign(MathF.Max(MathF.Abs(local.Z), LeastAlong), -local.Z);
             steer = MathF.Atan((local.X - _offsetSpeed) * _steerShare / along);
         }

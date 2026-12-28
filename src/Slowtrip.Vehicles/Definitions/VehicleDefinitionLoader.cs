@@ -46,6 +46,7 @@ public static class VehicleDefinitionLoader
         ValidateTracks(d);
         ValidateTurret(d);
         ValidateTipper(d);
+        ValidateArticulation(d);
         ValidatePressure(d);
     }
 
@@ -79,9 +80,9 @@ public static class VehicleDefinitionLoader
 
         var driveline = d.Driveline;
         if ((driveline.LowRangeRatio != 0f && driveline.LowRangeRatio <= 1f) || driveline.RangeShiftRpm <= 0f || driveline.RangeShiftRpm > 1f
-            || driveline.LowRangeMaxGear < 0)
+            || driveline.LowRangeMaxGear < 0 || (driveline.FourWheelDriveOn && !driveline.FourWheelDrive))
         {
-            throw new InvalidDataException($"{d.Id}: driveline needs lowRangeRatio 0 (not fitted) or > 1, 0 < rangeShiftRpm <= 1 and lowRangeMaxGear >= 0.");
+            throw new InvalidDataException($"{d.Id}: driveline needs lowRangeRatio 0 (not fitted) or > 1, 0 < rangeShiftRpm <= 1, lowRangeMaxGear >= 0, and fourWheelDrive for fourWheelDriveOn.");
         }
 
         if (d.Tracks == null && !Array.Exists(d.Axles, a => a.Driven))
@@ -384,6 +385,48 @@ public static class VehicleDefinitionLoader
         }
     }
 
+    /// <summary>Two frames, each on an axle at least, that weigh what the vehicle does, and rams long enough to fold it all the way.</summary>
+    private static void ValidateArticulation(VehicleDefinition d)
+    {
+        if (d.Articulation is not { } hinge)
+        {
+            return;
+        }
+
+        if (d.Trailer != null || d.Cycle != null || d.Tracks != null || d.Turret != null || d.Tipper != null || d.Interior != null || d.HasCargo || d.Driveline.RearSteer != null
+            || d.Handling.DriftAngle != 0f || Array.Exists(d.Axles, a => a.MaxSteer != 0f))
+        {
+            throw new InvalidDataException($"{d.Id}: an articulated vehicle steers by folding only, and is no trailer, cycle, on tracks, has no turret, tipper, interior, cargo nor drift (driftAngle 0).");
+        }
+
+        var hinged = 0;
+        for (var a = 0; a < d.Axles.Length; a++)
+        {
+            hinged += d.IsHinged(a) ? 1 : 0;
+        }
+
+        if (hinged == 0 || hinged == d.Axles.Length || hinge.Mass <= 0f || hinge.Mass >= d.Mass || hinge.CenterOfMassHeight <= 0f || hinge.MaxAngle is not (> 0f and <= 60f)
+            || hinge.Rate <= 0f || hinge.ReturnRate <= 0f || hinge.Acceleration <= 0f || hinge.Torque <= 0f || hinge.LowerPlate <= 0f || hinge.UpperPlate <= hinge.LowerPlate)
+        {
+            throw new InvalidDataException($"{d.Id}: an articulation needs an axle on each side, 0 < mass < the vehicle's, 0 < maxAngle <= 60, a positive rate, returnRate, acceleration and torque, and 0 < lowerPlate < upperPlate.");
+        }
+
+        if (hinge.Boxes.Length == 0 || Array.Exists(hinge.Boxes, b => b.Length <= 0f || b.Width <= 0f || b.Bottom < 0f || b.Top <= b.Bottom))
+        {
+            throw new InvalidDataException($"{d.Id}: the hinged frame of an articulation needs boxes of a positive size.");
+        }
+
+        foreach (var ram in hinge.Rams)
+        {
+            var shut = hinge.ShutLength(ram);
+            var most = MathF.Max(hinge.LengthAt(ram, hinge.Most), hinge.LengthAt(ram, -hinge.Most));
+            if (ram.Radius <= 0f || most > (2f * shut) - RamDefinition.LeastDeadLength || shut + 0.01f > hinge.LengthAt(ram, 0f))
+            {
+                throw new InvalidDataException($"{d.Id}: a steering ram shortens to one side and its rod is no longer than its barrel: {shut:F2} m shut, {most:F2} m out.");
+            }
+        }
+    }
+
     /// <summary>Two belts round the road wheels, and what only goes with them.</summary>
     private static void ValidateTracks(VehicleDefinition d)
     {
@@ -455,6 +498,12 @@ public static class VehicleDefinitionLoader
             if (s.IsBeam && (s.SpringTrack <= 0f || s.SpringTrack > axle.Track))
             {
                 throw new InvalidDataException($"{d.Id}: beam axle at {axle.Forward} m needs 0 < springTrack <= track.");
+            }
+
+            if ((s.Kind == SuspensionKind.FixedAxle && s.SpringTrack != axle.Track) || (s.Kind is SuspensionKind.FixedAxle or SuspensionKind.OscillatingAxle && (s.Spring != SpringKind.Coil || s.AntiRoll != 0f))
+                || (s.Kind == SuspensionKind.OscillatingAxle ? s.Swing is not (> 0f and <= 20f) || s.SwingTravel(axle.Track) * 0.5f >= s.Travel * Suspension.BumpStopStart : s.Swing != 0f))
+            {
+                throw new InvalidDataException($"{d.Id}: the axle at {axle.Forward} m has no spring but a stiff coil and no antiRoll: fixed, its springTrack is its track; oscillating, and only then, it has a swing within 0..20 that its travel leaves room for.");
             }
 
             if (s.Spring == SpringKind.Leaf && (s.LeafLength <= 0f || s.LeafWidth <= 0f))
@@ -710,7 +759,7 @@ public static class VehicleDefinitionLoader
             throw new InvalidDataException($"{d.Id}: engine.transferDrop cannot be negative.");
         }
 
-        if (d.Tracks == null && engine.Layout != EngineLayout.Longitudinal && (d.Driveline.FourWheelDrive || Array.FindAll(d.Axles, a => a.Driven).Length != 1
+        if (d.Tracks == null && engine.Layout is EngineLayout.Transverse or EngineLayout.Mid && (d.Driveline.FourWheelDrive || Array.FindAll(d.Axles, a => a.Driven).Length != 1
             || Array.Find(d.Axles, a => a.Driven)!.Suspension.IsBeam))
         {
             throw new InvalidDataException($"{d.Id}: a transverse or mid engine drives one axle, with independent suspension.");
@@ -794,7 +843,25 @@ public static class VehicleDefinitionLoader
 
         foreach (var point in d.TowPoints)
         {
+            if (d.IsHinged(point.Side))
+            {
+                RequireOnHinged(d, point);
+                continue;
+            }
+
             RequireOnBody(d, point.Side, point.Position, point.HalfSize, point.HalfSize, "tow point");
+        }
+    }
+
+    /// <summary>Whole on the outer end of a box of the hinged frame.</summary>
+    private static void RequireOnHinged(VehicleDefinition d, TowPointDefinition point)
+    {
+        const float Tolerance = 0.006f;
+        var outwards = point.Side == VehicleSide.Front ? 1f : -1f;
+        if (!Array.Exists(d.Articulation!.Boxes, b => MathF.Abs(b.Forward + (outwards * b.Length * 0.5f) - point.Forward) < Tolerance
+            && MathF.Abs(point.Offset - b.Offset) + point.HalfSize < b.Width * 0.5f && point.Height - point.HalfSize > b.Bottom && point.Height + point.HalfSize < b.Top))
+        {
+            throw new InvalidDataException($"{d.Id}: the {point.Side} tow point must stand whole on the end of a box of the hinged frame.");
         }
     }
 

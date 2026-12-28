@@ -1,5 +1,6 @@
 using System.Numerics;
 using Slowtrip.Physics;
+using Slowtrip.Vehicles.Definitions;
 
 namespace Slowtrip.Vehicles.Simulation;
 
@@ -15,6 +16,7 @@ public sealed partial class Vehicle
     private const float RidgeFrom = 0.99f; // Cosine (~8°) between the swept contact and the ground under the hub: a ridge starts...
     private const float RidgeTo = 0.9f; // ...and is one entirely (~26°).
     private const float PatchTime = 0.06f; // s for firmness and contact normal to follow the ground, standing...
+    private const float UnsprungPatchTime = 1f; // The same standing on an axle without springs: no damper takes what a contact that hesitates between an edge and the ground beside it gives.
     private const float PatchLength = 0.12f; // ...or the distance rolled, m: about a contact patch.
     private const float LipFrom = 0.05f; // Upward part of the line from a lip to the hub: lower, the lip only blocks the wheel...
     private const float LipTo = 0.5f; // ...and from here on it carries it like any edge.
@@ -35,6 +37,7 @@ public sealed partial class Vehicle
     {
         ref readonly var l = ref _layout[i];
         ref var w = ref _wheels[i];
+        var body = BodyOf(l.Axle);
         var tire = Definition.Tire;
         var travel = _axles[l.Axle].Suspension.Travel;
         var radius = _axles[l.Axle].Wheel.Radius;
@@ -131,7 +134,8 @@ public sealed partial class Vehicle
         var easing = false;
         if (w.InContact && contact.Touches)
         {
-            var ease = 1f - MathF.Exp(-((dt / PatchTime) + (MathF.Abs(ForwardSpeed) * dt / PatchLength)));
+            var settle = _suspensions[l.Axle].IsUnsprung && !IsTracked ? UnsprungPatchTime : PatchTime;
+            var ease = 1f - MathF.Exp(-((dt / settle) + (MathF.Abs(ForwardSpeed) * dt / PatchLength)));
             var gap = contact.Gap - w.TireGap;
             var turn = contact.Normal - w.ContactNormal;
             easing = MathF.Abs(gap) > 1e-3f || turn.LengthSquared() > 1e-4f;
@@ -150,7 +154,7 @@ public sealed partial class Vehicle
             // what the lip squashes, from where the hub is, pushes, and little of that upwards.
             var hub = w.HubCompression;
             var firm = patch; // Never the top of the lip: the wheel is not on it.
-            var approach = MathF.Max(-Vector3.Dot(VelocityOver(contact.Platform, contact.Point), met), 0f) + SquashRecoverySpeed;
+            var approach = MathF.Max(-Vector3.Dot(VelocityOver(body, contact.Platform, contact.Point), met), 0f) + SquashRecoverySpeed;
             var onTop = MathF.Min((contact.Height - hub) * contact.Up, w.TireDeflection + (approach * dt)); // As below: no faster than it closes.
             var squash = float.Lerp(lip.Squash, MathF.Max(onTop, lip.Squash), lip.Carries);
             contact.Up = float.Lerp(lip.Up, contact.Up, lip.Carries);
@@ -162,7 +166,7 @@ public sealed partial class Vehicle
 
         // Signed: a body moving away takes the rim off the ground. On the bump stop nothing climbs back
         // out: it would wind the stop up like a spring, and be shot out by it.
-        var velocity = VelocityOver(contact.Platform, contact.Point);
+        var velocity = VelocityOver(body, contact.Platform, contact.Point);
         var closing = -Vector3.Dot(velocity, contact.Normal) / contact.Up;
         if (uneven > 0f)
         {
@@ -274,6 +278,110 @@ public sealed partial class Vehicle
         return moving && w.Relief == 0f; // Held up under the axle, the tire pushes the hub down again every step.
     }
 
+    /// <summary>A beam nothing holds but its load.</summary>
+    private static readonly SuspensionDefinition FreeBeam = new() { Kind = SuspensionKind.OscillatingAxle, Spring = SpringKind.Coil, Stiffness = 1e-3f, Damping = 0f, Travel = 10f };
+
+    /// <summary>
+    /// The same as <see cref="BalanceTire"/> for both wheels of an oscillating axle, from <paramref name="left"/>. The beam rocks freely, so each hub goes where
+    /// its tire carries its share of the load, and only their middle is held by the frame. On a stop, it is one piece with the frame: both hubs go
+    /// together to where the two tires push as the pin does. One solution leads to the other: at the stop they are the same.
+    /// </summary>
+    private bool BalanceSwing(int left, float dt)
+    {
+        const int Rounds = 5;
+        const float Close = 20f; // N
+        ref readonly var a = ref _tires[left];
+        ref readonly var b = ref _tires[left + 1];
+        ref var l = ref _wheels[left];
+        ref var r = ref _wheels[left + 1];
+        var axle = _layout[left].Axle;
+        var s = _suspensions[axle];
+        var swing = s.SwingTravel(_axles[axle].Track);
+        var (hubLeft, hubRight) = (a.Height, b.Height); // Nothing on them.
+        _swingHold[axle] = 0f;
+        if (a.Touches && b.Touches)
+        {
+            var (loadLeft, loadRight) = (l.Load + l.Relief, r.Load + r.Relief);
+            var load = (loadLeft + loadRight) * 0.5f; // On each side of the pin.
+            var shift = l.InContact && r.InContact && !_swingStopped[axle] ? (loadLeft - loadRight) * 0.5f : 0f; // What side forces move from one to the other.
+            var slope = 1f + ((s.Stiffness + (s.Damping / dt)) * 0.5f * ((1f / a.Rate) + (1f / b.Rate)));
+            for (var i = 0; i < Rounds; i++)
+            {
+                hubLeft = a.Balance(FreeBeam, l.HubCompression, load + shift, dt);
+                hubRight = b.Balance(FreeBeam, r.HubCompression, load - shift, dt);
+                var off = PinPush(s, (hubLeft + hubRight) * 0.5f, l.SpringCompression, dt) - load;
+                if (MathF.Abs(off) < Close)
+                {
+                    break;
+                }
+
+                load = MathF.Max(load + (off / slope), 0f);
+            }
+        }
+
+        var leftHigh = hubLeft >= hubRight;
+        ref readonly var high = ref (leftHigh ? ref a : ref b);
+        ref readonly var low = ref (leftHigh ? ref b : ref a);
+        _swingStopped[axle] = a.Touches && b.Touches ? MathF.Abs(hubLeft - hubRight) > swing : high.Height > swing * 0.5f; // On one wheel, the beam rocks until it stops.
+        if (_swingStopped[axle])
+        {
+            var middle = StoppedMiddle(s, high, low, swing * 0.5f, l.SpringCompression, dt);
+            var (up, down) = (middle + (swing * 0.5f), middle - (swing * 0.5f));
+            (hubLeft, hubRight) = leftHigh ? (up, down) : (down, up);
+            _swingHold[axle] = (high.Force(up, dt) - low.Force(down, dt)) * (leftHigh ? 1f : -1f);
+        }
+
+        return SettleOnTire(left, hubLeft, dt) | SettleOnTire(left + 1, hubRight, dt);
+    }
+
+    /// <summary>What the frame pushes down with on each side of the pin of an oscillating axle.</summary>
+    private static float PinPush(SuspensionDefinition s, float middle, float previous, float dt) =>
+        Suspension.SpringForce(s, middle, (Math.Clamp(middle, -s.Travel, s.Travel) - previous) / dt);
+
+    /// <summary>Where the middle of a beam on its stop is in balance, one hub <paramref name="half"/> above it and the other as much below. The more it goes up, the more the pin pushes and the less the tires do.</summary>
+    private static float StoppedMiddle(SuspensionDefinition s, in TireContact high, in TireContact low, float half, float previous, float dt)
+    {
+        const int Halvings = 22; // From 0.5 m to less than a micron.
+        var top = MathF.Max(high.Height - half, low.Height + half);
+        var bottom = MathF.Max(high.Touches ? high.Lowest - half : float.NegativeInfinity, low.Touches ? low.Lowest + half : float.NegativeInfinity); // On a rim: rigid.
+        bottom = MathF.Min(bottom, top);
+        for (var i = 0; i < Halvings; i++)
+        {
+            var middle = (top + bottom) * 0.5f;
+            if (2f * PinPush(s, middle, previous, dt) > high.Force(middle + half, dt) + low.Force(middle - half, dt))
+            {
+                top = middle;
+            }
+            else
+            {
+                bottom = middle;
+            }
+        }
+
+        return (top + bottom) * 0.5f;
+    }
+
+    private bool SettleOnTire(int i, float hub, float dt)
+    {
+        ref readonly var contact = ref _tires[i];
+        ref var w = ref _wheels[i];
+        w.PreviousCompression = w.Compression;
+        w.InContact = contact.Touches;
+        if (!w.InContact)
+        {
+            w.Compression = float.NegativeInfinity;
+            w.TireDeflection *= 1f - MathF.Min(dt / ReboundTime, 1f);
+            return w.TireDeflection > 1e-4f;
+        }
+
+        var deflection = MathF.Min(contact.Squash(hub), _layout[i].RimDeflection);
+        var moving = MathF.Abs(deflection - w.TireDeflection) > SettleSpeed * dt;
+        w.HubRate = (hub - w.HubCompression) / dt;
+        w.HubCompression = w.Compression = hub;
+        w.TireDeflection = deflection;
+        return moving && w.Relief == 0f;
+    }
+
     /// <summary>
     /// A tire against an edge: the ground pushes along the contact normal, whose upward part is the
     /// suspension's load. Its horizontal part only stops the wheel closing on the edge, never pushes it
@@ -284,6 +392,7 @@ public sealed partial class Vehicle
     private void ApplyEdgeStop(int i, Vector3 position, Quaternion rotation, Vector3 up, int contacts, int walls, float dt)
     {
         ref readonly var w = ref _wheels[i];
+        var body = BodyOf(_layout[i].Axle);
         if (w.WallNormal != Vector3.Zero)
         {
             ApplyWallStop(i, position, rotation, up, walls, dt);
@@ -323,16 +432,16 @@ public sealed partial class Vehicle
         }
 
         side /= sideLength;
-        var closing = -Vector3.Dot(VelocityOver(w.Platform, w.ContactPoint), side);
+        var closing = -Vector3.Dot(VelocityOver(body, w.Platform, w.ContactPoint), side);
         if (closing <= 0f)
         {
             return;
         }
 
         var push = w.Load * sideLength / MathF.Max(normalUp, MinContactUp);
-        var stop = closing * MassAgainst(w.Platform, w.ContactPoint, side) / (Math.Max(contacts, 1) * dt);
+        var stop = closing * MassAgainst(body, w.Platform, w.ContactPoint, side) / (Math.Max(contacts, 1) * dt);
         var force = side * MathF.Min(push, stop);
-        Body.AddForce(force, PushedAt(w.ContactPoint, rotation));
+        body.AddForce(force, PushedAt(w.ContactPoint, rotation));
         PushPlatform(w.Platform, -force, w.ContactPoint);
     }
 
@@ -346,6 +455,7 @@ public sealed partial class Vehicle
     {
         ref var w = ref _wheels[i];
         ref readonly var l = ref _layout[i];
+        var body = BodyOf(l.Axle);
         var wall = w.WallNormal - (up * Vector3.Dot(w.WallNormal, up));
         if (wall.LengthSquared() < 1e-4f)
         {
@@ -370,8 +480,8 @@ public sealed partial class Vehicle
         var rate = _tires[i].Rate;
         var push = IsTracked ? BeltPush(wall) / Math.Max(walls, 1) : MathF.Max(-Vector3.Dot(_tireForce[i], wall), 0f);
         var target = Math.Clamp((squash - (push / rate)) * WallRecovery / dt, 0f, WallRecoverySpeed); // Speed away from the face.
-        var closing = MathF.Max(target - Vector3.Dot(VelocityOver(w.WallPlatform, w.WallPoint), wall), 0f);
-        var stop = (closing * MassAgainst(w.WallPlatform, w.WallPoint, wall) / (Math.Max(walls, 1) * dt)) + push;
+        var closing = MathF.Max(target - Vector3.Dot(VelocityOver(body, w.WallPlatform, w.WallPoint), wall), 0f);
+        var stop = (closing * MassAgainst(body, w.WallPlatform, w.WallPoint, wall) / (Math.Max(walls, 1) * dt)) + push;
         if (squash < l.RimDeflection)
         {
             stop = MathF.Min(stop, (rate * squash) + (_tires[i].Damping * closing));
@@ -381,7 +491,7 @@ public sealed partial class Vehicle
             _rigidStop += MathF.Max(stop - push - (rate * squash), 0f) * dt / Mass; // What the rubber does not take.
         }
 
-        Body.AddForce(wall * stop, PushedAt(w.WallPoint, rotation));
+        body.AddForce(wall * stop, PushedAt(w.WallPoint, rotation));
         PushPlatform(w.WallPlatform, wall * -stop, w.WallPoint);
 
         // The tread, turning, rubs its way up what stops it: at most its friction, at most what brings
@@ -389,8 +499,8 @@ public sealed partial class Vehicle
         var rolling = MathF.Sqrt(MathF.Max(1f - (along * along), 0f)); // None through the sidewall.
         var spun = IsTracked ? _belts[i & 1] : w.AngularVelocity * wheel.Radius; // What the tread runs at...
         var compliance = IsTracked ? 1f / Definition.Tracks!.BeltMass : wheel.Radius * wheel.Radius / wheel.Inertia; // ...and how light it is.
-        var slip = spun - Vector3.Dot(VelocityOver(w.WallPlatform, w.WallPoint), up);
-        var match = MathF.Abs(slip) / (dt * (compliance + (1f / Body.EffectiveMass(w.WallPoint, up))));
+        var slip = spun - Vector3.Dot(VelocityOver(body, w.WallPlatform, w.WallPoint), up);
+        var match = MathF.Abs(slip) / (dt * (compliance + (1f / body.EffectiveMass(w.WallPoint, up))));
         w.Climb = MathF.Sign(slip) * MathF.Min(Definition.Tire.Friction * stop * rolling, match);
         if (IsTracked)
         {

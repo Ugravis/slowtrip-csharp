@@ -47,7 +47,7 @@ public sealed partial class Vehicle
         : Definition.Chassis.CenterOfMass + BedShift;
 
     /// <summary>What the engine gives to turn a body or raise a bed, as a share of its torque.</summary>
-    private float WorkLoad => LiftLoad + SwingLoad;
+    private float WorkLoad => LiftLoad + SwingLoad + SteeringLoad;
 
     private float SwingLoad => Turret is { Definition.CarriesBody: true, Moving: true } ? SwingPower : 0f;
 

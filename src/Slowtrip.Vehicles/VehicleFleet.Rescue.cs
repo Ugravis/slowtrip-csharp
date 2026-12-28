@@ -112,6 +112,7 @@ public sealed partial class VehicleFleet
         var chassis = lead.Definition.Chassis;
         var front = chassis.BodyForward + (chassis.Length * 0.5f);
         var rear = (chassis.Length * 0.5f) - chassis.BodyForward;
+        front = lead.Definition.Articulation != null ? lead.Definition.FrontEnd : front;
         if (lead.Definition.Trailer is { } alone)
         {
             front = MathF.Max(front, alone.CouplerForward);

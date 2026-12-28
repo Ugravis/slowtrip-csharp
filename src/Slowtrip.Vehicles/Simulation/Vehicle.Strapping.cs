@@ -101,8 +101,7 @@ public sealed partial class Vehicle
 
         (load._strappedPosition, load._strappedRotation) = load.PoseOn(Body);
         load.StrappedTo = this;
-        load.Body.Leave();
-        load._wheelProxy.Leave();
+        load.LeaveWorld();
         load._wheelProxyMoving = false;
         _loads.Add(load);
         SetRide(0f, 0f); // It is part of the mass now; what else is loose is felt again at once.
@@ -150,8 +149,7 @@ public sealed partial class Vehicle
         _loads.Remove(load);
         SetRide(_rideWeight + (load.Mass * Gravity), _rideMoment + (load.Mass * Gravity * -LoadCenter(load).Z)); // Until its wheels are felt.
         load.StrappedTo = null;
-        load.Body.Return(Body.PointVelocity(load.Body.CenterOfMass), Body.AngularVelocity);
-        load._wheelProxy.Return(Vector3.Zero, Vector3.Zero);
+        load.ReturnToWorld(Body);
         load._wheelProxyMoving = true;
         load._restSnapshots = 0;
         if (load._joint is { Enabled: false } joint && (load.Trailer ?? load.TowedBy)!.StrappedTo == null)
@@ -191,6 +189,7 @@ public sealed partial class Vehicle
             _wheels[i].PreviousSpringCompression = _wheels[i].SpringCompression;
         }
 
+        Articulation?.Settle();
         Snapshot();
         _pose.CopyTo(_previousPose, 0);
         _previousSteeringPose = _steeringPose;
@@ -215,6 +214,7 @@ public sealed partial class Vehicle
         _position = position;
         _rotation = rotation;
         Body.Carry(position, rotation);
+        PlaceHinged(position, rotation);
         PlacePlatforms();
         for (var i = 0; i < _loads.Count; i++)
         {

@@ -37,11 +37,13 @@ public readonly struct RamLinkage
 public readonly record struct RamPose(Vector3 Base, Vector3 Mouth, Vector3 Heel, Vector3 Tip)
 {
     /// <param name="moved">Takes what the ram moves from where it is with the ram all the way in to where it is now.</param>
-    public static RamPose Of(RamDefinition ram, in Matrix4x4 moved)
+    public static RamPose Of(RamDefinition ram, in Matrix4x4 moved) => Of(ram, moved, Vector3.Distance(ram.Base.Position, ram.Tip.Position));
+
+    /// <summary>The same for one that is not all the way in where its anchors are defined, but <paramref name="shut"/> long, anchor to anchor, when it is.</summary>
+    public static RamPose Of(RamDefinition ram, in Matrix4x4 moved, float shut)
     {
         var from = ram.Base.Position;
         var tip = Vector3.Transform(ram.Tip.Position, moved);
-        var shut = Vector3.Distance(from, ram.Tip.Position);
         var way = Vector3.Normalize(tip - from);
         return new RamPose(from, from + (way * (shut - RamDefinition.RodEnd)), tip - (way * (shut - (RamDefinition.LeastDeadLength * 0.5f))), tip);
     }

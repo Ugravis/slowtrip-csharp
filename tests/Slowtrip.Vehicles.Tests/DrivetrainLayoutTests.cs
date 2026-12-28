@@ -11,7 +11,7 @@ public class DrivetrainLayoutTests
     private const float Rail = 0.11f; // Height of the frame's rails.
 
     public static TheoryData<string> Models =>
-        ["pickup_ifs", "pickup_hd_ifs_leaf", "pickup_hd_coil_leaf", "truck_6x6", "military_10x10", "tractor_4x2", "tractor_6x4", "tractor_low", "rigid_6x4", "suv_compact", "race_gt3", "van_cargo", "van_camper_4x4"];
+        ["pickup_ifs", "pickup_hd_ifs_leaf", "pickup_hd_coil_leaf", "loader_articulated", "truck_6x6", "military_10x10", "tractor_4x2", "tractor_6x4", "tractor_low", "rigid_6x4", "suv_compact", "race_gt3", "van_cargo", "van_camper_4x4"];
 
     /// <summary>Wheels at ride height, as definitions give it.</summary>
     private static WheelPose[] AtRide(VehicleDefinition d)
@@ -128,7 +128,7 @@ public class DrivetrainLayoutTests
         for (var a = 0; a < d.Axles.Length; a++)
         {
             var shaft = shafts[a];
-            Assert.Equal(d.HasDifferential(a) && d.Engine.Layout == EngineLayout.Longitudinal, shaft.Radius > 0f);
+            Assert.Equal(d.HasDifferential(a) && d.Engine.Layout is EngineLayout.Longitudinal or EngineLayout.Rear, shaft.Radius > 0f);
             if (shaft.Radius <= 0f)
             {
                 continue;

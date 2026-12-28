@@ -212,7 +212,7 @@ public sealed class Winch
         var direction = Path.FromDirection;
         var back = Path.ToDirection;
         var body = Vehicle.Body;
-        var other = Target.Vehicle?.Body;
+        var other = Target.Vehicle?.BodyAt(Target.Side);
         var rate = -Vector3.Dot(body.PointVelocity(from), direction) - (other != null ? Vector3.Dot(other.PointVelocity(to), back) : 0f);
         var mass = 1f / ((1f / body.EffectiveMass(from, direction)) + (other != null ? 1f / other.EffectiveMass(to, back) : 0f));
 
