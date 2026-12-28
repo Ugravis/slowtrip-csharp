@@ -197,7 +197,7 @@ internal sealed class BlueprintFilter
         {
             VehicleCategory.Pickup => BlueprintTraits.OffRoad,
             VehicleCategory.Van => BlueprintTraits.Van,
-            VehicleCategory.Truck => BlueprintTraits.Truck,
+            VehicleCategory.Truck or VehicleCategory.Articulated => BlueprintTraits.Truck,
             VehicleCategory.Tractor => BlueprintTraits.Tractor,
             VehicleCategory.Trailer => BlueprintTraits.Trailer,
             VehicleCategory.Tracked => BlueprintTraits.Tracked,
@@ -214,7 +214,7 @@ internal sealed class BlueprintFilter
             {
                 SuspensionKind.Independent => BlueprintTraits.Independent,
                 SuspensionKind.SolidAxle => BlueprintTraits.SolidAxle,
-                SuspensionKind.Rigid => BlueprintTraits.Unsprung,
+                SuspensionKind.Rigid or SuspensionKind.FixedAxle or SuspensionKind.OscillatingAxle => BlueprintTraits.Unsprung,
                 _ => BlueprintTraits.Bogie,
             };
         }
@@ -236,7 +236,7 @@ internal sealed class BlueprintFilter
         traits |= d.Driveline.RearSteer != null ? BlueprintTraits.RearSteer : 0;
         traits |= d.Engine.Layout switch
         {
-            EngineLayout.Longitudinal => BlueprintTraits.Longitudinal,
+            EngineLayout.Longitudinal or EngineLayout.Rear => BlueprintTraits.Longitudinal,
             EngineLayout.Transverse => BlueprintTraits.Transverse,
             _ => BlueprintTraits.Mid,
         };

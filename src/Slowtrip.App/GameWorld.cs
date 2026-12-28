@@ -122,6 +122,11 @@ public sealed unsafe partial class GameWorld : IDisposable
             ActiveVehicle.Tipper?.Raise(1f);
         }
 
+        if (options.StartFolded)
+        {
+            ActiveVehicle.Fold(1f);
+        }
+
         if (options.StartAtCargo)
         {
             StartAtCargo();

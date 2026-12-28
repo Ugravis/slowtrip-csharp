@@ -344,7 +344,15 @@ internal static unsafe class BlueprintOverlay
             case BlueprintPartKind.Suspension:
                 var s = d.Axles[part.Index].Suspension;
                 var kind = UiText.Text(UiNames.Suspension(d, s.Kind));
-                if (s.Kind == SuspensionKind.Rigid)
+                if (s.Kind == SuspensionKind.OscillatingAxle)
+                {
+                    kind.CopyTo(buf);
+                    Utf8.TryWrite(buf[kind.Length..], $" · ±{s.Swing:F0}°", out var swing);
+                    written = kind.Length + swing;
+                    break;
+                }
+
+                if (s.IsUnsprung)
                 {
                     kind.CopyTo(buf);
                     written = kind.Length;

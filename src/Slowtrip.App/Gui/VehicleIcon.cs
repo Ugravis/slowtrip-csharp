@@ -106,6 +106,15 @@ public static class VehicleIcon
                 pen.Ellipse(0.61f, 0.73f, 0.07f, 0.07f, Hub);
                 pen.Ellipse(0.83f, 0.69f, 0.09f, 0.09f, Hub);
                 break;
+            case VehicleCategory.Articulated: // A cab and a hood behind a low frame, on large wheels.
+                pen.Quad(0.40f, 0.06f, 0.66f, 0.06f, 0.66f, 0.46f, 0.38f, 0.46f, 0xF2B632);
+                pen.Quad(0.43f, 0.11f, 0.62f, 0.11f, 0.62f, 0.40f, 0.42f, 0.40f, Glass);
+                pen.Quad(0.64f, 0.30f, 0.97f, 0.34f, 0.99f, 0.62f, 0.40f, 0.62f, 0xD79A1E);
+                pen.Quad(0.20f, 0.30f, 0.32f, 0.30f, 0.36f, 0.64f, 0.08f, 0.64f, 0xF2B632);
+                pen.Line(0.30f, 0.62f, 0.50f, 0.62f, 0.08f, Frame); // The hinge.
+                Wheel(pen, 0.23f, 0.70f, 0.20f);
+                Wheel(pen, 0.77f, 0.70f, 0.20f);
+                break;
             default:
                 pen.Quad(0.22f, 0.32f, 0.99f, 0.32f, 0.99f, 0.62f, 0.22f, 0.62f, 0xB98246);
                 pen.Quad(0.22f, 0.32f, 0.99f, 0.32f, 0.99f, 0.39f, 0.22f, 0.39f, 0xD9A566);

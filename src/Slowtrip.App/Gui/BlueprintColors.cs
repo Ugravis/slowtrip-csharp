@@ -51,7 +51,7 @@ public static class BlueprintColors
         BlueprintPartKind.TransferCase or BlueprintPartKind.Differential => new(0.25f, 0.60f, 1f),
         BlueprintPartKind.FuelTank or BlueprintPartKind.FuelFiller => new(1f, 0.52f, 0.20f),
         BlueprintPartKind.Hitch or BlueprintPartKind.Coupler => new(1f, 0.58f, 0.36f),
-        BlueprintPartKind.Drawbar => new(0.62f, 0.70f, 0.82f),
+        BlueprintPartKind.Drawbar or BlueprintPartKind.HingedFrame => new(0.62f, 0.70f, 0.82f),
         BlueprintPartKind.LandingLegs => new(0.95f, 0.50f, 0.55f),
         BlueprintPartKind.Ramp => new(1f, 0.82f, 0.45f),
         BlueprintPartKind.Chain => new(0.25f, 0.60f, 1f),
@@ -71,15 +71,15 @@ public static class BlueprintColors
 
     /// <summary>Holds other parts: never hides them.</summary>
     public static bool IsShell(BlueprintPartKind kind) =>
-        kind is BlueprintPartKind.Body or BlueprintPartKind.Cab or BlueprintPartKind.Door or BlueprintPartKind.EngineBay or BlueprintPartKind.Cargo or BlueprintPartKind.Tipper;
+        kind is BlueprintPartKind.Body or BlueprintPartKind.Cab or BlueprintPartKind.Door or BlueprintPartKind.EngineBay or BlueprintPartKind.Cargo or BlueprintPartKind.Tipper or BlueprintPartKind.HingedBody;
 
     /// <summary>Large boxes stay clear, so that what is inside shows.</summary>
     public static float FaceOpacity(BlueprintPartKind kind) => kind switch
     {
-        BlueprintPartKind.Body or BlueprintPartKind.Cab or BlueprintPartKind.Turret or BlueprintPartKind.Tipper => 0.035f,
+        BlueprintPartKind.Body or BlueprintPartKind.Cab or BlueprintPartKind.Turret or BlueprintPartKind.Tipper or BlueprintPartKind.HingedBody => 0.035f,
         BlueprintPartKind.EngineBay or BlueprintPartKind.Cargo => 0.02f,
         BlueprintPartKind.Wheel or BlueprintPartKind.TrackWheel or BlueprintPartKind.Tire or BlueprintPartKind.Track => 0.05f,
-        BlueprintPartKind.Frame or BlueprintPartKind.Drawbar or BlueprintPartKind.Fork or BlueprintPartKind.Handlebar or BlueprintPartKind.Cranks or BlueprintPartKind.Chain => 0.10f,
+        BlueprintPartKind.Frame or BlueprintPartKind.HingedFrame or BlueprintPartKind.Drawbar or BlueprintPartKind.Fork or BlueprintPartKind.Handlebar or BlueprintPartKind.Cranks or BlueprintPartKind.Chain => 0.10f,
         BlueprintPartKind.Deck => 0.04f,
         BlueprintPartKind.Ramp => 0.10f,
         BlueprintPartKind.CenterOfMass => 0.45f,
