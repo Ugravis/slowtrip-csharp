@@ -217,6 +217,11 @@ internal static unsafe class BlueprintList
             Box(box.Forward, box.Length, box.Bottom, box.Top);
         }
 
+        if (d.Tipper is { Bed: var bed })
+        {
+            Box(bed.Forward, bed.Length, bed.Bottom, bed.Top);
+        }
+
         if (d.Tracks != null)
         {
             Belt();

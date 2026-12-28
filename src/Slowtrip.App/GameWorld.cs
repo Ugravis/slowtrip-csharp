@@ -117,6 +117,11 @@ public sealed unsafe partial class GameWorld : IDisposable
             ToggleRamps();
         }
 
+        if (options.StartTipped)
+        {
+            ActiveVehicle.Tipper?.Raise(1f);
+        }
+
         if (options.StartAtCargo)
         {
             StartAtCargo();
@@ -189,7 +194,7 @@ public sealed unsafe partial class GameWorld : IDisposable
     {
         if (_cameraMode == CameraMode.Player)
         {
-            _player.ReadInput(keyboardFree && !_exchange.IsOpen);
+            _player.ReadInput(keyboardFree && !_exchange.IsOpen, clicksFree: !_quickMenu.IsOpen && !_exchange.IsOpen);
         }
         else
         {

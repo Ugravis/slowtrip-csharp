@@ -91,7 +91,7 @@ public static class ConditionHud
     }
 
     /// <summary>A name on the left, its value on the right: white with the value in bold, or all dim.</summary>
-    private static void Row(ReadOnlySpan<byte> label, ReadOnlySpan<byte> value, bool dim)
+    internal static void Row(ReadOnlySpan<byte> label, ReadOnlySpan<byte> value, bool dim)
     {
         var right = ImGui.GetCursorPosX() + UiTheme.Scaled(UiTheme.HudPanelWidth);
         ImGui.PushStyleColor(ImGuiCol.Text, dim ? UiTheme.TextDim : Vector4.One);

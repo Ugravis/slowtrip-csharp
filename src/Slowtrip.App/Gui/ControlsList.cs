@@ -69,6 +69,9 @@ public static unsafe class ControlsList
                 Row(Key(keys, SDL_Scancode.SDL_SCANCODE_Q), TextId.HudTurretLock);
                 Row(Key(keys, SDL_Scancode.SDL_SCANCODE_Q), TextId.HudWorkMode);
                 Row(TurretKeys(keys), TextId.ControlSwing);
+                Group(TextId.HudTipper);
+                Row(UiText.Text(TextId.KeyLeftClick), TextId.ControlTipUp);
+                Row(UiText.Text(TextId.KeyRightClick), TextId.ControlTipDown);
                 Group(TextId.GroupWinch);
                 Row(Key(keys, SDL_Scancode.SDL_SCANCODE_T), TextId.ControlWinch);
                 Row(Join(keys, "Shift"u8, "|&|"u8, SDL_Scancode.SDL_SCANCODE_T), TextId.ControlWinchSelect);
