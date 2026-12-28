@@ -490,6 +490,10 @@ public class ArticulationTests
         Run(5f);
         Assert.Equal(StrapVerdict.Ready, fleet.ToggleStraps(deck));
         Assert.Same(deck, loader.StrappedTo);
+        Assert.Equal(4, deck.Straps.Count);
+        var axle = deck.Body.Position.Z + deck.Straps[0].Load.Z; // Two on the folded front frame, ahead of the hinge, two behind.
+        Assert.InRange(axle, loader.Body.Position.Z - 2f, loader.Body.Position.Z - 1f);
+        Assert.True(deck.Body.Position.Z + deck.Straps[2].Load.Z > loader.Body.Position.Z + 2f);
         Run(1f);
         Assert.Equal(12f * Degrees, loader.Articulation!.Angle, 0.5f * Degrees);
         fleet.ToggleStraps(deck);

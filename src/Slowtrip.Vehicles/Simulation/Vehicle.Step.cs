@@ -57,6 +57,7 @@ public sealed partial class Vehicle
             return;
         }
 
+        StepBogieTracks(dt);
         UpdatePressure(dt);
         if (IsTrailer)
         {
@@ -91,6 +92,7 @@ public sealed partial class Vehicle
         if (_hingedBody is { IsActive: false })
         {
             _hingedBody.Wake(); // Both or none: asleep, it would miss the forces of this step.
+            _knuckle?.Wake();
         }
 
         var position = Body.Position;
@@ -118,13 +120,18 @@ public sealed partial class Vehicle
                 _tires[i].Height = float.NegativeInfinity;
             }
 
-            if (_suspensions[_layout[i].Axle].Kind != SuspensionKind.OscillatingAxle)
+            var axle = _layout[i].Axle;
+            switch (_suspensions[axle].Kind)
             {
-                settling |= BalanceTire(i, dt);
-            }
-            else if (i % 2 == 1)
-            {
-                settling |= BalanceSwing(i - 1, dt); // Both wheels at once.
+                case SuspensionKind.OscillatingAxle: // Both wheels at once, those of a bogie too.
+                    settling |= i % 2 == 1 && BalanceSwing(i - 1, i, _suspensions[axle].SwingTravel(_axles[axle].Track), dt);
+                    break;
+                case SuspensionKind.WheelBogie:
+                    settling |= _bogiePartner[axle] < axle && BalanceSwing(i - 2, i, _suspensions[axle].SwingTravel(Definition.BogieSpan(axle)), dt);
+                    break;
+                default:
+                    settling |= BalanceTire(i, dt);
+                    break;
             }
 
             if (IsCycle)
@@ -187,6 +194,10 @@ public sealed partial class Vehicle
         {
             torque = PedalDrive.Step(ref _pedals, pedals, Throttle, Sprinting, meanOmega, dt) - PushBack(meanOmega);
         }
+        else if (IsHydrostatic && !IsTracked)
+        {
+            torque = HydrostaticTorque(meanOmega, dt, out reflected);
+        }
         else if (!IsTrailer && !IsTracked)
         {
             UpdateLaunch(dt);
@@ -217,7 +228,11 @@ public sealed partial class Vehicle
         else
         {
             var locked = _driveline.DiffLocked;
-            Driveline.Solve(_spins, _axleDriven, locked, locked || _driveline.FourWheelDrive, torque, reflected, meanOmega, dt, _spinOmega, _spinTorque);
+            Driveline.Solve(_spins, _axleDriven, locked, locked || _driveline.FourWheelDrive || IsHydrostatic, torque, reflected, meanOmega, dt, _spinOmega, _spinTorque);
+            if (IsHydrostatic)
+            {
+                MeasureHydrostatic();
+            }
         }
 
         for (var i = 0; IsTracked && i < _wheels.Length; i++)
@@ -307,7 +322,7 @@ public sealed partial class Vehicle
 
     private bool WantsToMove() =>
         Controls.Drive != 0f || WorkLoad > 0f || (Assist.Active ? _steer != SteerTarget : Controls.Steer != 0f || _steer != 0f) || (EngineRunning && !HandbrakeEngaged)
-        || TirePressure != _tirePressureTarget || EngineSettling || Trailer is { Body.IsActive: true } || TowedBy is { Body.IsActive: true }
+        || BogieTracks is { Moving: true } || TirePressure != _tirePressureTarget || EngineSettling || Trailer is { Body.IsActive: true } || TowedBy is { Body.IsActive: true }
         || TowBar?.Other(this) is { Body.IsActive: true };
 
     /// <summary>The engine is still coming down to idle, or to a stop: a sleeping vehicle would freeze its speed there.</summary>
@@ -373,7 +388,7 @@ public sealed partial class Vehicle
     /// <summary>Grip of wheel <paramref name="i"/> on its ground, launch included.</summary>
     private TireGrip Grip(int i)
     {
-        var grip = _grip[(int)_wheels[i].Surface];
+        var grip = (RollsOnTracks(_layout[i].Axle) ? _trackGrip : _grip)[(int)_wheels[i].Surface];
         if (_drift > 0f && !_axles[_layout[i].Axle].FrontSteered)
         {
             grip = grip with { Friction = grip.Friction * float.Lerp(1f, Definition.Handling.DriftGrip, _drift) };
@@ -387,7 +402,7 @@ public sealed partial class Vehicle
     /// <summary>Automatic gearbox driving: one axis is throttle or brake depending on gear and motion.</summary>
     private void UpdateDriver(float dt)
     {
-        var drive = Controls.Drive;
+        var drive = BogieTracks is { Moving: true } ? 0f : Controls.Drive; // Standing, until its tracks are on or off.
         float throttle = 0f, brake = 0f;
         var emergency = HandbrakeEngaged && MathF.Abs(ForwardSpeed) > EmergencyFrom;
         _emergencyBlend = Approach(_emergencyBlend, emergency ? 1f : 0f, dt / EmergencyRise);
@@ -481,8 +496,9 @@ public sealed partial class Vehicle
             return IsTracked ? BeltCoastDecel / FullBraking : 0f;
         }
 
-        var (most, gain, still) = IsTracked ? (BeltHoldBrake, BeltCoastGain, BeltStoppedSpeed) : (HoldBrake, CoastGain, StoppedSpeed);
-        _coastSpeed = MathF.Max(MathF.Min(_coastSpeed, speed) - ((IsTracked ? BeltCoastDecel : CoastDecel) * dt), 0f);
+        var firm = IsTracked || IsHydrostatic; // Nothing of these rolls on by itself.
+        var (most, gain, still) = firm ? (BeltHoldBrake, BeltCoastGain, BeltStoppedSpeed) : (HoldBrake, CoastGain, StoppedSpeed);
+        _coastSpeed = MathF.Max(MathF.Min(_coastSpeed, speed) - ((firm ? BeltCoastDecel : CoastDecel) * dt), 0f);
         _holdBlend = speed < still ? MathF.Min(_holdBlend + (dt / HoldRise), 1f) : _holdBlend;
         return MathF.Max(MathF.Min((speed - _coastSpeed) * gain, most), _holdBlend * most);
     }
@@ -599,6 +615,11 @@ public sealed partial class Vehicle
     {
         var axle = _axles[axleIndex];
         var s = _suspensions[axleIndex];
+        if (s.Kind == SuspensionKind.WheelBogie)
+        {
+            return _bogiePartner[axleIndex] > axleIndex ? SolveWheelBogie(world, axleIndex, position, rotation, up, dt) : 0; // The second one goes with the first.
+        }
+
         ref var left = ref _wheels[axleIndex * 2];
         ref var right = ref _wheels[(axleIndex * 2) + 1];
         var rawLeft = left.Compression; // May exceed travel (bump stop) or be -inf (no ground).
@@ -643,7 +664,7 @@ public sealed partial class Vehicle
             var sideLoad = 2f * axle.Wheel.Radius / axle.Track * _axleSideForce[axleIndex];
             if (swings)
             {
-                antiRoll = Suspension.SwingStop(_swingStopped[axleIndex], _swingHold[axleIndex] - sideLoad, ratio, left.InContact, right.InContact);
+                antiRoll = Suspension.SwingStop(_swingStopped[axleIndex * 2], _swingHold[axleIndex * 2] - sideLoad, ratio, left.InContact, right.InContact);
             }
 
             if (left.InContact || right.InContact)
@@ -723,7 +744,7 @@ public sealed partial class Vehicle
     }
 
     /// <summary>
-    /// Where the wheels of an oscillating axle hang, and which of them the ground reaches: first the one on the higher ground, then the other, as low as
+    /// Where the two wheels of a beam that rocks hang, <paramref name="track"/> apart, and which of them the ground reaches: first the one on the higher ground, then the other, as low as
     /// the beam rocking over that one lets it.
     /// </summary>
     private static void HangSwing(SuspensionDefinition s, float track, ref WheelState left, ref WheelState right, float dt, out float hangLeft, out float hangRight)
@@ -783,6 +804,7 @@ public sealed partial class Vehicle
         ref readonly var w = ref _wheels[i];
         var axle = _axles[_layout[i].Axle];
         var inertia = IsTracked ? 2f * Definition.Tracks!.BeltMass / _wheels.Length : axle.Wheel.Inertia;
+        inertia += RollsOnTracks(_layout[i].Axle) ? BogieTracks!.Definition.PairMass * 0.25f * axle.Wheel.Radius * axle.Wheel.Radius : 0f; // A quarter of a pair goes with each wheel.
         var brake = (MathF.Max(Brake, _emergencyBlend * EmergencyBrake) * axle.BrakeTorque) + (HandbrakeEngaged ? axle.HandbrakeTorque : 0f);
         brake = MathF.Max(brake, _parkHold * MathF.Max(w.Load, 0f) * axle.Wheel.Radius);
         brake += Assist.Active ? Definition.TowDrag * MathF.Max(w.Load, 0f) * axle.Wheel.Radius : 0f;
@@ -817,7 +839,7 @@ public sealed partial class Vehicle
             Inertia = inertia,
             Radius = IsTracked ? 1f : axle.Wheel.Radius - w.TireDeflection, // Rolls on its squashed radius. A belt: see TrackDrive.
             SideMass = sideMass,
-            SideGrip = IsTracked ? BeltSideGrip : 1f,
+            SideGrip = IsTracked ? BeltSideGrip : BogieSideGrip(_layout[i].Axle),
             MostPatchDamping = shared ? sideMass / dt : 0f,
         };
         _spins[i] = TireModel.GroundSpin(w, _tireInputs[i], Grip(i));

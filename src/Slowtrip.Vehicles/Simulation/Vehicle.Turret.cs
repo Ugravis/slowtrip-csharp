@@ -29,7 +29,7 @@ public sealed partial class Vehicle
     /// </summary>
     public void InterpolateBodywork(float alpha, out Vector3 position, out Quaternion rotation)
     {
-        InterpolateBody(alpha, out position, out rotation);
+        InterpolatePlate(alpha, out position, out rotation);
         if (Turret is not { Definition.CarriesBody: true } turret)
         {
             return;
@@ -41,8 +41,27 @@ public sealed partial class Vehicle
         rotation = Quaternion.Normalize(rotation * turn);
     }
 
+    /// <summary>The same for the plate under the ring its cab turns on (<see cref="LevelingDefinition"/>): kept level, it does not turn. That of the vehicle without one.</summary>
+    public void InterpolatePlate(float alpha, out Vector3 position, out Quaternion rotation)
+    {
+        InterpolateBody(alpha, out position, out rotation);
+        if (CabLeveling is { } leveling)
+        {
+            var level = leveling.Interpolate(alpha);
+            var pivot = leveling.Definition.Pivot;
+            position += Vector3.Transform(pivot - Vector3.Transform(pivot, level), rotation);
+            rotation = Quaternion.Normalize(rotation * level);
+        }
+    }
+
+    /// <summary>What keeps its cab level; null for a vehicle without.</summary>
+    public CabLeveling? CabLeveling { get; private set; }
+
+    /// <summary>What a turret carries shows somewhere else at each frame.</summary>
+    public bool BodyworkMoving => Turret is { Moving: true } || CabLeveling is { Moving: true };
+
     /// <summary>Centre of mass without goods: that of a body on its undercarriage turns with it, that of a tipping bed goes up with it.</summary>
-    private Vector3 EmptyCenterOfMass => Turret is { Definition.CarriesBody: true } turret
+    private Vector3 EmptyCenterOfMass => Turret is { Definition.CarriesBody: true } turret && IsTracked // A cab alone weighs too little.
         ? Vector3.Transform(Definition.Chassis.CenterOfMass, turret.Turn(turret.Angle))
         : Definition.Chassis.CenterOfMass + BedShift;
 
@@ -63,15 +82,17 @@ public sealed partial class Vehicle
         }
 
         Turret = new Turret(definition);
+        CabLeveling = definition.Leveling != null ? new CabLeveling(definition.Leveling) : null;
         _turretWorld = world;
         _straightColliders = [.. _colliders];
         _turns = new bool[_colliders.Length];
         _turretProbes = new BoxProbe?[_colliders.Length];
         var hull = Definition.Hull is { } h ? (h.Bottom + h.Top) * 0.5f : float.NaN;
+        var carried = IsTracked ? _colliders.Length : 2 + Definition.Chassis.Boxes.Length; // The lower body, the cab and their boxes: the undercarriage comes after.
         for (var i = 0; i < _colliders.Length; i++)
         {
             var isHull = _colliders[i].Center is { X: 0f } at && MathF.Abs(at.Y - hull) < 1e-4f;
-            _turns[i] = definition.CarriesBody ? !isHull : i >= _colliders.Length - boxes;
+            _turns[i] = definition.CarriesBody ? !isHull && i < carried : i >= _colliders.Length - boxes;
             _turretProbes[i] = _turns[i] ? world.CreateBoxProbe(Vector3.Max(_colliders[i].HalfExtents - new Vector3(ProbeShrink), new Vector3(0.01f))) : null;
         }
 
@@ -88,7 +109,7 @@ public sealed partial class Vehicle
             if (_turns[i])
             {
                 var box = Turned(i, turn);
-                if (_turretWorld!.Overlaps(_turretProbes[i]!, Body.Position + Vector3.Transform(box.Center, Body.Rotation), Body.Rotation * box.Rotation, Body, StrappedTo?.Body))
+                if (_turretWorld!.Overlaps(_turretProbes[i]!, Body.Position + Vector3.Transform(box.Center, Body.Rotation), Body.Rotation * box.Rotation, Body, _hingedBody ?? StrappedTo?.Body))
                 {
                     return true;
                 }
@@ -125,10 +146,31 @@ public sealed partial class Vehicle
             turret.Step(view, swing, _turretClear!, dt);
         }
 
+        StepLeveling(dt);
+
         if (!turret.Moving && turret.Angle != _turretSettled)
         {
             SettleTurret();
         }
+    }
+
+    private void StepLeveling(float dt)
+    {
+        if (CabLeveling is not { } leveling)
+        {
+            return;
+        }
+
+        if (Frozen)
+        {
+            leveling.Settle();
+            return;
+        }
+
+        var facing = Body.Rotation;
+        var pitch = MathF.Asin(Math.Clamp(Vector3.Transform(-Vector3.UnitZ, facing).Y, -1f, 1f));
+        var roll = MathF.Asin(Math.Clamp(Vector3.Transform(Vector3.UnitX, facing).Y, -1f, 1f));
+        leveling.Step(pitch, roll, EngineRunning, dt);
     }
 
     /// <summary>Allocates: once each time it comes to rest.</summary>
@@ -148,7 +190,7 @@ public sealed partial class Vehicle
         if (StrappedTo == null) // Else its carrier has its boxes.
         {
             RefreshColliders();
-            _loadsChanged |= Definition.Turret!.CarriesBody; // Weighed again.
+            _loadsChanged |= Definition.Turret!.CarriesBody && IsTracked; // Weighed again.
         }
     }
 }

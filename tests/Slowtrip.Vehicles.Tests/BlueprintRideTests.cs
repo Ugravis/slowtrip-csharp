@@ -144,7 +144,9 @@ public class BlueprintRideTests(ITestOutputHelper output)
         var ride = new BlueprintRide(blueprint);
         var parts = blueprint.Parts.ToArray();
         var steering = Array.FindIndex(parts, p => p.Kind == BlueprintPartKind.SteeringWheel);
-        var front = Array.FindIndex(parts, p => p.Kind == BlueprintPartKind.Wheel);
+        var hinge = blueprint.Definition.Articulation;
+        var behind = hinge is { HingedAhead: false }; // It is the rear frame that turns under the other one, and the other way.
+        var front = behind ? Array.FindLastIndex(parts, p => p.Kind == BlueprintPartKind.Wheel) : Array.FindIndex(parts, p => p.Kind == BlueprintPartKind.Wheel);
         var most = 0f;
         var last = 0f;
         while (ride.Laps < 2)
@@ -158,7 +160,7 @@ public class BlueprintRideTests(ITestOutputHelper output)
             if (MathF.Abs(last) > 0.02f)
             {
                 var ahead = Vector3.TransformNormal(-Vector3.UnitZ, ride.Parts[front]) - Vector3.TransformNormal(-Vector3.UnitZ, ride.Body);
-                Assert.Equal(MathF.Sign(last), MathF.Sign(ahead.X)); // Right is +X.
+                Assert.Equal(MathF.Sign(last) * (behind ? -1 : 1), MathF.Sign(ahead.X)); // Right is +X.
             }
         }
 

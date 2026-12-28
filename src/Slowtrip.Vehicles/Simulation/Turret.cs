@@ -18,13 +18,18 @@ public sealed class Turret(TurretDefinition definition)
 
     public TurretDefinition Definition { get; } = definition;
 
+    /// <summary>All the way round.</summary>
+    private bool Turns => Definition.MaxAngle >= 180f;
+
+    private float Most => Definition.MaxAngle * (MathF.PI / 180f);
+
     /// <summary>Within half a turn either way.</summary>
     public float Angle { get; private set; }
 
     public bool Moving => _rate != 0f || _previous != Angle;
 
     /// <summary><see cref="TurretMode.View"/>: held where it is on the vehicle.</summary>
-    public bool Locked { get; private set; }
+    public bool Locked { get; private set; } = definition.LockedAtFirst;
 
     /// <summary><see cref="TurretMode.Work"/>: the keys turn it.</summary>
     public bool Working { get; private set; }
@@ -53,7 +58,7 @@ public sealed class Turret(TurretDefinition definition)
     public void Reset()
     {
         Leave();
-        Locked = false;
+        Locked = Definition.LockedAtFirst;
         Angle = _previous = 0f;
     }
 
@@ -67,9 +72,11 @@ public sealed class Turret(TurretDefinition definition)
         var fastest = Definition.Rate * (MathF.PI / 180f);
         var push = Definition.Acceleration * (MathF.PI / 180f);
         var angle = Angle;
-        if (Definition.Mode == TurretMode.View && !Locked && view is { } at)
+        var aim = Definition.Mode == TurretMode.View && !Locked ? view : null;
+        if (aim is { } at)
         {
-            var target = angle + MathF.IEEERemainder(at - angle, MathF.Tau); // The short way round.
+            var target = Turns ? angle + MathF.IEEERemainder(at - angle, MathF.Tau) // The short way round.
+                : Math.Clamp(MathF.IEEERemainder(at, MathF.Tau), -Most, Most);
             SwingMotion.Drive(ref angle, ref _rate, target, fastest, push, Near, dt);
         }
         else
@@ -77,6 +84,11 @@ public sealed class Turret(TurretDefinition definition)
             var wanted = Working ? Math.Clamp(swing, -1f, 1f) * fastest : 0f;
             _rate += Math.Clamp(wanted - _rate, -push * dt, push * dt);
             angle += _rate * dt;
+            if (!Turns && MathF.Abs(angle) > Most)
+            {
+                angle = MathF.CopySign(Most, angle);
+                _rate = 0f;
+            }
         }
 
         if (angle == Angle)

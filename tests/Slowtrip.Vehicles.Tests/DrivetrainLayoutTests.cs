@@ -11,7 +11,7 @@ public class DrivetrainLayoutTests
     private const float Rail = 0.11f; // Height of the frame's rails.
 
     public static TheoryData<string> Models =>
-        ["pickup_ifs", "pickup_hd_ifs_leaf", "pickup_hd_coil_leaf", "loader_articulated", "truck_6x6", "military_10x10", "tractor_4x2", "tractor_6x4", "tractor_low", "rigid_6x4", "suv_compact", "race_gt3", "van_cargo", "van_camper_4x4"];
+        ["pickup_ifs", "pickup_hd_ifs_leaf", "pickup_hd_coil_leaf", "loader_articulated", "harvester_8w", "forwarder_8w", "truck_6x6", "military_10x10", "tractor_4x2", "tractor_6x4", "tractor_low", "rigid_6x4", "suv_compact", "race_gt3", "van_cargo", "van_camper_4x4"];
 
     /// <summary>Wheels at ride height, as definitions give it.</summary>
     private static WheelPose[] AtRide(VehicleDefinition d)
@@ -143,6 +143,29 @@ public class DrivetrainLayoutTests
             }
 
             Assert.True(MathF.Max(shaft.Start.Y, shaft.End.Y) + shaft.Radius < d.FrameTop - Rail, $"{id}: propshaft {a} through the crossmembers");
+        }
+    }
+
+    /// <summary>Every shaft has its own way: none lies in another.</summary>
+    [Theory]
+    [MemberData(nameof(Models))]
+    public void Shafts_NeverRunInOneAnother(string id)
+    {
+        var d = TestWorld.Load(id);
+        var shafts = Array.FindAll(Shafts(d, new DrivetrainLayout(d)), s => s.Radius > 0f);
+        for (var i = 0; i < shafts.Length; i++)
+        {
+            for (var j = i + 1; j < shafts.Length; j++)
+            {
+                for (var k = 1; k < 10; k++)
+                {
+                    var p = Vector3.Lerp(shafts[i].Start, shafts[i].End, k / 10f);
+                    var along = shafts[j].End - shafts[j].Start;
+                    var t = Math.Clamp(Vector3.Dot(p - shafts[j].Start, along) / along.LengthSquared(), 0f, 1f);
+                    var gap = Vector3.Distance(p, shafts[j].Start + (along * t));
+                    Assert.True(gap > shafts[j].Radius * 0.5f, $"{id}: shafts {i} and {j} are {gap} m apart");
+                }
+            }
         }
     }
 
@@ -292,4 +315,32 @@ public class DrivetrainLayoutTests
             }
         });
     }
+
+    /// <summary>All-wheel drive off, a shaft that only passes the power on to a driven axle still carries it.</summary>
+    [Theory]
+    [MemberData(nameof(Models))]
+    public void Power_GoesAllTheWayToTheDrivenAxles(string model)
+    {
+        var d = TestWorld.Load(model);
+        if (d.Trailer != null || d.Tracks != null || d.Cycle != null)
+        {
+            return;
+        }
+
+        var layout = new DrivetrainLayout(d);
+        for (var a = 0; a < d.Axles.Length; a++)
+        {
+            for (var from = a; d.Axles[a].Driven && from >= 0; from = layout.SourceOf(from))
+            {
+                Assert.True(layout.TurnsWith(from, fourWheel: false) >= 0, $"shaft {from}, on the way to axle {a}");
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("loader_articulated", false)]
+    [InlineData("harvester_8w", false)]
+    [InlineData("forwarder_8w", true)]
+    public void HingeShaft_WithoutAllWheelDrive_TurnsOnlyIfTheDrivenAxleIsPastIt(string model, bool turns) =>
+        Assert.Equal(turns, new DrivetrainLayout(TestWorld.Load(model)) is var layout && layout.TurnsWith(layout.HingeShaft, fourWheel: false) >= 0);
 }

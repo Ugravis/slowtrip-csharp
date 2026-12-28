@@ -90,6 +90,8 @@ public sealed class RideBody
             case BlueprintPartKind.SteeringWheel:
                 return Matrix4x4.CreateTranslation(-part.Center) * Matrix4x4.CreateFromAxisAngle(_steeringAxis, -steering * d.Driver.Wheel.LockAngle * Rad)
                     * Matrix4x4.CreateTranslation(part.Center);
+            case BlueprintPartKind.HalfShaft when d.Axles[part.Index / 2].Suspension.Kind == SuspensionKind.WheelBogie: // In a case bolted to the frame.
+                return Matrix4x4.Identity;
             case BlueprintPartKind.HalfShaft:
                 if (d.Axles[part.Index / 2].Suspension.IsBeam)
                 {
@@ -99,6 +101,9 @@ public sealed class RideBody
                 var shaft = Blueprint.Shafts[Blueprint.Layout.HalfShaft(part.Index)];
                 var (inner, outer) = MathF.Abs(shaft.Start.X) < MathF.Abs(shaft.End.X) ? (shaft.Start, shaft.End) : (shaft.End, shaft.Start);
                 return Matrix4x4.CreateRotationZ(MathF.Atan(Lifts[part.Index] / (outer.X - inner.X)), inner);
+            case BlueprintPartKind.Suspension when d.Axles[part.Index].Suspension.Kind == SuspensionKind.WheelBogie: // Both beams are one part: they rock by the mean of theirs.
+                var beam = d.BogiePartner(part.Index);
+                return Matrix4x4.CreateRotationX(MathF.Atan2(Middle(part.Index) - Middle(beam), d.BogieSpan(part.Index)), part.Center);
             case BlueprintPartKind.AxleBeam or BlueprintPartKind.Suspension:
                 return _axles[part.Index];
             case BlueprintPartKind.Differential:

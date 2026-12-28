@@ -44,6 +44,7 @@ public static class VehicleDefinitionLoader
         ValidateHitches(d);
         ValidateAxles(d);
         ValidateTracks(d);
+        ValidateBogieTracks(d);
         ValidateTurret(d);
         ValidateTipper(d);
         ValidateArticulation(d);
@@ -323,11 +324,19 @@ public static class VehicleDefinitionLoader
             return;
         }
 
-        if (turret.Rate <= 0f || turret.Acceleration <= 0f || turret.CarriesBody != (turret.Boxes.Length == 0) || (turret.CarriesBody && (d.Tracks == null || d.HasCargo))
+        var onFrame = d.Articulation != null && d.Chassis.Undercarriage.Length > 0; // A cab alone, on the frame of a vehicle in two.
+        if (turret.Rate <= 0f || turret.Acceleration <= 0f || turret.CarriesBody != (turret.Boxes.Length == 0) || (turret.CarriesBody && ((d.Tracks == null && !onFrame) || (d.HasCargo && !d.CargoHinged)))
             || d.Trailer != null || d.Cycle != null || Array.Exists(turret.Boxes, b => b.Length <= 0f || b.Width <= 0f || b.Top <= b.Bottom)
             || (turret.Barrel is { } barrel && (barrel.Length <= 0f || barrel.Width <= 0f || barrel.Top <= barrel.Bottom)))
         {
-            throw new InvalidDataException($"{d.Id}: a turret needs a positive rate and acceleration, and either boxes of its own or carriesBody, on tracks and without cargo.");
+            throw new InvalidDataException($"{d.Id}: a turret needs a positive rate and acceleration, and either boxes of its own or carriesBody, without cargo but on a hinged frame, on tracks or on the undercarriage of an articulated vehicle.");
+        }
+
+        if (turret.MaxAngle is not (> 0f and <= 180f) || (turret.Leveling is { } leveling
+            && (!turret.CarriesBody || leveling.MaxPitch is not (> 0f and <= 30f) || leveling.MaxRoll is not (> 0f and <= 30f) || leveling.Rate <= 0f || d.Chassis.Undercarriage.Length == 0
+                || leveling.RamOffset <= 0f || leveling.RamForward == leveling.PivotForward || leveling.Base >= leveling.Plate - LevelingDefinition.PlateThickness || leveling.Plate >= d.Chassis.CollisionBottom)))
+        {
+            throw new InvalidDataException($"{d.Id}: a turret needs 0 < maxAngle <= 180; leveling is for a body it carries on an undercarriage, with a maxPitch and a maxRoll within 0..30, a positive rate and ramOffset, the rams ahead of or behind the pivot, and base < plate < collisionBottom.");
         }
     }
 
@@ -393,10 +402,17 @@ public static class VehicleDefinitionLoader
             return;
         }
 
-        if (d.Trailer != null || d.Cycle != null || d.Tracks != null || d.Turret != null || d.Tipper != null || d.Interior != null || d.HasCargo || d.Driveline.RearSteer != null
+        if (d.Trailer != null || d.Cycle != null || d.Tracks != null || d.Tipper != null || d.Interior != null || d.Driveline.RearSteer != null
             || d.Handling.DriftAngle != 0f || Array.Exists(d.Axles, a => a.MaxSteer != 0f))
         {
-            throw new InvalidDataException($"{d.Id}: an articulated vehicle steers by folding only, and is no trailer, cycle, on tracks, has no turret, tipper, interior, cargo nor drift (driftAngle 0).");
+            throw new InvalidDataException($"{d.Id}: an articulated vehicle steers by folding only, and is no trailer, cycle, on tracks, has no tipper, interior nor drift (driftAngle 0).");
+        }
+
+        if (hinge.MaxRoll is not (>= 0f and <= 30f) || (hinge.MaxRoll > 0f
+            ? hinge.RollHeight <= 0f || hinge.RollFriction < 0f || hinge.RollLock <= 0f || hinge.JointMass <= 0f
+            : hinge.RollHeight != 0f || hinge.RollFriction != 0f || hinge.RollLock != 0f || hinge.JointMass != 0f))
+        {
+            throw new InvalidDataException($"{d.Id}: an articulation that rolls (0 < maxRoll <= 30) needs a positive rollHeight, rollLock and jointMass; one that does not has none of them.");
         }
 
         var hinged = 0;
@@ -405,7 +421,7 @@ public static class VehicleDefinitionLoader
             hinged += d.IsHinged(a) ? 1 : 0;
         }
 
-        if (hinged == 0 || hinged == d.Axles.Length || hinge.Mass <= 0f || hinge.Mass >= d.Mass || hinge.CenterOfMassHeight <= 0f || hinge.MaxAngle is not (> 0f and <= 60f)
+        if (hinged == 0 || hinged == d.Axles.Length || hinge.Mass <= 0f || hinge.Mass + hinge.JointMass >= d.Mass || hinge.CenterOfMassHeight <= 0f || hinge.MaxAngle is not (> 0f and <= 60f)
             || hinge.Rate <= 0f || hinge.ReturnRate <= 0f || hinge.Acceleration <= 0f || hinge.Torque <= 0f || hinge.LowerPlate <= 0f || hinge.UpperPlate <= hinge.LowerPlate)
         {
             throw new InvalidDataException($"{d.Id}: an articulation needs an axle on each side, 0 < mass < the vehicle's, 0 < maxAngle <= 60, a positive rate, returnRate, acceleration and torque, and 0 < lowerPlate < upperPlate.");
@@ -431,17 +447,23 @@ public static class VehicleDefinitionLoader
     private static void ValidateTracks(VehicleDefinition d)
     {
         var hydrostatic = d.Powertrain.Hydrostatic;
+        var driveline = d.Driveline;
         if (d.Tracks is not { } tracks)
         {
-            if (hydrostatic != null || Array.Exists(d.Axles, a => a.Suspension.Kind is SuspensionKind.TrackBogie or SuspensionKind.Rigid || a.Suspension.Spring == SpringKind.TorsionBar))
+            if (Array.Exists(d.Axles, a => a.Suspension.Kind is SuspensionKind.TrackBogie or SuspensionKind.Rigid || a.Suspension.Spring == SpringKind.TorsionBar))
             {
-                throw new InvalidDataException($"{d.Id}: powertrain.hydrostatic, trackBogie, rigid and torsionBar need tracks.");
+                throw new InvalidDataException($"{d.Id}: trackBogie, rigid and torsionBar need tracks.");
+            }
+
+            if (hydrostatic != null && ((Array.Exists(d.Axles, a => !a.Driven) && !driveline.FourWheelDrive) || d.Powertrain.Gears.Length != 1 || d.Boost != null || d.Trailer != null || d.Cycle != null
+                || hydrostatic.Pull <= 0f || hydrostatic.StrokeTime <= 0f || hydrostatic.WorkRpm is not (> 0f and <= 1f)))
+            {
+                throw new InvalidDataException($"{d.Id}: powertrain.hydrostatic on wheels drives every axle, always or with fourWheelDrive, has one gear, no boost, a positive pull and strokeTime, and 0 < workRpm <= 1.");
             }
 
             return;
         }
 
-        var driveline = d.Driveline;
         if (d.Trailer != null || d.Cycle != null || d.Interior != null || driveline.FourWheelDrive || driveline.DiffLocks || driveline.RearSteer != null || d.Handling.DriftAngle != 0f)
         {
             throw new InvalidDataException($"{d.Id}: a vehicle on tracks is no trailer nor cycle, has no interior, fourWheelDrive, diffLocks nor rearSteer, and does not drift (driftAngle 0).");
@@ -500,10 +522,11 @@ public static class VehicleDefinitionLoader
                 throw new InvalidDataException($"{d.Id}: beam axle at {axle.Forward} m needs 0 < springTrack <= track.");
             }
 
-            if ((s.Kind == SuspensionKind.FixedAxle && s.SpringTrack != axle.Track) || (s.Kind is SuspensionKind.FixedAxle or SuspensionKind.OscillatingAxle && (s.Spring != SpringKind.Coil || s.AntiRoll != 0f))
-                || (s.Kind == SuspensionKind.OscillatingAxle ? s.Swing is not (> 0f and <= 20f) || s.SwingTravel(axle.Track) * 0.5f >= s.Travel * Suspension.BumpStopStart : s.Swing != 0f))
+            var rocks = s.Kind is SuspensionKind.OscillatingAxle or SuspensionKind.WheelBogie;
+            if ((s.Kind == SuspensionKind.FixedAxle && s.SpringTrack != axle.Track) || (s.Kind is SuspensionKind.FixedAxle || rocks) && (s.Spring != SpringKind.Coil || s.AntiRoll != 0f)
+                || (rocks ? s.Swing is not (> 0f and <= 20f) || s.SwingTravel(s.Kind == SuspensionKind.WheelBogie ? BogieSpanOf(d, axle) : axle.Track) * 0.5f >= s.Travel * Suspension.BumpStopStart : s.Swing != 0f))
             {
-                throw new InvalidDataException($"{d.Id}: the axle at {axle.Forward} m has no spring but a stiff coil and no antiRoll: fixed, its springTrack is its track; oscillating, and only then, it has a swing within 0..20 that its travel leaves room for.");
+                throw new InvalidDataException($"{d.Id}: the axle at {axle.Forward} m has no spring but a stiff coil and no antiRoll: fixed, its springTrack is its track; oscillating or on a wheelBogie, and only then, it has a swing within 0..20 that its travel leaves room for.");
             }
 
             if (s.Spring == SpringKind.Leaf && (s.LeafLength <= 0f || s.LeafWidth <= 0f))
@@ -536,10 +559,42 @@ public static class VehicleDefinitionLoader
             }
 
             var s = d.Axles[a].Suspension;
+            if (s.Kind == SuspensionKind.WheelBogie)
+            {
+                if (partner >= d.Axles.Length || d.IsHinged(a) != d.IsHinged(partner) || d.Axles[partner] with { Forward = 0f } != d.Axles[a] with { Forward = 0f } || d.Axles[a].MaxSteer != 0f)
+                {
+                    throw new InvalidDataException($"{d.Id}: wheelBogie axles come in consecutive pairs on the same frame, alike and not steered.");
+                }
+
+                continue;
+            }
+
             if (partner >= d.Axles.Length || (d.Axles.Length < 3 && d.Trailer == null) || (s.Spring != SpringKind.Leaf && d.Tracks == null) || d.Axles[partner].Suspension.SpringTrack != s.SpringTrack)
             {
                 throw new InvalidDataException($"{d.Id}: bogie axles come in consecutive pairs on the same leaf springs (same springTrack), with another axle ahead or behind unless it is a trailer.");
             }
+        }
+    }
+
+    private static float BogieSpanOf(VehicleDefinition d, AxleDefinition axle)
+    {
+        var index = Array.IndexOf(d.Axles, axle);
+        var partner = d.BogiePartner(index);
+        return partner >= 0 && partner < d.Axles.Length ? d.BogieSpan(index) : 0f;
+    }
+
+    /// <summary>Tracks go over the wheels of bogies, two by two.</summary>
+    private static void ValidateBogieTracks(VehicleDefinition d)
+    {
+        if (d.BogieTracks is { } t && (!Array.Exists(d.Axles, a => a.Suspension.Kind == SuspensionKind.WheelBogie) || t.PairMass <= 0f || t.Width <= 0f || t.Thickness is not (> 0f and <= 0.1f)
+            || t.LinkPitch <= 0f || t.FitTime <= 0f || t.MaxSpeed <= 0f || t.Rolling < 0f || t.HardGrip <= 0f || t.SoilGrip <= 0f || t.RockGrip <= 0f || t.SandGrip <= 0f))
+        {
+            throw new InvalidDataException($"{d.Id}: bogieTracks need wheelBogie axles, a positive pairMass, width, linkPitch, fitTime, maxSpeed and grips, 0 < thickness <= 0.1 and rolling >= 0.");
+        }
+
+        if (d.Chassis.Undercarriage.Length > 0 && (d.Turret is not { CarriesBody: true } || d.Tracks != null || Array.Exists(d.Chassis.Undercarriage, b => b.Length <= 0f || b.Width <= 0f || b.Bottom < 0f || b.Top <= b.Bottom)))
+        {
+            throw new InvalidDataException($"{d.Id}: chassis.undercarriage, boxes of a positive size, goes under a body that a turret carries, without tracks.");
         }
     }
 
@@ -704,6 +759,17 @@ public static class VehicleDefinitionLoader
             throw new InvalidDataException($"{d.Id}: a tank holds a liquid in bulk, its litres within its volume and maxWeight; other cargo has no litres.");
         }
 
+        if (d.CargoHinged)
+        {
+            var (from, to, half) = RoomAt(d, cargo.Forward);
+            if (cargo.Forward + (cargo.Length * 0.5f) > from + Tolerance || cargo.Forward - (cargo.Length * 0.5f) < to - Tolerance || MathF.Abs(cargo.Offset) + (cargo.Width * 0.5f) > half + Tolerance)
+            {
+                throw new InvalidDataException($"{d.Id}: the cargo box must stay within the hinged frame.");
+            }
+
+            return;
+        }
+
         if (cargo.Bottom < c.CollisionBottom || cargo.Top > c.OverallHeight + Tolerance
             || MathF.Abs(cargo.Offset) + (cargo.Width * 0.5f) > (c.Width * 0.5f) + Tolerance
             || (d.Tipper == null && MathF.Abs(cargo.Forward - c.BodyForward) + (cargo.Length * 0.5f) > (c.Length * 0.5f) + Tolerance)) // A tipping bed may reach behind.
@@ -740,8 +806,7 @@ public static class VehicleDefinitionLoader
         {
             var half = part.HalfExtents;
             if (half.X <= 0f || half.Y <= 0f || half.Z <= 0f || part.Height - half.Y <= 0f
-                || MathF.Abs(part.Offset) + half.X > d.Chassis.Width * 0.5f
-                || MathF.Abs(part.Forward - d.Chassis.BodyForward) + half.Z > d.Chassis.Length * 0.5f)
+                || !Fits(d, engine.Block.Forward, part.Offset, half.X, part.Forward, half.Z))
             {
                 throw new InvalidDataException($"{d.Id}: engine parts need positive sizes, above the ground and within the body's length and width.");
             }
@@ -766,6 +831,31 @@ public static class VehicleDefinitionLoader
         }
     }
 
+    /// <summary>Front, rear and half width of the body, or of the hinged frame when what stands <paramref name="at"/> is on it.</summary>
+    private static (float Front, float Rear, float HalfWidth) RoomAt(VehicleDefinition d, float at)
+    {
+        var c = d.Chassis;
+        if (!d.IsHingedAt(at) && c.Undercarriage.Length > 0)
+        {
+            var under = c.UndercarriageEnds;
+            return (under.Front, under.Rear, c.Undercarriage.Max(b => MathF.Abs(b.Offset) + (b.Width * 0.5f)));
+        }
+
+        if (!d.IsHingedAt(at))
+        {
+            return (c.BodyForward + (c.Length * 0.5f), c.BodyForward - (c.Length * 0.5f), c.Width * 0.5f);
+        }
+
+        var (front, rear) = d.Articulation!.Ends;
+        return (front, rear, d.Articulation.Boxes.Max(b => MathF.Abs(b.Offset) + (b.Width * 0.5f)));
+    }
+
+    private static bool Fits(VehicleDefinition d, float at, float offset, float halfWidth, float forward, float halfLength)
+    {
+        var (front, rear, half) = RoomAt(d, at);
+        return MathF.Abs(offset) + halfWidth <= half && forward + halfLength <= front && forward - halfLength >= rear;
+    }
+
     private static void ValidateFuel(VehicleDefinition d)
     {
         const float MostSpare = 1.25f; // Of the shapes' volume over the capacity.
@@ -778,9 +868,8 @@ public static class VehicleDefinitionLoader
         foreach (var tank in fuel.Tanks)
         {
             var half = tank.HalfExtents;
-            var lengthwise = MathF.Abs(tank.Forward - d.Chassis.BodyForward);
             if (half.X <= 0f || half.Y <= 0f || half.Z <= 0f || tank.Height - half.Y <= 0f
-                || MathF.Abs(tank.Offset) + half.X > d.Chassis.Width * 0.5f || lengthwise + half.Z > d.Chassis.Length * 0.5f)
+                || !Fits(d, tank.Forward, tank.Offset, half.X, tank.Forward, half.Z))
             {
                 throw new InvalidDataException($"{d.Id}: fuel tanks need positive sizes, above the ground and within the body's length and width.");
             }
@@ -803,6 +892,17 @@ public static class VehicleDefinitionLoader
         const float Half = FuelFillerDefinition.Size * 0.5f;
         var c = d.Chassis;
         var filler = d.Fuel.Filler;
+        if (d.IsHingedAt(filler.Forward) || c.Undercarriage.Length > 0)
+        {
+            if (filler.IsOnTop(c) || !Array.Exists(d.IsHingedAt(filler.Forward) ? d.Articulation!.Boxes : c.Undercarriage, b => MathF.Abs(MathF.Abs(filler.Offset - b.Offset) - (b.Width * 0.5f)) < 0.011f
+                && filler.Height - Half >= b.Bottom && filler.Height + Half <= b.Top && MathF.Abs(filler.Forward - b.Forward) + Half <= b.Length * 0.5f))
+            {
+                throw new InvalidDataException($"{d.Id}: the fuel filler goes on the side of a box of its frame.");
+            }
+
+            return;
+        }
+
         var onBody = filler.IsOnTop(c)
             ? MathF.Abs(filler.Offset) + Half <= c.Width * 0.5f
             : filler.IsOnSide(c) && filler.Height - Half >= d.BodyBottom && filler.Height + Half <= c.BeltHeight;
@@ -838,6 +938,12 @@ public static class VehicleDefinitionLoader
                 continue;
             }
 
+            if (d.IsHinged(w.Side) || d.Chassis.Undercarriage.Length > 0)
+            {
+                RequireOnEnd(d, d.IsHinged(w.Side) ? d.Articulation!.Boxes : d.Chassis.Undercarriage, w.Side, w.Position, WinchDefinition.DrumRadius, WinchDefinition.DrumHalfWidth, "winch");
+                continue;
+            }
+
             RequireOnBody(d, w.Side, w.Position, WinchDefinition.DrumRadius, WinchDefinition.DrumHalfWidth, "winch");
         }
 
@@ -845,7 +951,13 @@ public static class VehicleDefinitionLoader
         {
             if (d.IsHinged(point.Side))
             {
-                RequireOnHinged(d, point);
+                RequireOnEnd(d, d.Articulation!.Boxes, point.Side, point.Position, point.HalfSize, point.HalfSize, "tow point");
+                continue;
+            }
+
+            if (d.Chassis.Undercarriage.Length > 0)
+            {
+                RequireOnEnd(d, d.Chassis.Undercarriage, point.Side, point.Position, point.HalfSize, point.HalfSize, "tow point");
                 continue;
             }
 
@@ -853,15 +965,15 @@ public static class VehicleDefinitionLoader
         }
     }
 
-    /// <summary>Whole on the outer end of a box of the hinged frame.</summary>
-    private static void RequireOnHinged(VehicleDefinition d, TowPointDefinition point)
+    /// <summary>Whole on the outer end of a box of a frame.</summary>
+    private static void RequireOnEnd(VehicleDefinition d, BodyBoxDefinition[] boxes, VehicleSide side, Vector3 at, float halfHeight, float halfWidth, string part)
     {
         const float Tolerance = 0.006f;
-        var outwards = point.Side == VehicleSide.Front ? 1f : -1f;
-        if (!Array.Exists(d.Articulation!.Boxes, b => MathF.Abs(b.Forward + (outwards * b.Length * 0.5f) - point.Forward) < Tolerance
-            && MathF.Abs(point.Offset - b.Offset) + point.HalfSize < b.Width * 0.5f && point.Height - point.HalfSize > b.Bottom && point.Height + point.HalfSize < b.Top))
+        var outwards = side == VehicleSide.Front ? 1f : -1f;
+        if (!Array.Exists(boxes, b => MathF.Abs(b.Forward + (outwards * b.Length * 0.5f) + at.Z) < Tolerance
+            && MathF.Abs(at.X - b.Offset) + halfWidth < b.Width * 0.5f && at.Y - halfHeight > b.Bottom && at.Y + halfHeight < b.Top))
         {
-            throw new InvalidDataException($"{d.Id}: the {point.Side} tow point must stand whole on the end of a box of the hinged frame.");
+            throw new InvalidDataException($"{d.Id}: the {side} {part} must stand whole on the end of a box of its frame.");
         }
     }
 

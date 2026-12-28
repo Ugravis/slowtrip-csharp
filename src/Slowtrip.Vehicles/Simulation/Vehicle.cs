@@ -33,7 +33,7 @@ public sealed partial class Vehicle
     private readonly float[] _spinTorque;
     private readonly int[] _bogiePartner; // Per axle: the other axle of its bogie, or -1.
     private readonly float[] _bogieEnds; // Per wheel, this step: spring seat compression at the other end of its leaf pack.
-    private readonly float[] _swingHold; // Per axle, this step, oscillating ones: load of the left wheel less the right one's that a stop holds, N...
+    private readonly float[] _swingHold; // Per wheel, this step, the first one of a beam that rocks: its load less the other one's that a stop holds, N...
     private readonly bool[] _swingStopped; // ...when they are on one.
     private readonly float _fixedSteerPivot;
     private float _rearSteerBlend; // 0..1: how far the rear axles steer.
@@ -92,8 +92,8 @@ public sealed partial class Vehicle
         _axleDriven = new bool[_axles.Length];
         _bogiePartner = new int[_axles.Length];
         _bogieEnds = new float[_layout.Length];
-        _swingHold = new float[_axles.Length];
-        _swingStopped = new bool[_axles.Length];
+        _swingHold = new float[_layout.Length];
+        _swingStopped = new bool[_layout.Length];
         _fixedSteerPivot = definition.FixedSteerPivot;
         _driveline = InitialDriveline;
         _tireInputs = new TireInput[_layout.Length];
@@ -107,6 +107,7 @@ public sealed partial class Vehicle
         _spinTorque = new float[_layout.Length];
         _wheelShapes = new WheelShape[_axles.Length];
         _tirePressureTarget = TirePressure = definition.Tire.Pressure.Road;
+        SetUpBogies(world);
         UpdateGrip();
         Mass = definition.RunningMass;
         CenterOfMass = definition.Chassis.CenterOfMass;
@@ -144,6 +145,7 @@ public sealed partial class Vehicle
         desc = desc with { Boxes = [.. desc.Boxes, .. TipperBox(definition), .. turretBoxes] };
         _colliders = [.. desc.Boxes];
         _emptyInertiaBox = desc.InertiaBoxSize;
+        (_mainMass, _mainCenter) = (desc.Mass, desc.CenterOfMass);
         Body = world.CreateDynamicBody(desc, position, rotation);
         SetUpFrames(world, position, rotation);
         _walkColliders = IsTracked ? BodyAndBelts() : null;
@@ -508,7 +510,13 @@ public sealed partial class Vehicle
     public bool IsWithin(float range, Vector3 point)
     {
         var at = ToLocal(point);
-        return IsNear(_colliders[0]) || (_hingedBody != null && IsNear(_colliders[_mainBoxes]));
+        var near = IsNear(_colliders[0]) || (_hingedBody != null && IsNear(_colliders[_mainBoxes]));
+        for (var i = 0; !near && i < Definition.Chassis.Undercarriage.Length; i++)
+        {
+            near = IsNear(_colliders[2 + Definition.Chassis.Boxes.Length + i]); // The frame under a cab that turns.
+        }
+
+        return near;
 
         bool IsNear(in ColliderBox body)
         {
@@ -584,7 +592,7 @@ public sealed partial class Vehicle
         }
     }
 
-    /// <summary>Back to the initial state at a pose: frozen, parked, engine and lights off, tanks full, no goods, no damage.</summary>
+    /// <summary>Back to the initial state at a pose: frozen, parked, engine and lights off, tanks full, no goods, no damage, tracks as <see cref="TracksAtFirst"/> says.</summary>
     public void ResetState(Vector3 position, Quaternion rotation)
     {
         Controls = VehicleControls.None;
@@ -597,11 +605,13 @@ public sealed partial class Vehicle
         Boost = 0f;
         FuelRate = 0f;
         Repair();
+        FitTracks(TracksAtFirst);
         ResetCargo();
         Interior?.Reset();
         if (Turret != null)
         {
             Turret.Reset();
+            CabLeveling?.Reset();
             SettleTurret();
         }
 
@@ -709,6 +719,7 @@ public sealed partial class Vehicle
         Articulation?.Settle();
         PlaceHinged(position, rotation);
         _wheelProxyMoving = true; // Reset wakes it: the next step settles it.
+        LockRoll(false);
         ForgetHits();
         ResetTracks();
         _platformsPlaced = false;
@@ -880,6 +891,8 @@ public sealed partial class Vehicle
         {
             _grip[kind] = TireGrip.At(Definition.Tire, TirePressure, IsTracked ? SurfaceKind.Hard : (SurfaceKind)kind); // Belts grip all grounds alike, for now.
         }
+
+        UpdateTrackGrip();
     }
 
     /// <summary>Tire deflection under the static load at the current pressure, short of the rim.</summary>
@@ -912,7 +925,7 @@ public sealed partial class Vehicle
             var rimDeflection = d.Tire.RimContact * (wheel.Radius - wheel.RimFlangeRadius);
             var tireRate = MathF.Max(wheelLoad, axle.RatedLoad * gravity * 0.5f) / MathF.Max(d.Tire.RatedDeflection, 1e-3f);
             var tireDeflection = MathF.Min(wheelLoad / tireRate, rimDeflection); // The ride height is the definition's at road pressure.
-            var extraDroop = s.Kind == SuspensionKind.FixedAxle ? 0f : s.Kind == SuspensionKind.OscillatingAxle ? s.SwingTravel(axle.Track) * 0.5f : s.IsBeam ? 0.6f * s.Travel : s.Kind == SuspensionKind.TrackBogie ? Suspension.BogieDroopStop * s.Travel : 0f;
+            var extraDroop = s.Kind == SuspensionKind.FixedAxle ? 0f : s.Kind == SuspensionKind.OscillatingAxle ? s.SwingTravel(axle.Track) * 0.5f : s.Kind == SuspensionKind.WheelBogie ? s.SwingTravel(d.BogieSpan(a)) * 0.5f : s.IsBeam ? 0.6f * s.Travel : s.Kind == SuspensionKind.TrackBogie ? Suspension.BogieDroopStop * s.Travel : 0f;
             for (var side = 0; side < 2; side++)
             {
                 var sign = side == 0 ? -1f : 1f;
@@ -968,11 +981,7 @@ public sealed partial class Vehicle
     }
 
     /// <summary>Where an axle holds the body up, distance ahead of the origin: the pivot for the axles of a bogie, which share their load.</summary>
-    private static float SupportForward(VehicleDefinition d, int axle)
-    {
-        var partner = d.BogiePartner(axle);
-        return partner < 0 ? d.Axles[axle].Forward : (d.Axles[axle].Forward + d.Axles[partner].Forward) * 0.5f;
-    }
+    private static float SupportForward(VehicleDefinition d, int axle) => d.SupportForward(axle);
 
     /// <summary>What hangs under a trailer's body or sticks out ahead of it: its rails as one box, the two beams of its drawbar, and their hangers if any.</summary>
     private static ColliderBox[] TrailerFrame(VehicleDefinition d, TrailerDefinition trailer)
@@ -1046,7 +1055,7 @@ public sealed partial class Vehicle
         {
             // Between independent wheels the differential hangs from the frame: part of the body.
             var axle = d.Axles[a];
-            if (!axle.Suspension.IsBeam && d.HasDifferential(a))
+            if (!axle.Suspension.IsBeam && axle.Suspension.Kind != SuspensionKind.WheelBogie && d.HasDifferential(a))
             {
                 boxes = [.. boxes, new(new Vector3(0f, axle.Wheel.Radius + UnderbodyPart.FrameDifferentialLift, -axle.Forward), new Vector3(UnderbodyPart.FrameDifferentialRadius))];
             }
@@ -1057,6 +1066,7 @@ public sealed partial class Vehicle
             }
         }
 
+        boxes = [.. boxes, .. Array.ConvertAll(c.Undercarriage, BoxOf), .. BogieBoxes(d, hinged: false)];
         if (c.BareFrame > 0f)
         {
             var rear = body + ((c.Length - c.BareFrame) * 0.5f);
@@ -1071,6 +1081,11 @@ public sealed partial class Vehicle
         foreach (var tank in d.Fuel.Tanks)
         {
             // Hanging below the body, or beside a bare frame: hits rocks and ledges like it.
+            if (d.IsHingedAt(tank.Forward) || c.Undercarriage.Length > 0)
+            {
+                continue; // Within the boxes of its frame.
+            }
+
             if (tank.Position.Y - tank.HalfExtents.Y < bottom - 0.01f || (c.BareFrame > 0f && tank.Forward - tank.HalfExtents.Z < c.LowerForward - (c.LowerLength * 0.5f)))
             {
                 boxes = [.. boxes, new(tank.Position, tank.HalfExtents)];

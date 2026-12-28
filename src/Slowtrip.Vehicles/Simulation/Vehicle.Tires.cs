@@ -41,6 +41,7 @@ public sealed partial class Vehicle
         var tire = Definition.Tire;
         var travel = _axles[l.Axle].Suspension.Travel;
         var radius = _axles[l.Axle].Wheel.Radius;
+        var lift = TrackLift(l.Axle); // The ground is as much higher under tracks.
         var mount = position + Vector3.Transform(l.Mount + new Vector3(0f, SwingOf(i), 0f), rotation);
         var rate = Simulation.TirePressure.Stiffness(tire, l.TireRate, TirePressure);
         var contact = new TireContact
@@ -58,7 +59,7 @@ public sealed partial class Vehicle
 
         if (world.CastRay(Scope, mount, -up * l.Reach, out var ray))
         {
-            contact.Height = travel + radius - (ray.Fraction * l.Reach);
+            contact.Height = travel + radius + lift - (ray.Fraction * l.Reach);
             contact.Point = ray.Point;
             contact.Normal = ray.Normal;
             contact.Surface = ray.Surface;
@@ -80,7 +81,7 @@ public sealed partial class Vehicle
             var middle = edge.Point - (axle * Vector3.Dot(edge.Point - mount, axle)); // In the wheel's plane: a flat tread touches along a line across its width.
             var lone = 1f;
             _met[i] = middle;
-            contact.Height = travel - (edge.Fraction * sweep) + (edge.Penetration / edgeUp);
+            contact.Height = travel + lift - (edge.Fraction * sweep) + (edge.Penetration / edgeUp);
             uneven = 1f;
             var rim = l.RimDeflection / edgeUp; // Down to there the edge alone carries: its rim stop comes first.
             contact.Gap = rim;
@@ -282,28 +283,27 @@ public sealed partial class Vehicle
     private static readonly SuspensionDefinition FreeBeam = new() { Kind = SuspensionKind.OscillatingAxle, Spring = SpringKind.Coil, Stiffness = 1e-3f, Damping = 0f, Travel = 10f };
 
     /// <summary>
-    /// The same as <see cref="BalanceTire"/> for both wheels of an oscillating axle, from <paramref name="left"/>. The beam rocks freely, so each hub goes where
+    /// The same as <see cref="BalanceTire"/> for both wheels of a beam that rocks: those of an oscillating axle, or one behind the other on a bogie. It rocks freely, so each hub goes where
     /// its tire carries its share of the load, and only their middle is held by the frame. On a stop, it is one piece with the frame: both hubs go
     /// together to where the two tires push as the pin does. One solution leads to the other: at the stop they are the same.
     /// </summary>
-    private bool BalanceSwing(int left, float dt)
+    /// <param name="swing">Compression of one less that of the other when the beam is on a stop, m.</param>
+    private bool BalanceSwing(int left, int right, float swing, float dt)
     {
         const int Rounds = 5;
         const float Close = 20f; // N
         ref readonly var a = ref _tires[left];
-        ref readonly var b = ref _tires[left + 1];
+        ref readonly var b = ref _tires[right];
         ref var l = ref _wheels[left];
-        ref var r = ref _wheels[left + 1];
-        var axle = _layout[left].Axle;
-        var s = _suspensions[axle];
-        var swing = s.SwingTravel(_axles[axle].Track);
+        ref var r = ref _wheels[right];
+        var s = _suspensions[_layout[left].Axle];
         var (hubLeft, hubRight) = (a.Height, b.Height); // Nothing on them.
-        _swingHold[axle] = 0f;
+        _swingHold[left] = 0f;
         if (a.Touches && b.Touches)
         {
             var (loadLeft, loadRight) = (l.Load + l.Relief, r.Load + r.Relief);
             var load = (loadLeft + loadRight) * 0.5f; // On each side of the pin.
-            var shift = l.InContact && r.InContact && !_swingStopped[axle] ? (loadLeft - loadRight) * 0.5f : 0f; // What side forces move from one to the other.
+            var shift = l.InContact && r.InContact && !_swingStopped[left] ? (loadLeft - loadRight) * 0.5f : 0f; // What side forces move from one to the other.
             var slope = 1f + ((s.Stiffness + (s.Damping / dt)) * 0.5f * ((1f / a.Rate) + (1f / b.Rate)));
             for (var i = 0; i < Rounds; i++)
             {
@@ -322,16 +322,16 @@ public sealed partial class Vehicle
         var leftHigh = hubLeft >= hubRight;
         ref readonly var high = ref (leftHigh ? ref a : ref b);
         ref readonly var low = ref (leftHigh ? ref b : ref a);
-        _swingStopped[axle] = a.Touches && b.Touches ? MathF.Abs(hubLeft - hubRight) > swing : high.Height > swing * 0.5f; // On one wheel, the beam rocks until it stops.
-        if (_swingStopped[axle])
+        _swingStopped[left] = a.Touches && b.Touches ? MathF.Abs(hubLeft - hubRight) > swing : high.Height > swing * 0.5f; // On one wheel, the beam rocks until it stops.
+        if (_swingStopped[left])
         {
             var middle = StoppedMiddle(s, high, low, swing * 0.5f, l.SpringCompression, dt);
             var (up, down) = (middle + (swing * 0.5f), middle - (swing * 0.5f));
             (hubLeft, hubRight) = leftHigh ? (up, down) : (down, up);
-            _swingHold[axle] = (high.Force(up, dt) - low.Force(down, dt)) * (leftHigh ? 1f : -1f);
+            _swingHold[left] = (high.Force(up, dt) - low.Force(down, dt)) * (leftHigh ? 1f : -1f);
         }
 
-        return SettleOnTire(left, hubLeft, dt) | SettleOnTire(left + 1, hubRight, dt);
+        return SettleOnTire(left, hubLeft, dt) | SettleOnTire(right, hubRight, dt);
     }
 
     /// <summary>What the frame pushes down with on each side of the pin of an oscillating axle.</summary>

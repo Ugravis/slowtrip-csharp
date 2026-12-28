@@ -13,7 +13,7 @@ public class DriverPoseTests
     private const float Frame = 1f / 60f;
 
     public static TheoryData<string> Vehicles =>
-        ["suv_compact", "pickup_ifs", "pickup_hd_ifs_leaf", "pickup_hd_coil_leaf", "loader_articulated", "truck_6x6", "military_10x10", "tractor_4x2", "tractor_6x4", "tractor_low", "rigid_6x4", "race_gt3", "van_cargo", "van_camper_4x4"];
+        ["suv_compact", "pickup_ifs", "pickup_hd_ifs_leaf", "pickup_hd_coil_leaf", "loader_articulated", "harvester_8w", "forwarder_8w", "truck_6x6", "military_10x10", "tractor_4x2", "tractor_6x4", "tractor_low", "rigid_6x4", "race_gt3", "van_cargo", "van_camper_4x4"];
 
     [Theory]
     [MemberData(nameof(Vehicles))]

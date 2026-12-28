@@ -116,7 +116,24 @@ public sealed partial class VehicleBlueprint
                 BlueprintPartKind.AxleBeam or BlueprintPartKind.Suspension or BlueprintPartKind.Differential or BlueprintPartKind.Propshaft => part.Index, // The shaft up to the hinge comes after every axle.
                 _ => int.MaxValue,
             };
-            return part.Kind is BlueprintPartKind.HingedFrame or BlueprintPartKind.HingedBody || (part.Kind == BlueprintPartKind.TowPoint && d.IsHinged(d.TowPoints[part.Index].Side)) || (axle < d.Axles.Length && d.IsHinged(axle)) ? turned : Matrix4x4.Identity;
+            var along = part.Kind switch // Of what may be on either frame.
+            {
+                BlueprintPartKind.EngineBay or BlueprintPartKind.Engine or BlueprintPartKind.Radiator or BlueprintPartKind.Fan or BlueprintPartKind.Battery or BlueprintPartKind.Exhaust
+                    or BlueprintPartKind.Gearbox or BlueprintPartKind.TransferCase or BlueprintPartKind.InputShaft or BlueprintPartKind.OilTank => d.Engine.Block.Forward,
+                BlueprintPartKind.FuelTank or BlueprintPartKind.FuelFiller or BlueprintPartKind.Cargo or BlueprintPartKind.TailLamps => -part.Center.Z,
+                _ => float.NaN,
+            };
+            if (part.Kind == BlueprintPartKind.Propshaft && part.Index == Layout.HingeShaft)
+            {
+                return Layout.IsHinged(part.Index) ? turned : Matrix4x4.Identity;
+            }
+
+            return (!float.IsNaN(along) && d.IsHingedAt(along)) || part.Kind is BlueprintPartKind.HingedFrame or BlueprintPartKind.HingedBody || (part.Kind == BlueprintPartKind.TowPoint && d.IsHinged(d.TowPoints[part.Index].Side)) || (part.Kind == BlueprintPartKind.Winch && d.IsHinged(d.Winches[part.Index].Side)) || (axle < d.Axles.Length && d.IsHinged(axle)) ? turned : Matrix4x4.Identity;
+        }
+
+        if (part.Index >= hinge.Rams.Length * 2)
+        {
+            return Matrix4x4.Identity; // Under the cab.
         }
 
         var ram = hinge.Rams[part.Index / 2];

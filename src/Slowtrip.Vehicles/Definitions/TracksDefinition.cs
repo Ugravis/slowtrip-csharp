@@ -160,13 +160,13 @@ public sealed record TrackFrameDefinition
 }
 
 /// <summary>
-/// Hydrostatic transmission: a pump on the engine and a motor per belt. The speed goes from zero to its most without gears, and the push is what
+/// Hydrostatic transmission: a pump on the engine and a motor per belt, or one for all the wheels. The speed goes from zero to its most without gears, and the push is what
 /// the pressure allows, then the engine's power. The only entry of <see cref="PowertrainDefinition.Gears"/>, with the final drive, sets the
 /// top speed; low range (<see cref="DrivelineDefinition.LowRangeRatio"/>) is the motors' other displacement.
 /// </summary>
 public sealed record HydrostaticDefinition
 {
-    /// <summary>Most the two belts push with together, at the relief pressure, N. In low range if there is one.</summary>
+    /// <summary>Most the two belts, or all the wheels, push with together, at the relief pressure, N. In low range if there is one.</summary>
     public required float Pull { get; init; }
 
     /// <summary>Seconds for the pump to go from nothing to its full flow.</summary>

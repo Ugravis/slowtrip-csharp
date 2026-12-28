@@ -117,16 +117,35 @@ public static class TrackPath
     /// <param name="points">At least <see cref="MostStrapPoints"/>.</param>
     public static int StrapOver(TracksDefinition t, float ahead, float behind, Span<Vector2> points)
     {
-        const float Clear = 0.02f; // Off the cleats.
-        const int Sides = 8; // Of each wheel, as an octagon around it, flat on top.
-        Span<Vector2> corners = stackalloc Vector2[3 * Sides];
+        Span<TrackCircle> circles = stackalloc TrackCircle[MostStrapped];
         var count = 0;
         foreach (var wheel in (ReadOnlySpan<TrackWheelDefinition?>)[t.Front, t.Rear, t.Top])
         {
-            for (var i = 0; wheel != null && i < Sides; i++)
+            if (wheel != null)
+            {
+                circles[count++] = new TrackCircle(new Vector2(wheel.Forward, wheel.Height), wheel.Radius + t.BeltThickness);
+            }
+        }
+
+        return StrapOver(circles[..count], ahead, behind, points);
+    }
+
+    private const int MostStrapped = 3; // Circles under one strap.
+
+    /// <summary>The same over any wheels in line, <see cref="MostStrapped"/> at most, each as large as what the strap lies on.</summary>
+    /// <inheritdoc cref="StrapOver(TracksDefinition, float, float, Span{Vector2})"/>
+    public static int StrapOver(ReadOnlySpan<TrackCircle> circles, float ahead, float behind, Span<Vector2> points)
+    {
+        const float Clear = 0.02f; // Off the cleats.
+        const int Sides = 8; // Of each wheel, as an octagon around it, flat on top.
+        Span<Vector2> corners = stackalloc Vector2[MostStrapped * Sides];
+        var count = 0;
+        foreach (var circle in circles)
+        {
+            for (var i = 0; i < Sides; i++)
             {
                 var (sin, cos) = MathF.SinCos((i + 0.5f) * MathF.Tau / Sides);
-                corners[count++] = new Vector2(wheel.Forward, wheel.Height) + (new Vector2(cos, sin) * ((wheel.Radius + t.BeltThickness + Clear) / MathF.Cos(MathF.PI / Sides)));
+                corners[count++] = circle.Center + (new Vector2(cos, sin) * ((circle.Radius + Clear) / MathF.Cos(MathF.PI / Sides)));
             }
         }
 

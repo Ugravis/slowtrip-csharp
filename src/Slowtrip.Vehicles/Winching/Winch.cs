@@ -103,10 +103,13 @@ public sealed class Winch
     public WinchCommand Command { get; set; }
 
     /// <summary>World position of the fairlead now, as the physics has it.</summary>
-    public Vector3 Position() => Vehicle.Body.Position + Vector3.Transform(Definition.Position, Vehicle.Body.Rotation);
+    public Vector3 Position() => Body.Position + Vector3.Transform(Definition.Position, Body.Rotation);
+
+    /// <summary>What it is fitted on: either frame of an articulated vehicle.</summary>
+    private Physics.PhysicsBody Body => Vehicle.BodyAt(Definition.Side);
 
     /// <summary>Unit world direction out of the side the winch is on.</summary>
-    public Vector3 Outward() => Vector3.Transform(Definition.Side.Outward(), Vehicle.Body.Rotation);
+    public Vector3 Outward() => Vector3.Transform(Definition.Side.Outward(), Body.Rotation);
 
     /// <summary>
     /// Hooks the cable, loose. False, and nothing changes, when the target is out of reach, on the
@@ -211,7 +214,7 @@ public sealed class Winch
 
         var direction = Path.FromDirection;
         var back = Path.ToDirection;
-        var body = Vehicle.Body;
+        var body = Body;
         var other = Target.Vehicle?.BodyAt(Target.Side);
         var rate = -Vector3.Dot(body.PointVelocity(from), direction) - (other != null ? Vector3.Dot(other.PointVelocity(to), back) : 0f);
         var mass = 1f / ((1f / body.EffectiveMass(from, direction)) + (other != null ? 1f / other.EffectiveMass(to, back) : 0f));

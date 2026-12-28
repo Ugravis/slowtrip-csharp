@@ -60,11 +60,19 @@ public sealed class PhysicsJoint
     /// <summary>Another length for a rod (<see cref="PhysicsWorld.CreateRod"/>), m. A little at a time: the bodies are moved to it.</summary>
     public void SetRodLength(float length) => ((DistanceConstraint)_constraint).SetDistance(length, length);
 
-    /// <summary>Of a hinge (<see cref="PhysicsWorld.CreateHinge"/>): how far <see cref="B"/> has turned about +Y from <see cref="A"/>, rad.</summary>
+    /// <summary>Of a hinge (<see cref="PhysicsWorld.CreateHinge"/>): how far <see cref="B"/> has turned about its axis from <see cref="A"/>, rad.</summary>
     public float HingeAngle => ((HingeConstraint)_constraint).CurrentAngle;
 
     /// <summary>How fast the motor of a hinge turns <see cref="B"/>, rad/s, as hard as it can: 0 holds it.</summary>
-    public void DriveHinge(float speed) => ((HingeConstraint)_constraint).TargetAngularVelocity = speed;
+    public void DriveHinge(float speed)
+    {
+        var hinge = (HingeConstraint)_constraint;
+        hinge.MotorState = MotorState.Velocity;
+        hinge.TargetAngularVelocity = speed;
+    }
+
+    /// <summary>Its motor lets it turn: only its friction holds it.</summary>
+    public void FreeHinge() => ((HingeConstraint)_constraint).MotorState = MotorState.Off;
 
     /// <summary>Unit world direction from the end on <see cref="A"/> to the one on <see cref="B"/>.</summary>
     private Vector3 RodDirection()
