@@ -63,7 +63,7 @@ public sealed partial class Vehicle
 
             // No faster than it closes on the ground: a part that ran into the side of a rock is not put on top of it.
             var normalUp = Vector3.Dot(support.Normal, up);
-            var closing = MathF.Max(-Vector3.Dot(VelocityOver(support.Platform, support.Point), support.Normal), 0f) / normalUp;
+            var closing = MathF.Max(-Vector3.Dot(VelocityOver(BodyOf(axle), support.Platform, support.Point), support.Normal), 0f) / normalUp;
             var height = rise + (sweep * (1f - support.Fraction)) + (support.Penetration / normalUp);
             var reachable = MathF.Max(previous, rise) + ((closing + UnderbodyRecovery) * dt);
             if (height <= rise || height > reachable + (MaxStepUp * part.Radius))
@@ -100,7 +100,7 @@ public sealed partial class Vehicle
     {
         ref readonly var part = ref _underbody[i];
         var center = position + Vector3.Transform(part.Center + new Vector3(0f, part.Rise(left, right) + ObstacleClearance, 0f), rotation);
-        var velocity = Body.PointVelocity(center);
+        var velocity = BodyOf(part.Axle).PointVelocity(center);
         velocity -= up * Vector3.Dot(velocity, up);
         var speed = velocity.Length();
         if (speed < 1e-3f)
@@ -176,16 +176,18 @@ public sealed partial class Vehicle
             return;
         }
 
-        foreach (ref var c in _underbodyContacts.AsSpan())
+        for (var i = 0; i < _underbodyContacts.Length; i++)
         {
+            ref var c = ref _underbodyContacts[i];
+            var body = BodyOf(_underbody[i].Axle);
             if (c.WallNormal != Vector3.Zero)
             {
                 var target = c.WallGap > 0f ? -c.WallGap / dt : MathF.Min(-c.WallGap * WallRecovery / dt, WallRecoverySpeed);
-                var closing = target - Vector3.Dot(VelocityOver(c.WallPlatform, c.WallPoint), c.WallNormal);
+                var closing = target - Vector3.Dot(VelocityOver(body, c.WallPlatform, c.WallPoint), c.WallNormal);
                 if (closing > 0f)
                 {
-                    var impulse = closing * MassAgainst(c.WallPlatform, c.WallPoint, c.WallNormal) / touching;
-                    Body.AddForce(c.WallNormal * (impulse / dt), c.WallPoint);
+                    var impulse = closing * MassAgainst(body, c.WallPlatform, c.WallPoint, c.WallNormal) / touching;
+                    body.AddForce(c.WallNormal * (impulse / dt), c.WallPoint);
                     PushPlatform(c.WallPlatform, c.WallNormal * (-impulse / dt), c.WallPoint);
                     _rigidStop += impulse / Mass;
                 }
@@ -196,35 +198,35 @@ public sealed partial class Vehicle
                 continue;
             }
 
-            var up = Vector3.Transform(Vector3.UnitY, Body.Rotation);
+            var up = Vector3.Transform(Vector3.UnitY, body.Rotation);
             var normalUp = MathF.Max(Vector3.Dot(c.Normal, up), MinContactUp);
             var side = c.Normal - (up * normalUp);
             var lean = side.Length();
-            var velocity = VelocityOver(c.Platform, c.Point);
+            var velocity = VelocityOver(body, c.Platform, c.Point);
             c.Push = up * -c.Load;
             if (lean > 0.05f)
             {
                 side /= lean;
-                Stop(side, -Vector3.Dot(velocity, side), c.Load * lean / normalUp, ref c);
+                Stop(side, -Vector3.Dot(velocity, side), c.Load * lean / normalUp, body, ref c);
             }
 
             var slide = velocity - (c.Normal * Vector3.Dot(velocity, c.Normal));
             var speed = slide.Length();
             if (speed > 1e-4f)
             {
-                Stop(slide / -speed, speed, UnderbodyFriction * c.Load / normalUp, ref c);
+                Stop(slide / -speed, speed, UnderbodyFriction * c.Load / normalUp, body, ref c);
             }
 
             PushPlatform(c.Platform, c.Push, c.Point);
         }
 
-        void Stop(Vector3 direction, float speed, float limit, ref UnderbodyContact on)
+        void Stop(Vector3 direction, float speed, float limit, PhysicsBody body, ref UnderbodyContact on)
         {
             if (speed > 0f)
             {
                 var share = on.Platform != null ? 0.5f : 1f; // The floor pushes back: see PrepareTire.
-                var force = direction * MathF.Min(limit, share * speed * MassAgainst(on.Platform, on.Point, direction) / (touching * dt));
-                Body.AddForce(force, on.Point);
+                var force = direction * MathF.Min(limit, share * speed * MassAgainst(body, on.Platform, on.Point, direction) / (touching * dt));
+                body.AddForce(force, on.Point);
                 on.Push -= force;
             }
         }

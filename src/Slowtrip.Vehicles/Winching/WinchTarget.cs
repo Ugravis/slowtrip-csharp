@@ -44,8 +44,8 @@ public readonly record struct WinchTarget
     public static WinchTarget On(Vehicle vehicle, int towPoint) => new(vehicle, towPoint, default, vehicle.Definition.TowPoints[towPoint].Hook, 0f);
 
     /// <summary>World position now, as the physics has it.</summary>
-    public Vector3 Position() => Vehicle is { } v ? v.Body.Position + Vector3.Transform(_position, v.Body.Rotation) : _position;
+    public Vector3 Position() => Vehicle?.BodyAt(Side) is { } body ? body.Position + Vector3.Transform(_position, body.Rotation) : _position;
 
     /// <summary>World position between the last two steps, as drawn.</summary>
-    public Vector3 Position(float alpha) => Vehicle is { } v ? v.InterpolatePoint(_position, alpha) : _position;
+    public Vector3 Position(float alpha) => Vehicle is { } v ? v.InterpolatePoint(_position, Side, alpha) : _position;
 }

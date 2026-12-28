@@ -62,6 +62,11 @@ public sealed class DrivetrainMotion
 
             var shaft = (left + right) * 0.5f * final;
             Turn(a, shaft);
+            if (_layout.HingeShaft >= 0 && _layout.AxleOf(_layout.HingeShaft) == a)
+            {
+                Turn(_layout.HingeShaft, shaft);
+            }
+
             Turn(_layout.HalfShaft(a * 2), left);
             Turn(_layout.HalfShaft((a * 2) + 1), right);
             input += shaft;
@@ -88,6 +93,7 @@ public sealed class DrivetrainMotion
             return wheels[shaft - d.Axles.Length].AngularVelocity;
         }
 
+        shaft = shaft == _layout.HingeShaft ? _layout.AxleOf(shaft) : shaft;
         if (shaft < d.Axles.Length)
         {
             return (wheels[shaft * 2].AngularVelocity + wheels[(shaft * 2) + 1].AngularVelocity) * 0.5f * final;

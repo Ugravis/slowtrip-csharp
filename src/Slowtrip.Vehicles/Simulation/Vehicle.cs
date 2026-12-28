@@ -33,6 +33,8 @@ public sealed partial class Vehicle
     private readonly float[] _spinTorque;
     private readonly int[] _bogiePartner; // Per axle: the other axle of its bogie, or -1.
     private readonly float[] _bogieEnds; // Per wheel, this step: spring seat compression at the other end of its leaf pack.
+    private readonly float[] _swingHold; // Per axle, this step, oscillating ones: load of the left wheel less the right one's that a stop holds, N...
+    private readonly bool[] _swingStopped; // ...when they are on one.
     private readonly float _fixedSteerPivot;
     private float _rearSteerBlend; // 0..1: how far the rear axles steer.
     private float _tipThreshold; // Side acceleration that lifts the inner wheels of a rigid vehicle, g.
@@ -47,7 +49,7 @@ public sealed partial class Vehicle
     private float _previousSteeringPose;
     private Quaternion _rotation;
     private Quaternion _previousRotation;
-    private readonly ColliderBox[] _colliders;
+    private ColliderBox[] _colliders;
     private readonly ColliderBox[] _wheelColliders;
     private ColliderBox[] _barColliders = [];
     private int _restSnapshots; // EndStep calls since the body fell asleep, capped at 2.
@@ -90,6 +92,8 @@ public sealed partial class Vehicle
         _axleDriven = new bool[_axles.Length];
         _bogiePartner = new int[_axles.Length];
         _bogieEnds = new float[_layout.Length];
+        _swingHold = new float[_axles.Length];
+        _swingStopped = new bool[_axles.Length];
         _fixedSteerPivot = definition.FixedSteerPivot;
         _driveline = InitialDriveline;
         _tireInputs = new TireInput[_layout.Length];
@@ -135,12 +139,13 @@ public sealed partial class Vehicle
 
         _wheelColliders = WheelBoxes();
         var turretBoxes = TurretBoxes(definition);
-        var desc = BodyDesc(definition, _wheelColliders);
+        var desc = WithoutHinged(definition, BodyDesc(definition, WheelsOn(definition, _wheelColliders, hinged: false)));
         var bedCollider = desc.Boxes.Length;
         desc = desc with { Boxes = [.. desc.Boxes, .. TipperBox(definition), .. turretBoxes] };
         _colliders = [.. desc.Boxes];
         _emptyInertiaBox = desc.InertiaBoxSize;
         Body = world.CreateDynamicBody(desc, position, rotation);
+        SetUpFrames(world, position, rotation);
         _walkColliders = IsTracked ? BodyAndBelts() : null;
         SetUpTurret(world, turretBoxes.Length);
         SetUpTipper(world, bedCollider);
@@ -148,7 +153,8 @@ public sealed partial class Vehicle
         _underbodyContacts = new UnderbodyContact[_underbody.Length];
         _underbodyShapes = Array.ConvertAll(_underbody, p => world.CreateWheelShape(p.Radius, p.HalfWidth));
         _underbodyColliders = UnderbodyBoxes();
-        _wheelProxy = world.CreateWheelProxy([.. _wheelColliders, .. _underbodyColliders], position, rotation);
+        _wheelProxy = world.CreateWheelProxy(MainProxyBoxes(), position, rotation);
+        SetUpHingedProxy(world, position, rotation);
         _fuel = definition.Fuel.Capacity;
         _bottoming = new ImpactMeter[_layout.Length];
         _mostPerImpact = MostPerImpact * MathF.Pow(MostGrowth, (definition.Durability - 1000f) / 1000f);
@@ -247,14 +253,21 @@ public sealed partial class Vehicle
     }
 
     /// <summary>Boxes of the tow bar it is pulled by, in its space: they move with it. Empty without one. Allocates.</summary>
-    internal void SetBarColliders(ColliderBox[] boxes)
+    /// <param name="end">The end the bar is at.</param>
+    internal void SetBarColliders(ColliderBox[] boxes, VehicleSide end)
     {
+        if (Definition.IsHinged(end))
+        {
+            SetHingedBar(boxes);
+            return;
+        }
+
         _barColliders = boxes;
         RefreshColliders();
     }
 
     private void RefreshColliders() =>
-        PhysicsWorld.SetColliders(Body, [.. _colliders, .. Interior?.SolidLeaves() ?? [], .. _barColliders], _wheelColliders);
+        PhysicsWorld.SetColliders(Body, [.. MainColliders, .. Interior?.SolidLeaves() ?? [], .. _barColliders], WheelsOn(Definition, _wheelColliders, hinged: false));
 
     /// <summary>Hinged leaves that stand open push loose props, which no door gives way to.</summary>
     private void PushProps(float dt)
@@ -425,7 +438,7 @@ public sealed partial class Vehicle
     /// <summary>Rear steering switched on, but too fast for it: the rear axles are held straight.</summary>
     public bool RearSteerSuspended => _driveline.RearSteer && Definition.Driveline.RearSteer is { } rear && MathF.Abs(ForwardSpeed) >= rear.OffSpeed;
 
-    private DrivelineState InitialDriveline => new() { RearSteer = Definition.Driveline.RearSteer != null };
+    private DrivelineState InitialDriveline => new() { RearSteer = Definition.Driveline.RearSteer != null, FourWheelDrive = Definition.Driveline.FourWheelDriveOn };
 
     private float TransferRatio => _driveline.LowRange ? Definition.Driveline.LowRangeRatio : 1f;
 
@@ -494,9 +507,14 @@ public sealed partial class Vehicle
     /// <summary>The lower body comes within <paramref name="range"/> metres of <paramref name="point"/>: what stands there reaches the vehicle.</summary>
     public bool IsWithin(float range, Vector3 point)
     {
-        var body = _colliders[0];
-        var local = Vector3.Transform(ToLocal(point) - body.Center, Quaternion.Conjugate(body.Rotation));
-        return Vector3.DistanceSquared(local, Vector3.Clamp(local, -body.HalfExtents, body.HalfExtents)) <= range * range;
+        var at = ToLocal(point);
+        return IsNear(_colliders[0]) || (_hingedBody != null && IsNear(_colliders[_mainBoxes]));
+
+        bool IsNear(in ColliderBox body)
+        {
+            var local = Vector3.Transform(at - body.Center, Quaternion.Conjugate(body.Rotation));
+            return Vector3.DistanceSquared(local, Vector3.Clamp(local, -body.HalfExtents, body.HalfExtents)) <= range * range;
+        }
     }
 
     /// <summary>Middle of its lower body, world space.</summary>
@@ -593,6 +611,7 @@ public sealed partial class Vehicle
             SettleBed();
         }
 
+        Straighten();
         StowRamps();
         HeadlightsOn = false;
         _driveline = InitialDriveline;
@@ -687,6 +706,8 @@ public sealed partial class Vehicle
         ForgetFall();
         Body.Reset(position, rotation);
         _wheelProxy.Reset(position, rotation);
+        Articulation?.Settle();
+        PlaceHinged(position, rotation);
         _wheelProxyMoving = true; // Reset wakes it: the next step settles it.
         ForgetHits();
         ResetTracks();
@@ -747,6 +768,7 @@ public sealed partial class Vehicle
             _restSnapshots++;
         }
 
+        MeasureArticulation();
         _previousPosition = _position;
         _previousRotation = _rotation;
         _pose.CopyTo(_previousPose, 0);
@@ -827,6 +849,7 @@ public sealed partial class Vehicle
                 Load = w.Load,
                 InContact = w.InContact,
             };
+            TurnPose(i, ref _pose[i]);
         }
     }
 
@@ -889,7 +912,7 @@ public sealed partial class Vehicle
             var rimDeflection = d.Tire.RimContact * (wheel.Radius - wheel.RimFlangeRadius);
             var tireRate = MathF.Max(wheelLoad, axle.RatedLoad * gravity * 0.5f) / MathF.Max(d.Tire.RatedDeflection, 1e-3f);
             var tireDeflection = MathF.Min(wheelLoad / tireRate, rimDeflection); // The ride height is the definition's at road pressure.
-            var extraDroop = s.IsBeam ? 0.6f * s.Travel : s.Kind == SuspensionKind.TrackBogie ? Suspension.BogieDroopStop * s.Travel : 0f;
+            var extraDroop = s.Kind == SuspensionKind.FixedAxle ? 0f : s.Kind == SuspensionKind.OscillatingAxle ? s.SwingTravel(axle.Track) * 0.5f : s.IsBeam ? 0.6f * s.Travel : s.Kind == SuspensionKind.TrackBogie ? Suspension.BogieDroopStop * s.Travel : 0f;
             for (var side = 0; side < 2; side++)
             {
                 var sign = side == 0 ? -1f : 1f;

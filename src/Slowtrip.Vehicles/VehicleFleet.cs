@@ -390,7 +390,7 @@ public sealed partial class VehicleFleet
             }
 
             var near = false;
-            var length = vehicle.Definition.Chassis.Length * 0.5f;
+            var length = MathF.Max(vehicle.Definition.Chassis.Length, vehicle.Definition.OverallLength) * 0.5f;
             foreach (var deck in _decks)
             {
                 var d = deck.Definition;
@@ -466,7 +466,7 @@ public sealed partial class VehicleFleet
         {
             if (vehicle == deck || vehicle == deck.TowedBy || IsAgainst(vehicle, deck))
             {
-                vehicle.Body.Sleep();
+                vehicle.Sleep();
             }
         }
 
@@ -565,6 +565,7 @@ public sealed partial class VehicleFleet
         for (var i = 0; i < _all.Length; i++)
         {
             ReleaseCables(_all[i]);
+            _all[i].Straighten();
             _all[i].Teleport(ParkedPosition(i, _all[i].Definition), ParkedRotation);
         }
     }

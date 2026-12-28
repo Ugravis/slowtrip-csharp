@@ -62,6 +62,9 @@ public sealed record VehicleDefinition
     /// <summary>The bed its goods lie in tips; null for one that does not.</summary>
     public TipperDefinition? Tipper { get; init; }
 
+    /// <summary>Set for a vehicle in two frames that steers by folding: none of its <see cref="Axles"/> is then steered. Null for others.</summary>
+    public ArticulationDefinition? Articulation { get; init; }
+
     /// <summary>More torque on demand; null without.</summary>
     public BoostDefinition? Boost { get; init; }
 
@@ -121,6 +124,19 @@ public sealed record VehicleDefinition
         : Category == VehicleCategory.Van ? Driver.FloorHeight - FloorUnderside
         : MathF.Min(FrameTop, Driver.FloorHeight - 0.01f);
 
+    /// <summary>Ends of the body's frame, distances ahead of the origin: a trailer's goes no further than its drawbar, that of an articulated vehicle stops short of the hinge.</summary>
+    public (float Front, float Rear) RailEnds
+    {
+        get
+        {
+            const float ShortOfHinge = 0.3f;
+            var front = Trailer?.FrameFront(Chassis) ?? (Chassis.BodyForward + (Chassis.Length * 0.5f));
+            var rear = Chassis.BodyForward - (Chassis.Length * 0.5f);
+            return Articulation is not { } hinge ? (front, rear)
+                : hinge.HingedAhead ? (MathF.Min(front, hinge.Forward - ShortOfHinge), rear) : (front, MathF.Max(rear, hinge.Forward + ShortOfHinge));
+        }
+    }
+
     /// <summary>Dev visual: top of the coil springs, in towers a little above the rails; beside them under the floor of a van.</summary>
     public float SpringTop => Category == VehicleCategory.Van ? RailsTop - 0.03f : FrameTop + 0.12f;
 
@@ -170,11 +186,36 @@ public sealed record VehicleDefinition
 
     /// <summary>Front end, distance ahead of the origin: that of the body or of what sticks out of it, belts or drawbar.</summary>
     public float FrontEnd => Trailer != null ? Trailer.MiddleForward(Chassis) + (Trailer.OverallLength(Chassis) * 0.5f)
-        : MathF.Max(Chassis.BodyForward + (Chassis.Length * 0.5f), Tracks is { } t ? t.Front.Forward + t.Front.Radius + t.BeltThickness : float.MinValue);
+        : MathF.Max(MathF.Max(Chassis.BodyForward + (Chassis.Length * 0.5f), HingedEnds.Front), Tracks is { } t ? t.Front.Forward + t.Front.Radius + t.BeltThickness : float.MinValue);
 
     /// <summary>The same for the rear one.</summary>
     public float RearEnd => Trailer != null ? Trailer.MiddleForward(Chassis) - (Trailer.OverallLength(Chassis) * 0.5f)
-        : MathF.Min(MathF.Min(Chassis.BodyForward - (Chassis.Length * 0.5f), Tipper?.BedRear ?? float.MaxValue), Tracks is { } t ? t.Rear.Forward - t.Rear.Radius - t.BeltThickness : float.MaxValue);
+        : MathF.Min(MathF.Min(Chassis.BodyForward - (Chassis.Length * 0.5f), MathF.Min(HingedEnds.Rear, Tipper?.BedRear ?? float.MaxValue)), Tracks is { } t ? t.Rear.Forward - t.Rear.Radius - t.BeltThickness : float.MaxValue);
+
+    /// <summary>Of the hinged frame of an <see cref="Articulation"/>, its wheels included, distances ahead of the origin; nowhere without one.</summary>
+    private (float Front, float Rear) HingedEnds
+    {
+        get
+        {
+            var (front, rear) = Articulation?.Ends ?? (float.MinValue, float.MaxValue);
+            for (var a = 0; a < Axles.Length; a++)
+            {
+                if (IsHinged(a))
+                {
+                    front = MathF.Max(front, Axles[a].Forward + Axles[a].Wheel.Radius);
+                    rear = MathF.Min(rear, Axles[a].Forward - Axles[a].Wheel.Radius);
+                }
+            }
+
+            return (front, rear);
+        }
+    }
+
+    /// <summary>The axle is on the hinged frame of an <see cref="Articulation"/>.</summary>
+    public bool IsHinged(int axle) => Articulation is { } hinge && Axles[axle].Forward > hinge.Forward == hinge.HingedAhead;
+
+    /// <summary>What is fitted at that end is on the hinged frame of an <see cref="Articulation"/>. What is on its sides never is.</summary>
+    public bool IsHinged(VehicleSide side) => Articulation is { } hinge && side == (hinge.HingedAhead ? VehicleSide.Front : VehicleSide.Rear);
 
     /// <summary>Length on the ground, all included.</summary>
     public float OverallLength => FrontEnd - RearEnd;
@@ -215,6 +256,7 @@ public sealed record VehicleDefinition
     public VehicleCategory Category => Trailer != null ? VehicleCategory.Trailer
         : Cycle != null ? (Cycle.Motor != null ? VehicleCategory.Motorcycle : VehicleCategory.Cycle)
         : Tracks != null ? VehicleCategory.Tracked
+        : Articulation != null ? VehicleCategory.Articulated
         : Array.Exists(Hitches, h => h.Kind.IsFifthWheel()) ? VehicleCategory.Tractor
         : Mass >= HeavyMass ? VehicleCategory.Truck
         : !Chassis.LadderFrame && Chassis.Height >= VanHeight ? VehicleCategory.Van
@@ -296,6 +338,9 @@ public enum VehicleCategory
 
     /// <summary>On tracks, whatever its mass.</summary>
     Tracked,
+
+    /// <summary>On wheels, in two frames, whatever its mass.</summary>
+    Articulated,
 }
 
 /// <summary>Driving aids, on top of the physics: how forgiving the vehicle is.</summary>
@@ -462,6 +507,15 @@ public enum SuspensionKind
 
     /// <summary>Tracks: no suspension. The spring stands for how little the frame, the rollers and the belt give.</summary>
     Rigid,
+
+    /// <summary>Both wheels on one beam bolted to the frame: only the tires give. The spring stands for how little the steel does, right at the wheels.</summary>
+    FixedAxle,
+
+    /// <summary>
+    /// Both wheels on one beam that rocks freely about a pin along the vehicle, in the middle of the frame, up to stops: all wheels stay on the ground
+    /// without springs, and both carry the same load. The spring stands for how little the pin gives.
+    /// </summary>
+    OscillatingAxle,
 }
 
 public enum SpringKind
@@ -534,7 +588,10 @@ public sealed record SuspensionDefinition
     public required SpringKind Spring { get; init; }
 
     /// <summary>Both wheels on one beam.</summary>
-    public bool IsBeam => Kind is SuspensionKind.SolidAxle or SuspensionKind.Bogie;
+    public bool IsBeam => Kind is SuspensionKind.SolidAxle or SuspensionKind.Bogie or SuspensionKind.FixedAxle or SuspensionKind.OscillatingAxle;
+
+    /// <summary>Nothing springs it: its spring stands for how little steel gives.</summary>
+    public bool IsUnsprung => Kind is SuspensionKind.Rigid or SuspensionKind.FixedAxle or SuspensionKind.OscillatingAxle;
 
     /// <summary>Share of the spring's force that friction inside it adds on the way up and takes on the way down.</summary>
     public float Friction => Spring switch
@@ -561,8 +618,14 @@ public sealed record SuspensionDefinition
     /// <summary>Wheel travel from full droop to full bump.</summary>
     public required float Travel { get; init; }
 
-    /// <summary>Beam axles only: lateral distance between the two springs (narrower than the track).</summary>
+    /// <summary>Beam axles only: lateral distance between the two springs (narrower than the track). Fixed axle: the track. Oscillating axle: between the stops it rocks onto.</summary>
     public float SpringTrack { get; init; }
+
+    /// <summary>Oscillating axle only: how far it rocks either way, degrees.</summary>
+    public float Swing { get; init; }
+
+    /// <summary>Oscillating axle only: compression of a wheel less that of the other one when the axle is on a stop, m.</summary>
+    public float SwingTravel(float track) => track * MathF.Tan(Swing * (MathF.PI / 180f));
 
     /// <summary>Independent only: distance from the centreline to the wishbones' pivots.</summary>
     public float ArmPivot { get; set; } = 0.49f;
@@ -731,6 +794,9 @@ public sealed record DrivelineDefinition
 {
     /// <summary>Part-time four-wheel drive: engages every axle, the transfer case locks them together (no centre differential).</summary>
     public bool FourWheelDrive { get; set; }
+
+    /// <summary>It is engaged to start with.</summary>
+    public bool FourWheelDriveOn { get; set; }
 
     /// <summary>Lockers: every driven axle's wheels turn together, and so do the driven axles.</summary>
     public bool DiffLocks { get; set; }

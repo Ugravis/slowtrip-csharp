@@ -67,6 +67,12 @@ public sealed partial class Vehicle
         }
 
         CenterOfMass = _weighedCenter = LadenCenter(center);
+        if (Articulation != null)
+        {
+            UpdateBalance(); // Nothing to weigh: both frames have their own mass, once and for all.
+            return;
+        }
+
         var inertia = PhysicsBody.BoxInertia(_emptyInertiaBox, empty, emptyCenter - CenterOfMass)
             + PhysicsBody.BoxInertia(half * 2f, goods, center - CenterOfMass) + LoadsInertia(CenterOfMass);
         Body.SetMass(Mass, CenterOfMass, inertia); // Awake: it settles on its springs.
