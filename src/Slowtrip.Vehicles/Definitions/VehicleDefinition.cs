@@ -59,6 +59,9 @@ public sealed record VehicleDefinition
     /// <summary>What turns on it; null for nothing.</summary>
     public TurretDefinition? Turret { get; init; }
 
+    /// <summary>The bed its goods lie in tips; null for one that does not.</summary>
+    public TipperDefinition? Tipper { get; init; }
+
     /// <summary>More torque on demand; null without.</summary>
     public BoostDefinition? Boost { get; init; }
 
@@ -171,7 +174,7 @@ public sealed record VehicleDefinition
 
     /// <summary>The same for the rear one.</summary>
     public float RearEnd => Trailer != null ? Trailer.MiddleForward(Chassis) - (Trailer.OverallLength(Chassis) * 0.5f)
-        : MathF.Min(Chassis.BodyForward - (Chassis.Length * 0.5f), Tracks is { } t ? t.Rear.Forward - t.Rear.Radius - t.BeltThickness : float.MaxValue);
+        : MathF.Min(MathF.Min(Chassis.BodyForward - (Chassis.Length * 0.5f), Tipper?.BedRear ?? float.MaxValue), Tracks is { } t ? t.Rear.Forward - t.Rear.Radius - t.BeltThickness : float.MaxValue);
 
     /// <summary>Length on the ground, all included.</summary>
     public float OverallLength => FrontEnd - RearEnd;

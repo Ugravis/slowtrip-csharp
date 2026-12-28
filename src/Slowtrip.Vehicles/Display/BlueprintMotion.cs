@@ -32,4 +32,7 @@ public record struct BlueprintMotion
 
     /// <summary>Loading ramps: 0 stowed, 1 down on level ground.</summary>
     public float Ramps;
+
+    /// <summary>A tipping bed: 0 lowered, 1 as high as it goes, its tailgate hanging open.</summary>
+    public float Tip;
 }

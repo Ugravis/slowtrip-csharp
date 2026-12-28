@@ -45,6 +45,7 @@ public static class VehicleDefinitionLoader
         ValidateAxles(d);
         ValidateTracks(d);
         ValidateTurret(d);
+        ValidateTipper(d);
         ValidatePressure(d);
     }
 
@@ -329,6 +330,60 @@ public static class VehicleDefinitionLoader
         }
     }
 
+    /// <summary>A tipping bed holds the goods, and its rams can raise it that far without going through it.</summary>
+    private static void ValidateTipper(VehicleDefinition d)
+    {
+        const float Tolerance = 1e-3f;
+        if (d.Tipper is not { } tipper)
+        {
+            return;
+        }
+
+        var (bed, cargo) = (tipper.Bed, d.Cargo);
+        if (!d.LoadsGoods || d.IsOneVolume || d.Cycle != null || !d.HasEngine || Array.Exists(d.Hitches, h => h.Kind == HitchKind.Gooseneck))
+        {
+            throw new InvalidDataException($"{d.Id}: a tipper needs an engine and a cargo box of goods, on a vehicle without a room nor a gooseneck hitch in its bed.");
+        }
+
+        if (bed.Length <= 0f || bed.Width <= 0f || bed.Top <= bed.Bottom || bed.Bottom < d.Chassis.BeltHeight - Tolerance
+            || cargo.Bottom < bed.Bottom || cargo.Top > bed.Top + Tolerance || MathF.Abs(cargo.Offset - bed.Offset) + (cargo.Width * 0.5f) > (bed.Width * 0.5f) + Tolerance
+            || MathF.Abs(cargo.Forward - bed.Forward) + (cargo.Length * 0.5f) > (bed.Length * 0.5f) + Tolerance)
+        {
+            throw new InvalidDataException($"{d.Id}: tipper.bed stands on the lower body (beltHeight), around the cargo box.");
+        }
+
+        if (tipper.Beams is { } beams && (beams.Width <= 0f || beams.Height <= 0f || bed.Bottom - beams.Height < d.Chassis.BeltHeight - Tolerance
+            || beams.Offset < beams.Width * 0.5f || beams.Offset + (beams.Width * 0.5f) > bed.Width * 0.5f
+            || Array.Exists(tipper.Rams, r => MathF.Abs(r.Tip.Offset - bed.Offset) < bed.Width * 0.5f && MathF.Abs(MathF.Abs(r.Tip.Offset - bed.Offset) - beams.Offset) < r.Radius + (beams.Width * 0.5f))))
+        {
+            throw new InvalidDataException($"{d.Id}: tipper.beams stand between the lower body and the floor of the bed, within its width, clear of the rams.");
+        }
+
+        if (tipper.MaxAngle is not (> 0f and < 90f) || tipper.Mass is not (> 0f) || tipper.Mass >= d.Mass || tipper.RaiseSpeed <= 0f || tipper.LowerSpeed <= 0f || tipper.Rams.Length == 0
+            || tipper.PivotHeight > bed.Bottom + Tolerance || tipper.PivotForward > bed.Forward || tipper.Tailgate is { MaxAngle: not (> 0f and <= 180f) })
+        {
+            throw new InvalidDataException($"{d.Id}: a tipper needs 0 < maxAngle < 90, 0 < mass < the vehicle's, positive speeds, a ram, and its axis under the rear half of the bed.");
+        }
+
+        foreach (var ram in tipper.Rams)
+        {
+            var linkage = new Simulation.RamLinkage(ram, tipper.Pivot);
+            var shut = linkage.LengthAt(0f);
+            if (ram.Radius <= 0f || !linkage.Reaches(tipper.Highest) || linkage.LengthAt(tipper.Highest) > (2f * shut) - RamDefinition.LeastDeadLength)
+            {
+                throw new InvalidDataException($"{d.Id}: a ram pushes from ahead of the axis and below the bed's anchor, and its rod is no longer than its barrel: {shut:F2} m shut, {linkage.LengthAt(tipper.Highest):F2} m out.");
+            }
+
+            var beside = MathF.Min(MathF.Abs(ram.Base.Offset - bed.Offset), MathF.Abs(ram.Tip.Offset - bed.Offset)) - ram.Radius >= bed.Width * 0.5f;
+            var under = MathF.Max(ram.Base.Height, ram.Tip.Height) + ram.RodRadius <= bed.Bottom;
+            var lowest = MathF.Min(d.Hull?.Bottom ?? d.FrameBottom, d.Chassis.CollisionBottom);
+            if ((!beside && !under) || ram.Base.Height - ram.Radius < lowest || MathF.Abs(ram.Base.Offset) + ram.Radius > d.Chassis.Width * 0.5f)
+            {
+                throw new InvalidDataException($"{d.Id}: a ram stands beside the bed or under its floor, within the body's width and above the bottom of its frame.");
+            }
+        }
+    }
+
     /// <summary>Two belts round the road wheels, and what only goes with them.</summary>
     private static void ValidateTracks(VehicleDefinition d)
     {
@@ -602,7 +657,7 @@ public static class VehicleDefinitionLoader
 
         if (cargo.Bottom < c.CollisionBottom || cargo.Top > c.OverallHeight + Tolerance
             || MathF.Abs(cargo.Offset) + (cargo.Width * 0.5f) > (c.Width * 0.5f) + Tolerance
-            || MathF.Abs(cargo.Forward - c.BodyForward) + (cargo.Length * 0.5f) > (c.Length * 0.5f) + Tolerance)
+            || (d.Tipper == null && MathF.Abs(cargo.Forward - c.BodyForward) + (cargo.Length * 0.5f) > (c.Length * 0.5f) + Tolerance)) // A tipping bed may reach behind.
         {
             throw new InvalidDataException($"{d.Id}: the cargo box must stay within the vehicle.");
         }

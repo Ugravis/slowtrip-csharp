@@ -41,10 +41,13 @@ public sealed partial class Vehicle
         rotation = Quaternion.Normalize(rotation * turn);
     }
 
-    /// <summary>Centre of mass without goods: that of a body on its undercarriage turns with it.</summary>
+    /// <summary>Centre of mass without goods: that of a body on its undercarriage turns with it, that of a tipping bed goes up with it.</summary>
     private Vector3 EmptyCenterOfMass => Turret is { Definition.CarriesBody: true } turret
         ? Vector3.Transform(Definition.Chassis.CenterOfMass, turret.Turn(turret.Angle))
-        : Definition.Chassis.CenterOfMass;
+        : Definition.Chassis.CenterOfMass + BedShift;
+
+    /// <summary>What the engine gives to turn a body or raise a bed, as a share of its torque.</summary>
+    private float WorkLoad => LiftLoad + SwingLoad;
 
     private float SwingLoad => Turret is { Definition.CarriesBody: true, Moving: true } ? SwingPower : 0f;
 

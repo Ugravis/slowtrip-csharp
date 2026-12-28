@@ -1,4 +1,4 @@
-// Smaller rubber-tracked carrier: the bed right over the belts, cab on the left, the engine beside it; road wheels in pairs on rocking beams, hydrostatic.
+// Smaller rubber-tracked carrier: the bed right over the belts, tipping on one ram under its floor, cab on the left, the engine beside it; road wheels in pairs on rocking beams, hydrostatic.
 {
   "id": "crawler_carrier_bogie",
   "nameKey": "VehicleCrawlerCarrierBogie",
@@ -9,10 +9,9 @@
     "length": 5.2, "width": 2.3, "height": 2.5, "collisionBottom": 0.9, "bodyForward": 0.0,
     "centerOfMassHeight": 0.9, "centerOfMassForward": 0.0,
     "cabLength": 1.25, "cabForward": 1.975, "cabInset": 0.6, "cabOffset": -0.6, "beltHeight": 1.2, "ladderFrame": false, "dragArea": 4.2,
-    // Engine cover, bed.
+    // Engine cover.
     "boxes": [
-      { "length": 1.4, "width": 1.1, "bottom": 1.2, "top": 1.85, "offset": 0.6, "forward": 1.9 },
-      { "length": 3.8, "width": 2.3, "bottom": 1.2, "top": 1.65, "forward": -0.7 }
+      { "length": 1.4, "width": 1.1, "bottom": 1.2, "top": 1.85, "offset": 0.6, "forward": 1.9 }
     ]
   },
   "driver": {
@@ -102,7 +101,15 @@
   },
   "winches": [{ "side": "Front", "height": 1.05, "forward": 2.6, "pull": 100000, "cableLength": 40, "reelSpeed": 0.8 }],
   "driveline": { "lowRangeRatio": 1.8 },
-  "cargo": { "maxWeight": 5000, "length": 3.6, "width": 2.1, "bottom": 1.22, "top": 1.65, "forward": -0.7 },
+  "cargo": { "maxWeight": 5000, "length": 3.6, "width": 2.1, "bottom": 1.47, "top": 1.9, "forward": -1.0 },
+  // The bed stands on two beams; the ram lies between them, its foot on the top of the frame, and pushes the floor up and back.
+  "tipper": {
+    "bed": { "length": 3.8, "width": 2.3, "bottom": 1.45, "top": 1.9, "forward": -1.0 },
+    "beams": { "offset": 0.36, "width": 0.1, "height": 0.22 },
+    "pivotHeight": 1.25, "pivotForward": -2.6, "maxAngle": 55, "mass": 800, "raiseSpeed": 0.068, "lowerSpeed": 0.085,
+    "rams": [{ "base": { "offset": 0, "height": 1.0, "forward": -0.4 }, "tip": { "offset": 0, "height": 1.35, "forward": -1.6 }, "radius": 0.08 }],
+    "tailgate": {}
+  },
   "handling": { "steerTipShare": 0.5, "driftAngle": 0, "steerRate": 3, "steerReturnRate": 5 },
   "tire": { "friction": 1.0, "longitudinalStiffness": 12, "lateralStiffness": 8, "rollingResistance": 0.06, "ratedDeflection": 0.012, "treadDepth": 0.03 }
 }

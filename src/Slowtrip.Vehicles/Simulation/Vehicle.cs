@@ -136,12 +136,14 @@ public sealed partial class Vehicle
         _wheelColliders = WheelBoxes();
         var turretBoxes = TurretBoxes(definition);
         var desc = BodyDesc(definition, _wheelColliders);
-        desc = desc with { Boxes = [.. desc.Boxes, .. turretBoxes] };
+        var bedCollider = desc.Boxes.Length;
+        desc = desc with { Boxes = [.. desc.Boxes, .. TipperBox(definition), .. turretBoxes] };
         _colliders = [.. desc.Boxes];
         _emptyInertiaBox = desc.InertiaBoxSize;
         Body = world.CreateDynamicBody(desc, position, rotation);
         _walkColliders = IsTracked ? BodyAndBelts() : null;
         SetUpTurret(world, turretBoxes.Length);
+        SetUpTipper(world, bedCollider);
         _underbody = UnderbodyPart.Build(definition, _layout);
         _underbodyContacts = new UnderbodyContact[_underbody.Length];
         _underbodyShapes = Array.ConvertAll(_underbody, p => world.CreateWheelShape(p.Radius, p.HalfWidth));
@@ -583,6 +585,12 @@ public sealed partial class Vehicle
         {
             Turret.Reset();
             SettleTurret();
+        }
+
+        if (Tipper != null)
+        {
+            Tipper.Reset();
+            SettleBed();
         }
 
         StowRamps();

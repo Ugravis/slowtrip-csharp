@@ -39,5 +39,8 @@ public struct VehicleControls
     /// <summary>-1 (left) to 1 (right): turns a turret in work mode.</summary>
     public float Swing;
 
+    /// <summary>1 raises a tipping bed, -1 lowers it, 0 holds it where it is.</summary>
+    public float Tip;
+
     public static VehicleControls None => default;
 }
