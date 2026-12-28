@@ -122,6 +122,37 @@ public sealed partial class VehicleHologram
             case BlueprintPartKind.Turret:
                 AddTurret(mesh, index, d.Turret!);
                 return;
+            case BlueprintPartKind.Tipper:
+                TipperMesh.AddAxis(ref solid, d.Tipper!, Matrix4x4.Identity);
+                var tipper = d.Tipper!;
+                var bed = tipper.Bed;
+                solid.AddBox(
+                    new Vector3(bed.Offset - (bed.Width * 0.5f), bed.Bottom, -bed.Forward - (bed.Length * 0.5f)),
+                    new Vector3(bed.Offset + (bed.Width * 0.5f), bed.Top, -bed.Forward + (bed.Length * 0.5f)),
+                    Plain);
+                for (var side = 0; tipper.Beams != null && side < 2; side++)
+                {
+                    var (center, half) = tipper.Beam(side);
+                    solid.AddBox(center - half, center + half, Plain);
+                }
+
+                break;
+            case BlueprintPartKind.Ram:
+                var ram = d.Tipper!.Rams[part.Index / 2];
+                var pose = RamPose.Of(ram, Matrix4x4.Identity);
+                if (part.Index % 2 == 0)
+                {
+                    TipperMesh.AddBarrel(ref solid, ram, pose, Matrix4x4.Identity);
+                }
+                else
+                {
+                    TipperMesh.AddRod(ref solid, ram, pose.Heel, pose.Tip, Matrix4x4.Identity, Matrix4x4.Identity);
+                }
+
+                break;
+            case BlueprintPartKind.Tailgate:
+                TipperMesh.AddHinge(ref solid, d.Tipper!, Matrix4x4.Identity);
+                goto default;
             case BlueprintPartKind.TrackWheel:
                 Span<TrackCircle> circles = stackalloc TrackCircle[TrackPath.MostCircles];
                 circles = circles[..TrackPath.Circles(d, part.Index % 2, blueprint.Wheels, 0f, circles)];

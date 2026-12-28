@@ -50,6 +50,7 @@ public sealed partial class Vehicle
     public void Step(PhysicsWorld world, float dt)
     {
         StepTurret(dt);
+        StepTipper(dt);
         WeighCargo();
         if (StrappedTo != null)
         {
@@ -283,7 +284,7 @@ public sealed partial class Vehicle
     }
 
     private bool WantsToMove() =>
-        Controls.Drive != 0f || SwingLoad > 0f || (Assist.Active ? _steer != SteerTarget : Controls.Steer != 0f || _steer != 0f) || (EngineRunning && !HandbrakeEngaged)
+        Controls.Drive != 0f || WorkLoad > 0f || (Assist.Active ? _steer != SteerTarget : Controls.Steer != 0f || _steer != 0f) || (EngineRunning && !HandbrakeEngaged)
         || TirePressure != _tirePressureTarget || EngineSettling || Trailer is { Body.IsActive: true } || TowedBy is { Body.IsActive: true }
         || TowBar?.Other(this) is { Body.IsActive: true };
 

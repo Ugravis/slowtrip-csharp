@@ -59,6 +59,7 @@ public sealed unsafe class PlayerController
     private FootCameraMotion _footMotion; // On the camera shown only: picking stays steady.
     private bool _setbackKnown; // False to step back at once: another vehicle, another view.
     private bool _jumpPressed;
+    private bool _clicksArmed; // False until both mouse buttons are up: the click that captures the cursor, or picks in a menu, moves no bed.
     private bool _useArmed = true; // False from getting in with E until E is released: it would work a pump nearby.
     private bool _crouchArmed = true; // False from getting out with C until C is released.
 
@@ -359,7 +360,8 @@ public sealed unsafe class PlayerController
     /// Before the simulation steps: driving keys into the vehicle, or on foot mouse look and walking
     /// keys into the pedestrian; the use key (E, held). <paramref name="keyboardFree"/> false (a text field has focus) reads no key.
     /// </summary>
-    public void ReadInput(bool keyboardFree)
+    /// <param name="clicksFree">False when clicks are for a menu.</param>
+    public void ReadInput(bool keyboardFree, bool clicksFree)
     {
         var useHeld = SDL_GetKeyboardState(null)[(int)SDL_Scancode.SDL_SCANCODE_E];
         _useArmed |= !useHeld;
@@ -374,6 +376,7 @@ public sealed unsafe class PlayerController
                 (controls.Swing, controls.Steer) = (controls.Steer, 0f);
             }
 
+            controls.Tip = ReadTip(clicksFree);
             Vehicle.Controls = controls;
             return;
         }
@@ -411,6 +414,16 @@ public sealed unsafe class PlayerController
         }
     }
 
+    /// <summary>The mouse buttons, held, while the cursor is captured: left raises a bed, right lowers it.</summary>
+    private float ReadTip(bool clicksFree)
+    {
+        var buttons = SDL_GetMouseState(null, null);
+        var left = (buttons & SDL_MouseButtonFlags.SDL_BUTTON_LMASK) != 0;
+        var right = (buttons & SDL_MouseButtonFlags.SDL_BUTTON_RMASK) != 0;
+        _clicksArmed = clicksFree && Captured && (_clicksArmed || (!left && !right));
+        return _clicksArmed ? (left ? 1f : 0f) - (right ? 1f : 0f) : 0f;
+    }
+
     /// <summary>Not the shown camera: nobody drives or walks, and pending mouse look is dropped.</summary>
     public void ClearInput()
     {
@@ -418,6 +431,7 @@ public sealed unsafe class PlayerController
         _session.Pedestrian.Input = default;
         _session.UseHeld = false;
         _jumpPressed = false;
+        _clicksArmed = false;
         _mouse.TakeLook();
     }
 

@@ -58,17 +58,15 @@ public sealed partial class Vehicle
         _weighedCargo = Cargo.Contents.Version;
         var empty = Definition.RunningMass;
         float goods = Cargo.Contents.Weight;
-        var (center, half) = Definition.Cargo.Filled(Cargo.VolumeShare);
+        var (center, half) = Goods();
         var emptyCenter = EmptyCenterOfMass;
         Mass = empty + goods;
-        var moment = (emptyCenter * empty) + (center * goods);
         foreach (var load in _loads)
         {
             Mass += load.Mass;
-            moment += LoadCenter(load) * load.Mass;
         }
 
-        CenterOfMass = moment / Mass;
+        CenterOfMass = _weighedCenter = LadenCenter(center);
         var inertia = PhysicsBody.BoxInertia(_emptyInertiaBox, empty, emptyCenter - CenterOfMass)
             + PhysicsBody.BoxInertia(half * 2f, goods, center - CenterOfMass) + LoadsInertia(CenterOfMass);
         Body.SetMass(Mass, CenterOfMass, inertia); // Awake: it settles on its springs.
@@ -79,6 +77,25 @@ public sealed partial class Vehicle
         {
             carrier._loadsChanged = true;
         }
+    }
+
+    /// <summary>The goods on the floor of the cargo box, wherever a tipping bed holds it: their middle and half their size, along the bed.</summary>
+    private (Vector3 Center, Vector3 HalfExtents) Goods()
+    {
+        var (center, half) = Definition.Cargo.Filled(Cargo.VolumeShare);
+        return (Tipper is { Lowered: false } tipper ? Vector3.Transform(center, tipper.Definition.Tilt(tipper.Angle)) : center, half);
+    }
+
+    /// <summary>Centre of <see cref="Mass"/>: the vehicle, its goods and the vehicles strapped on it.</summary>
+    private Vector3 LadenCenter(Vector3 goods)
+    {
+        var moment = (EmptyCenterOfMass * Definition.RunningMass) + (goods * Cargo.Contents.Weight);
+        foreach (var load in _loads)
+        {
+            moment += LoadCenter(load) * load.Mass;
+        }
+
+        return moment / Mass;
     }
 
     /// <summary>

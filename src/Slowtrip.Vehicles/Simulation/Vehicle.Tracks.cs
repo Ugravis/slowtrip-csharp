@@ -315,7 +315,7 @@ public sealed partial class Vehicle
         var power = MathF.Max(left * _belts[0], 0f) + MathF.Max(rightForce * _belts[1], 0f);
         if (d.Hydrostatic != null)
         {
-            HydrostaticDrive.Measure(ref _powertrain, d, power, SwingLoad);
+            HydrostaticDrive.Measure(ref _powertrain, d, power, WorkLoad);
         }
         else if (_pivoting)
         {
@@ -369,7 +369,7 @@ public sealed partial class Vehicle
     private TrackDemand HydrostaticDemand(PowertrainDefinition d, float difference, float dt)
     {
         var asked = HandbrakeEngaged ? 0f : _powertrain.Gear < 0 ? -Throttle : _powertrain.Gear > 0 ? Throttle : 0f;
-        HydrostaticDrive.Step(ref _powertrain, ref _stroke, d, asked, MathF.Max(MathF.Max(Throttle, SwingLoad > 0f ? 1f : 0f), HandbrakeEngaged ? 0f : MathF.Abs(_steer)), dt);
+        HydrostaticDrive.Step(ref _powertrain, ref _stroke, d, asked, MathF.Max(MathF.Max(Throttle, WorkLoad > 0f ? 1f : 0f), HandbrakeEngaged ? 0f : MathF.Abs(_steer)), dt);
         if (!EngineRunning || (WinchPulling && Controls.Drive == 0f))
         {
             return default; // The oil goes round freely.

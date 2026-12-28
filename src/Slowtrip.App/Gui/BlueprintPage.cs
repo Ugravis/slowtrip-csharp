@@ -584,9 +584,14 @@ public sealed class BlueprintPage : IDisposable
         }
     }
 
-    /// <summary>It has an outer door open, or its ramps down.</summary>
+    /// <summary>It has an outer door open, its ramps down or its bed up.</summary>
     private static bool IsOpen(Vehicle? vehicle)
     {
+        if (vehicle is { Tipper.Lowered: false })
+        {
+            return true;
+        }
+
         if (vehicle?.Interior is not { } interior)
         {
             return vehicle is { HasDeck: true, Ramps: RampState.Deployed };

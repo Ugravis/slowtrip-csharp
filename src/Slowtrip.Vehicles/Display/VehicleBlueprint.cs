@@ -104,6 +104,15 @@ public enum BlueprintPartKind
     /// <summary>What turns on its roof; a body on its undercarriage is no part of its own.</summary>
     Turret,
 
+    /// <summary>A bed that tips...</summary>
+    Tipper,
+
+    /// <summary>...what raises it: twice its place in the definition for a barrel, plus 1 for its rod...</summary>
+    Ram,
+
+    /// <summary>...and the gate at its rear end.</summary>
+    Tailgate,
+
     /// <summary>A sprocket, an idler or a return roller: twice its place in <see cref="TrackPath.Circles"/>, plus 1 on the right.</summary>
     TrackWheel,
 
@@ -145,7 +154,7 @@ public readonly record struct BlueprintPart
 
     public static BlueprintLayer LayerOf(BlueprintPartKind kind) => kind switch
     {
-        BlueprintPartKind.Body or BlueprintPartKind.Cab or BlueprintPartKind.Door => BlueprintLayer.Body,
+        BlueprintPartKind.Body or BlueprintPartKind.Cab or BlueprintPartKind.Door or BlueprintPartKind.Tipper or BlueprintPartKind.Tailgate => BlueprintLayer.Body,
         BlueprintPartKind.Frame or BlueprintPartKind.Drawbar => BlueprintLayer.Frame,
         BlueprintPartKind.EngineBay or BlueprintPartKind.Engine or BlueprintPartKind.Radiator or BlueprintPartKind.Fan or BlueprintPartKind.Battery or BlueprintPartKind.Exhaust => BlueprintLayer.Engine,
         BlueprintPartKind.Gearbox or BlueprintPartKind.TransferCase or BlueprintPartKind.InputShaft or BlueprintPartKind.Propshaft
@@ -234,7 +243,7 @@ public sealed partial class VehicleBlueprint
 
         var height = definition.Chassis.OverallHeight;
         var cargo = definition.Cargo;
-        Size = new Vector3(width, MathF.Max(MathF.Max(height, cargo.Top), definition.Turret?.Top ?? 0f), definition.OverallLength);
+        Size = new Vector3(width, MathF.Max(MathF.Max(height, cargo.Top), MathF.Max(definition.Turret?.Top ?? 0f, definition.Tipper?.Bed.Top ?? 0f)), definition.OverallLength);
         Clearance = clearance;
         DrivenWheels = driven;
     }
@@ -432,6 +441,11 @@ public sealed partial class VehicleBlueprint
             AddTurret(turret);
         }
 
+        if (d.Tipper is { } tipper)
+        {
+            AddTipper(tipper);
+        }
+
         var rail = UnderbodyPart.FrameHalfWidth;
         if (d.Hull is { } hull)
         {
@@ -455,6 +469,29 @@ public sealed partial class VehicleBlueprint
 
             low.Z = on.Barrel is { } barrel ? MathF.Min(low.Z, -on.Forward - barrel.Forward - (barrel.Length * 0.5f)) : low.Z;
             Add(BlueprintPartKind.Turret, 0, low, high, up * 1.85f);
+        }
+
+        void AddTipper(TipperDefinition on)
+        {
+            var bed = on.Bed;
+            var half = new Vector3(bed.Width, bed.Top - bed.Bottom, bed.Length) * 0.5f;
+            var middle = new Vector3(bed.Offset, bed.Bottom + half.Y, -bed.Forward);
+            Add(BlueprintPartKind.Tipper, 0, middle - half - new Vector3(0f, on.Beams?.Height ?? 0f, 0f), middle + half, up * 1.05f); // With its goods.
+            for (var i = 0; i < on.Rams.Length; i++)
+            {
+                var pose = RamPose.Of(on.Rams[i], Matrix4x4.Identity);
+                AddRod(i * 2, pose.Base, pose.Mouth, on.Rams[i].Radius);
+                AddRod((i * 2) + 1, pose.Heel, pose.Tip, on.Rams[i].RodRadius);
+            }
+
+            if (on.Tailgate != null)
+            {
+                var (center, gate) = on.Gate;
+                AddBox(BlueprintPartKind.Tailgate, 0, center, gate, (up * 1.05f) + new Vector3(0f, 0f, 0.4f * unit));
+            }
+
+            void AddRod(int index, Vector3 from, Vector3 to, float radius) =>
+                Add(BlueprintPartKind.Ram, index, Vector3.Min(from, to) - new Vector3(radius), Vector3.Max(from, to) + new Vector3(radius), up * 0.75f);
         }
 
         void AddFrame() => Add(BlueprintPartKind.Frame, 0, new Vector3(-rail, d.RailsBottom, d.Trailer != null ? -d.Trailer.FrameFront(c) : z - (c.Length * 0.5f)), new Vector3(rail, d.RailsTop, z + (c.Length * 0.5f)), up * 0.55f);

@@ -49,6 +49,9 @@ public sealed record GameOptions(MapKind Map, ulong Seed)
     /// <summary>Starts with the ramps of that trailer coming down (benchmarks, dev).</summary>
     public bool StartWithRamps { get; init; }
 
+    /// <summary>Starts with the bed of the vehicle raised (benchmarks, dev).</summary>
+    public bool StartTipped { get; init; }
+
     /// <summary>Starts on foot in the interior of that vehicle, its doors open and everything on (benchmarks, dev).</summary>
     public bool StartInside { get; init; }
 

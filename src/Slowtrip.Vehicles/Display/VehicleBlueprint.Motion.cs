@@ -6,7 +6,7 @@ using Slowtrip.Vehicles.Simulation;
 
 namespace Slowtrip.Vehicles.Display;
 
-/// <summary>Parts that move on their own: doors, ramps, legs, drawbar, post and fifth wheel.</summary>
+/// <summary>Parts that move on their own: tipping bed, doors, ramps, legs, drawbar, post and fifth wheel.</summary>
 public sealed partial class VehicleBlueprint
 {
     private const float PostRest = 0.2f; // m a gooseneck's post hangs under the neck while it waits, as in game.
@@ -14,7 +14,7 @@ public sealed partial class VehicleBlueprint
     private const float HookShare = 0.2f; // ...then up onto its hinge; the rest, down.
 
     /// <summary>It has something to open, put down or raise: see <see cref="Unfolded"/>.</summary>
-    public bool Unfolds => Definition.Interior != null || Definition.Trailer is { Deck: not null } or { Coupling: CouplingKind.Gooseneck }
+    public bool Unfolds => Definition.Interior != null || Definition.Tipper != null || Definition.Trailer is { Deck: not null } or { Coupling: CouplingKind.Gooseneck }
         || Array.Exists(Definition.Hitches, h => h.Kind.IsLifted());
 
     /// <summary>How far its ramps reach behind it once down, m; 0 without any.</summary>
@@ -34,6 +34,7 @@ public sealed partial class VehicleBlueprint
             Doors = share,
             InnerDoors = share,
             Ramps = share,
+            Tip = share,
             Stands = share,
             NeckRamps = share,
             PostDown = MathF.Max(motion.PostDown, share),
@@ -42,7 +43,7 @@ public sealed partial class VehicleBlueprint
     }
 
     /// <summary>Bit per kind of part that is enough to tell a vehicle by its outline.</summary>
-    public static readonly ulong Silhouette = MaskOf(BlueprintPartKind.Body) | MaskOf(BlueprintPartKind.Cab) | MaskOf(BlueprintPartKind.Turret) | MaskOf(BlueprintPartKind.Tire) | MaskOf(BlueprintPartKind.Track)
+    public static readonly ulong Silhouette = MaskOf(BlueprintPartKind.Body) | MaskOf(BlueprintPartKind.Cab) | MaskOf(BlueprintPartKind.Turret) | MaskOf(BlueprintPartKind.Tipper) | MaskOf(BlueprintPartKind.Tire) | MaskOf(BlueprintPartKind.Track)
         | MaskOf(BlueprintPartKind.Hitch);
 
     /// <summary>Where a part goes from where it is at rest, assembled, in vehicle space.</summary>
@@ -55,6 +56,8 @@ public sealed partial class VehicleBlueprint
                 var door = d.Interior!.Doors[part.Index / DoorShape.MaxLeaves];
                 var leaf = part.Index % DoorShape.MaxLeaves;
                 return Between(DoorShape.Leaf(d, door, leaf, 0f), DoorShape.Leaf(d, door, leaf, motion.Doors));
+            case BlueprintPartKind.Tipper or BlueprintPartKind.Cargo or BlueprintPartKind.Ram or BlueprintPartKind.Tailgate when motion.Tip > 0f && d.Tipper is { } tipper:
+                return Tipped(tipper, part, motion.Tip);
             case BlueprintPartKind.Shower when motion.InnerDoors > 0f && part.Index >= d.Interior!.Furniture.Length:
                 var inner = d.Interior.Doors[part.Index - d.Interior.Furniture.Length];
                 return Between(DoorShape.Leaf(d, inner, 0, 0f), DoorShape.Leaf(d, inner, 0, motion.InnerDoors));
@@ -87,6 +90,29 @@ public sealed partial class VehicleBlueprint
             default:
                 return Matrix4x4.Identity;
         }
+    }
+
+    private static Matrix4x4 Tipped(TipperDefinition tipper, in BlueprintPart part, float share)
+    {
+        var angle = tipper.Highest * share;
+        var tilt = tipper.Tilt(angle);
+        if (part.Kind == BlueprintPartKind.Tailgate)
+        {
+            return tipper.Swing(MathF.Min(angle, tipper.Tailgate!.MaxAngle * (MathF.PI / 180f))) * tilt;
+        }
+
+        if (part.Kind != BlueprintPartKind.Ram)
+        {
+            return tilt;
+        }
+
+        var ram = tipper.Rams[part.Index / 2];
+        var (from, to) = (RamPose.Of(ram, Matrix4x4.Identity), RamPose.Of(ram, tilt));
+        var (before, after) = (from.Tip - from.Base, to.Tip - to.Base);
+        var turn = Matrix4x4.CreateRotationX(MathF.Atan2(-after.Y, after.Z) - MathF.Atan2(-before.Y, before.Z));
+        return part.Index % 2 == 0
+            ? Matrix4x4.CreateTranslation(-from.Base) * turn * Matrix4x4.CreateTranslation(to.Base)
+            : Matrix4x4.CreateTranslation(-from.Tip) * turn * Matrix4x4.CreateTranslation(to.Tip);
     }
 
     /// <summary>Index of the rear stands among the <see cref="BlueprintPartKind.LandingLegs"/>. Their shape is down, on the ground.</summary>
