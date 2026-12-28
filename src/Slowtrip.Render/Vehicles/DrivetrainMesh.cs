@@ -111,6 +111,10 @@ internal static class DrivetrainMesh
         }
     }
 
+    /// <summary>The double joint at the end of the shaft that goes through a hinge: a block turned half as much as the vehicle is folded.</summary>
+    public static void AddJoint(ref PropMeshBuilder solid, in ShaftPose shaft, float yaw, in Matrix4x4 world) =>
+        solid.AddBox(Matrix4x4.CreateRotationY(yaw * 0.5f) * Matrix4x4.CreateTranslation(shaft.End) * world, new Vector3(0.09f, 0.09f, 0.11f), Blue);
+
     /// <summary>Housings reaching from the differentials to the joints of a propshaft.</summary>
     public static void AddPinions(ref PropMeshBuilder solid, in ShaftPose shaft, Vector3 startColor, Vector3 endColor, in Matrix4x4 world)
     {
