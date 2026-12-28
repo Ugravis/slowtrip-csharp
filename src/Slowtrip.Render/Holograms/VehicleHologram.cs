@@ -145,7 +145,7 @@ public sealed partial class VehicleHologram
                     solid.AddBox(beam.Min, beam.Max, Plain);
                 }
 
-                ArticulationMesh.AddHinge(ref solid, d.Articulation!, Matrix4x4.Identity, Matrix4x4.Identity);
+                ArticulationMesh.AddHinge(ref solid, d.Articulation!, Matrix4x4.Identity, Matrix4x4.Identity, Matrix4x4.Identity);
                 break;
             case BlueprintPartKind.HingedBody:
                 foreach (var piece in d.Articulation!.Boxes)
@@ -156,6 +156,9 @@ public sealed partial class VehicleHologram
                         Plain);
                 }
 
+                break;
+            case BlueprintPartKind.Ram when d.Articulation is { } two && part.Index >= two.Rams.Length * 2:
+                CabMountMesh.AddRam(ref solid, d.Turret!.Leveling!, part.Index - (two.Rams.Length * 2), Matrix4x4.Identity, Matrix4x4.Identity);
                 break;
             case BlueprintPartKind.Ram when d.Articulation is { } folds:
                 var steers = folds.Rams[part.Index / 2];
@@ -205,6 +208,19 @@ public sealed partial class VehicleHologram
                 foreach (ref readonly var box in boxes[..VehicleDevRenderer.FrameBoxes(d, boxes)])
                 {
                     solid.AddBox(box.Min, box.Max, Plain);
+                }
+
+                if (d.Turret?.Leveling is { } leveling)
+                {
+                    CabMountMesh.AddPlate(ref solid, d, leveling, Matrix4x4.Identity, Matrix4x4.Identity);
+                }
+
+                foreach (var under in d.Chassis.Undercarriage)
+                {
+                    solid.AddBox(
+                        new Vector3(under.Offset - (under.Width * 0.5f), under.Bottom, -under.Forward - (under.Length * 0.5f)),
+                        new Vector3(under.Offset + (under.Width * 0.5f), under.Top, -under.Forward + (under.Length * 0.5f)),
+                        Plain);
                 }
 
                 break;
@@ -643,6 +659,12 @@ public sealed partial class VehicleHologram
     private void AddAxle(HologramMesh mesh, VehicleBlueprint blueprint, int axle)
     {
         var d = blueprint.Definition;
+        var wheelBogie = d.Axles[axle].Suspension.Kind == SuspensionKind.WheelBogie;
+        if (wheelBogie && d.BogiePartner(axle) < axle)
+        {
+            return; // With the first axle of its bogie.
+        }
+
         Span<WheelLayout> sides = stackalloc WheelLayout[d.WheelCount];
         for (var i = 0; i < sides.Length; i++)
         {
@@ -654,7 +676,7 @@ public sealed partial class VehicleHologram
         _springs.Clear();
         VehicleDevRenderer.AddAxle(ref solid, ref shell, d, axle, blueprint.Wheels, sides, DifferentialMark, Matrix4x4.Identity, _springs);
         var beam = solid.Count; // A bogie's hubs, in the same colour, go with its springs.
-        if (d.BogiePartner(axle) > axle)
+        if (d.BogiePartner(axle) > axle && !wheelBogie)
         {
             VehicleDevRenderer.AddBogie(ref solid, ref shell, d, axle, blueprint.Wheels, Matrix4x4.Identity);
         }

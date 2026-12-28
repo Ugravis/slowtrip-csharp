@@ -103,6 +103,7 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
     private readonly ExhaustSmoke _smoke;
     private readonly SmokeRenderer _smokeRenderer;
     private int _vehicleCount;
+    private PhysicsWorld? _physics; // Of this frame: tracks find their ground in it.
     private DrivenVehicle _driven = new(-1, false);
     private SteeringMotion _steering; // Of the driven vehicle.
     private readonly WheelPose[] _wheels = new WheelPose[MaxWheelsPerVehicle];
@@ -162,6 +163,7 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
     /// </summary>
     public void Build(ReadOnlySpan<Vehicle> vehicles, DrivenVehicle driven, PhysicsWorld world, Vector3 eye, float alpha, float dt, ref SceneLights lights)
     {
+        _physics = world;
         UpdateSteering(vehicles, driven, alpha, dt);
         BuildWheels(vehicles, world, eye, alpha, dt);
         ulong rest = 0, lit = 0, fourWheel = 0, locked = 0;
@@ -169,7 +171,7 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
         var count = Math.Min(vehicles.Length, 64);
         for (var i = 0; i < count; i++)
         {
-            var still = vehicles[i].AtRest && vehicles[i].Interior is not { Moving: true } && vehicles[i].Turret is not { Moving: true } && vehicles[i].Tipper is not { Moving: true };
+            var still = vehicles[i].AtRest && vehicles[i].Interior is not { Moving: true } && !vehicles[i].BodyworkMoving && vehicles[i].BogieTracks is not { Moving: true } && vehicles[i].Tipper is not { Moving: true };
             rest |= still ? 1ul << i : 0ul;
             interiors += still && vehicles[i].Interior is { } interior ? interior.Revision : 0u;
             lit |= vehicles[i].HeadlightsOn ? 1ul << i : 0ul;
@@ -385,6 +387,15 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
                 wheel.TireColor = new Vector4(WheelLoadColors.Evaluate(pose.Load, vehicle.NominalWheelLoad, pose.InContact), 1f);
                 wheel.RimColor = new Vector4(RimColor, 1f);
                 TireShape.Measure(vehicle, i, pose, position, rotation, near ? world : null, measured);
+                if (vehicle.BogieTracks is { Laid: > 0f } tracks)
+                {
+                    var under = tracks.Definition.Thickness * tracks.Lifted(tracks.Interpolate(alpha));
+                    foreach (ref var distance in measured)
+                    {
+                        distance -= under; // The tire stands on them.
+                    }
+                }
+
                 Span<float> shown = wheel.Ground;
                 if (state != WheelCache.None || shown[0] == 0f)
                 {
@@ -423,7 +434,12 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
         }
 
         shell.Alpha = FrameAlpha;
-        AddBody(ref solid, ref shell, d, !vehicle.BedTaken && vehicle.Tipper == null, bodywork);
+        AddBody(ref solid, ref shell, d, !vehicle.BedTaken && vehicle.Tipper == null && !d.CargoHinged, bodywork);
+        foreach (var box in d.Chassis.Undercarriage)
+        {
+            AddEdges(world, box, EdgeColor);
+        }
+
         if (vehicle.Tipper is { } tipper)
         {
             AddTipper(ref solid, ref shell, d, tipper, alpha, bodywork);
@@ -432,6 +448,14 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
         if (vehicle.Turret is { } turret)
         {
             AddTurret(ref solid, turret, alpha, world);
+            if (turret.Definition.Leveling is { } leveling)
+            {
+                vehicle.InterpolatePlate(alpha, out var plateAt, out var plateTurn);
+                var plate = Matrix4x4.CreateFromQuaternion(plateTurn) * Matrix4x4.CreateTranslation(plateAt);
+                CabMountMesh.AddPlate(ref solid, d, leveling, world, plate);
+                CabMountMesh.AddRam(ref solid, leveling, 0, world, plate);
+                CabMountMesh.AddRam(ref solid, leveling, 1, world, plate);
+            }
         }
 
         if (vehicle.IsTracked)
@@ -446,29 +470,40 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
         var hinged = world;
         if (vehicle.Articulation is { } articulation)
         {
-            hinged = vehicle.InterpolateHinge(alpha) * world;
-            AddHingedFrame(ref solid, ref shell, d, vehicle.InterpolateHinge(alpha), world);
+            var turned = vehicle.InterpolateHinge(alpha);
+            hinged = turned * world;
+            AddHingedFrame(ref solid, ref shell, d, articulation.Definition.Turn(articulation.Interpolate(alpha)) * world, hinged, world);
+            Straighten(d, turned, articulation.InterpolateRoll(alpha), wheels); // From here on, each wheel is in the space of its own frame.
+            if (d.CargoHinged)
+            {
+                AddBarEdges(ref solid, hinged, d.Cargo.Center, d.Cargo.HalfExtents, CargoLineColor, CargoEdgeColor);
+            }
         }
 
         for (var a = 0; !vehicle.IsTracked && a < d.Axles.Length; a++)
         {
-            if (d.IsHinged(a))
+            ref readonly var on = ref d.IsHinged(a) ? ref hinged : ref world;
+            AddAxle(ref solid, ref shell, d, a, wheels, vehicle.Layout, DrivetrainMesh.DifferentialColor(vehicle, a), on);
+            if (d.BogiePartner(a) <= a)
             {
-                AddHingedAxle(ref solid, ref shell, vehicle, a, wheels, hinged);
                 continue;
             }
 
-            AddAxle(ref solid, ref shell, d, a, wheels, vehicle.Layout, DrivetrainMesh.DifferentialColor(vehicle, a), world);
-            if (d.BogiePartner(a) > a)
+            if (d.Axles[a].Suspension.Kind != SuspensionKind.WheelBogie)
             {
-                AddBogie(ref solid, ref shell, d, a, wheels, world);
+                AddBogie(ref solid, ref shell, d, a, wheels, on);
+            }
+            else if (vehicle.BogieTracks is { } worn && worn.Grown(worn.Interpolate(alpha)) is > 0f and var grown && index < _vehicleCount)
+            {
+                BogieMesh.AddTracks(ref solid, d, a, wheels, grown, _wheelInstances.AsSpan(index * MaxWheelsPerVehicle, d.WheelCount), _physics, vehicle.Scope, on);
             }
         }
 
-        AddLamps(ref solid, vehicle, bodywork);
+        var engineOn = d.EngineHinged ? hinged : d.Chassis.Undercarriage.Length > 0 ? world : bodywork;
+        AddLamps(ref solid, vehicle, bodywork, d.IsHingedAt(d.Lights.Tail.Forward) ? hinged : d.Chassis.Undercarriage.Length > 0 ? world : bodywork);
         foreach (var winch in d.Winches)
         {
-            TowingMesh.AddWinch(ref solid, winch, world);
+            TowingMesh.AddWinch(ref solid, winch, d.IsHinged(winch.Side) ? hinged : world);
         }
 
         foreach (var point in d.TowPoints)
@@ -510,10 +545,10 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
             return;
         }
 
-        AddFuelSystem(ref solid, ref shell, d, bodywork);
+        AddFuelSystem(ref solid, ref shell, d, engineOn);
         if (index < _layouts.Length)
         {
-            AddDrivetrain(ref solid, ref shell, vehicle, index, wheels, dt, bodywork, world);
+            AddDrivetrain(ref solid, ref shell, vehicle, index, wheels, alpha, dt, engineOn, world, hinged);
         }
 
         var wheelAngle = index == _driven.Index ? _steering.WheelAngle : WheelAngle(vehicle, alpha);
@@ -630,7 +665,10 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
     }
 
     /// <summary>Everything from the engine to the wheels but the engine itself, and the shafts' instances. A resting vehicle's are kept like the rest of it.</summary>
-    private void AddDrivetrain(ref PropMeshBuilder solid, ref PropMeshBuilder shell, Vehicle vehicle, int index, ReadOnlySpan<WheelPose> wheels, float dt, in Matrix4x4 bodywork, in Matrix4x4 world)
+    /// <param name="wheels">Each in the space of its own frame.</param>
+    /// <param name="bodywork">Of the engine.</param>
+    /// <param name="hinged">Of the hinged frame; the same as <paramref name="world"/> without one.</param>
+    private void AddDrivetrain(ref PropMeshBuilder solid, ref PropMeshBuilder shell, Vehicle vehicle, int index, ReadOnlySpan<WheelPose> wheels, float alpha, float dt, in Matrix4x4 bodywork, in Matrix4x4 world, in Matrix4x4 hinged)
     {
         var d = vehicle.Definition;
         var layout = LayoutOf(vehicle, index);
@@ -638,6 +676,13 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
         motion.Update(vehicle, wheels, dt);
         DrivetrainMesh.AddFixed(ref solid, ref shell, layout, d.Engine, bodywork);
         DrivetrainMesh.AddFan(ref solid, layout.Fan, motion.FanAngle, bodywork);
+        if (d.Powertrain.Hydrostatic is { } hydrostatic && layout.Tracks == null)
+        {
+            shell.Alpha = OilTankAlpha;
+            TrackDrivetrainMesh.AddOilTank(ref shell, new PartBox(hydrostatic.OilTank.Position, hydrostatic.OilTank.HalfExtents), bodywork);
+            shell.Alpha = FrameAlpha;
+        }
+
         var bay = d.Engine.Bay;
         AddBarEdges(ref solid, bodywork, bay.Position, bay.HalfExtents - new Vector3(BayInset), BayLineColor, BayEdgeColor);
 
@@ -652,16 +697,17 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
             }
 
             var axle = layout.AxleOf(i);
-            var driven = axle < 0 || DrivetrainMotion.IsDriven(vehicle, axle);
-            if (shaft.PinionAtEnd)
+            var driven = axle < 0 || layout.TurnsWith(i, vehicle.FourWheelDrive) >= 0;
+            ref readonly var on = ref layout.IsHinged(i) ? ref hinged : ref world;
+            if (shaft.PinionAtStart || shaft.PinionAtEnd)
             {
                 var color = DrivetrainMesh.DifferentialColor(vehicle, axle);
                 var source = shaft.PinionAtStart ? DrivetrainMesh.DifferentialColor(vehicle, layout.SourceOf(axle)) : color;
-                DrivetrainMesh.AddPinions(ref solid, shaft, source, color, world);
+                DrivetrainMesh.AddPinions(ref solid, shaft, source, color, on);
             }
 
             ref var instance = ref _shaftInstances[(index * MaxShaftsPerVehicle) + count++];
-            instance.World = DrivetrainMesh.ShaftToVehicle(shaft) * world;
+            instance.World = DrivetrainMesh.ShaftToVehicle(shaft) * on;
             instance.Shape = new Vector4(
                 shaft.Radius,
                 Vector3.Distance(shaft.Start, shaft.End),
@@ -671,9 +717,9 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
             instance.StripeColor = driven ? DrivetrainMesh.DrivenStripe : DrivetrainMesh.IdleStripe;
         }
 
-        if (layout.HingeShaft >= 0)
+        if (vehicle.Articulation is { } articulation && layout.HingeShaft >= 0)
         {
-            DrivetrainMesh.AddJoint(ref solid, _shafts[layout.HingeShaft], -wheels[layout.AxleOf(layout.HingeShaft) * 2].Steer, world); // The wheels of the hinged frame point where it does.
+            DrivetrainMesh.AddJoint(ref solid, _shafts[layout.HingeShaft], articulation.Definition.Yaw(articulation.Interpolate(alpha)), world);
         }
 
         if (layout.Tracks is { } drive)
@@ -730,7 +776,7 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
             return;
         }
 
-        vehicle.InterpolateBodywork(alpha, out var position, out var rotation);
+        vehicle.InterpolateEngine(alpha, out var position, out var rotation);
         var world = Matrix4x4.CreateFromQuaternion(rotation) * Matrix4x4.CreateTranslation(position);
         DrivetrainMesh.AddEngine(ref contents, LayoutOf(vehicle, index), vehicle, world);
     }
@@ -767,7 +813,7 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
             return;
         }
 
-        vehicle.InterpolateBodywork(alpha, out var position, out var rotation);
+        vehicle.InterpolateEngine(alpha, out var position, out var rotation); // The tanks are on its frame.
         var world = Matrix4x4.CreateFromQuaternion(rotation) * Matrix4x4.CreateTranslation(position);
         var share = vehicle.Fuel / d.ShapeVolume;
         foreach (var tank in d.Tanks)
@@ -793,7 +839,7 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
             return;
         }
 
-        vehicle.InterpolateBodywork(alpha, out var position, out var rotation);
+        vehicle.InterpolateCargo(alpha, out var position, out var rotation);
         var world = Matrix4x4.CreateFromQuaternion(rotation) * Matrix4x4.CreateTranslation(position);
         if (vehicle.Tipper is { } tipper)
         {
@@ -811,7 +857,7 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
     internal static Matrix4x4 LyingAlong(Vector3 center) => Matrix4x4.CreateRotationY(MathF.PI * 0.5f) * Matrix4x4.CreateTranslation(center);
 
     /// <summary>Lamp faces: head and tail lamps glow while the headlights are on.</summary>
-    private static void AddLamps(ref PropMeshBuilder solid, Vehicle vehicle, in Matrix4x4 world)
+    private static void AddLamps(ref PropMeshBuilder solid, Vehicle vehicle, in Matrix4x4 world, in Matrix4x4 rear)
     {
         var lights = vehicle.Definition.Lights;
         var on = vehicle.HeadlightsOn;
@@ -823,7 +869,7 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
                 AddLamp(ref solid, lights.Head, side, world, on ? HeadGlowColor : HeadLensColor);
             }
 
-            AddLamp(ref solid, lights.Tail, side, world, on ? TailGlowColor : TailLensColor);
+            AddLamp(ref solid, lights.Tail, side, rear, on ? TailGlowColor : TailLensColor);
         }
 
         solid.Emissive = false;
@@ -901,11 +947,11 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
     }
 
     /// <summary>The other frame of an articulated vehicle, its hinge and the rams that fold it.</summary>
-    /// <param name="turned">Where the hinged frame is, in vehicle space.</param>
-    private void AddHingedFrame(ref PropMeshBuilder solid, ref PropMeshBuilder shell, VehicleDefinition d, in Matrix4x4 turned, in Matrix4x4 world)
+    /// <param name="joint">The space of what steers with the hinged frame but does not roll.</param>
+    /// <param name="hinged">That of the hinged frame.</param>
+    private void AddHingedFrame(ref PropMeshBuilder solid, ref PropMeshBuilder shell, VehicleDefinition d, in Matrix4x4 joint, in Matrix4x4 hinged, in Matrix4x4 world)
     {
         var hinge = d.Articulation!;
-        var hinged = turned * world;
         Span<PartBox> beams = stackalloc PartBox[ArticulationMesh.FrameBoxCount];
         ArticulationMesh.FrameBoxes(d, beams);
         foreach (ref readonly var beam in beams)
@@ -916,10 +962,12 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
 
         foreach (var box in hinge.Boxes)
         {
-            AddEdges(hinged, new Vector3(box.Offset - (box.Width * 0.5f), box.Bottom, -box.Forward - (box.Length * 0.5f)), new Vector3(box.Offset + (box.Width * 0.5f), box.Top, -box.Forward + (box.Length * 0.5f)), EdgeColor);
+            AddEdges(hinged, box, EdgeColor);
         }
 
-        ArticulationMesh.AddHinge(ref solid, hinge, world, hinged);
+        ArticulationMesh.AddHinge(ref solid, hinge, world, joint, hinged);
+        Matrix4x4.Invert(world, out var back);
+        var turned = joint * back;
         foreach (var ram in hinge.Rams)
         {
             var pose = RamPose.Of(ram, turned, hinge.ShutLength(ram));
@@ -928,20 +976,27 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
         }
     }
 
-    /// <summary>An axle of the hinged frame: drawn in the space of that frame, where its wheels stand straight.</summary>
-    private static void AddHingedAxle(ref PropMeshBuilder solid, ref PropMeshBuilder shell, Vehicle vehicle, int axle, ReadOnlySpan<WheelPose> wheels, in Matrix4x4 hinged)
+    /// <summary>The wheels of the hinged frame, from the space of the main one back to that of their own, where they stand straight.</summary>
+    /// <param name="turned">Where the hinged frame is, in vehicle space.</param>
+    private static void Straighten(VehicleDefinition d, in Matrix4x4 turned, float roll, Span<WheelPose> wheels)
     {
-        Span<WheelPose> straight = stackalloc WheelPose[MaxWheelsPerVehicle];
-        var d = vehicle.Definition;
-        var layout = vehicle.Layout;
-        for (var i = axle * 2; i < (axle * 2) + 2; i++)
+        Matrix4x4.Invert(turned, out var back);
+        for (var i = 0; i < wheels.Length; i++)
         {
-            straight[i] = wheels[i];
-            straight[i].Center = new Vector3(layout[i].Mount.X, wheels[i].Center.Y, layout[i].Mount.Z); // The hinge is upright: only the height is the wheel's own.
+            if (d.IsHinged(i / 2))
+            {
+                wheels[i].Center = Vector3.Transform(wheels[i].Center, back);
+                wheels[i].Steer = 0f;
+                wheels[i].Camber -= roll;
+            }
         }
-
-        AddAxle(ref solid, ref shell, d, axle, straight[..d.WheelCount], layout, DrivetrainMesh.DifferentialColor(vehicle, axle), hinged);
     }
+
+    private void AddEdges(in Matrix4x4 world, BodyBoxDefinition box, uint color) => AddEdges(
+        world,
+        new Vector3(box.Offset - (box.Width * 0.5f), box.Bottom, -box.Forward - (box.Length * 0.5f)),
+        new Vector3(box.Offset + (box.Width * 0.5f), box.Top, -box.Forward + (box.Length * 0.5f)),
+        color);
 
     /// <summary>A turret of its own boxes, where it points: a body on its undercarriage is drawn as the body.</summary>
     private void AddTurret(ref PropMeshBuilder solid, Turret turret, float alpha, in Matrix4x4 world)
@@ -1215,7 +1270,15 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
         ref readonly var left = ref wheels[axleIndex * 2];
         ref readonly var right = ref wheels[(axleIndex * 2) + 1];
 
-        if (axle.Suspension.IsBeam)
+        if (axle.Suspension.Kind == SuspensionKind.WheelBogie)
+        {
+            if (d.BogiePartner(axleIndex) > axleIndex) // The second one goes with the first.
+            {
+                BogieMesh.Add(ref solid, d, axleIndex, wheels, world);
+                solid.AddSphere(Vector3.Transform(BogieShape.Pivot(d, axleIndex), world), DrivetrainLayout.BogieDifferentialRadius, SphereRings, SphereSegments, differentialColor);
+            }
+        }
+        else if (axle.Suspension.IsBeam)
         {
             AddSolidAxle(ref solid, ref shell, d, axleIndex, left, right, differentialColor, world, traces);
         }
