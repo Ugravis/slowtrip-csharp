@@ -158,6 +158,12 @@ Turrets: any vehicle may have one (`turret` in its definition, `TurretDefinition
 moves its collision boxes, and its weight, once it comes to rest. Two modes. `View`, on the light tracked transport: it turns after the driver's view, with a lag, engine running; Q (A on an AZERTY keyboard) locks it. `Work`, with
 `carriesBody`, on the excavator: the whole body turns on its undercarriage; Q goes to work mode and back; in it the steering keys turn the body instead of the tracks, and start the engine if need be. Where E has several actions to offer, Q first chooses between them.
 
+Tipping beds: the tracked carrier (a ram along each side) and the bogie tracked carrier (one ram under the floor, between the two beams that hold it off the frame) raise theirs with the left mouse button, held, and lower it with the right one, while the
+cursor is captured. The engine must run, and is not started by it; released, or the engine stopped, the bed stays where it is. Nothing is poured out yet: the goods go up with the bed. Any vehicle whose goods lie in a box may have one
+(`tipper` in its definition, `TipperDefinition`: bed, beams under it, axis, highest angle, rams, tailgate). The parts know nothing of each other: `RamLinkage` turns the length of a ram between two anchors into an angle and back, `RamPose` places its
+barrel and rod, `Tipper` runs the first ram at the flow of the pump and gives the angle, `Tailgate` hangs from its top hinges, plumb once it has swayed, latched while the bed is down. No physics body nor joint: `Vehicle.Tipper.cs` stops the bed
+against obstacles, moves the centre of mass and the springs with it at each step, and sets its collision box once it comes to rest. The tailgate meets nothing but its stops.
+
 Trailers: ten of them (`src/Slowtrip.App/Assets/Trailers`) wait in their own parking row, 15 m behind the vehicles. Each goes on the hitches made for it
 (`Couplings.Accepts`), which says nothing of the power to pull it:
 
@@ -208,7 +214,7 @@ vehicles near such a trailer look at (`GroundScope`), and which push back on the
 taken out of the physics: it is moved with the trailer, whose body takes its mass, balance, inertia and collision boxes. It costs nothing but its pose.
 The springs of the trailer and of its tractor follow the load as it drives on (`LevelForRide`), so strapping it moves nothing. What is parked on or against such a
 trailer goes to sleep with it as one (`RestTogether`): they would nudge each other for ever.
-`--load <id>,<id>` starts with vehicles strapped on the trailer given, `--ramps` with its ramps coming down.
+`--load <id>,<id>` starts with vehicles strapped on the trailer given, `--ramps` with its ramps coming down. `--tipped` starts with the bed of a dumper raised.
 
 Ignition: the starter turns for 0.6 s (GT3) to 2 s (10x10), from the vehicle's mass (`Vehicle.Ignition.cs`), while the engine and the
 edge of a toast crackle in green, faster towards the end. A broken engine crackles in red and gets stuck part of the way, for as long as I is held; so does an empty tank, in amber. The exhaust then
