@@ -164,6 +164,12 @@ cursor is captured. The engine must run, and is not started by it; released, or 
 barrel and rod, `Tipper` runs the first ram at the flow of the pump and gives the angle, `Tailgate` hangs from its top hinges, plumb once it has swayed, latched while the bed is down. No physics body nor joint: `Vehicle.Tipper.cs` stops the bed
 against obstacles, moves the centre of mass and the springs with it at each step, and sets its collision box once it comes to rest. The tailgate meets nothing but its stops.
 
+Articulated vehicles: one for now, a wheel loader of 11 t (after the Cat 930G, without its arms nor bucket), parked with the vehicles on wheels. It is made of two frames on an upright hinge and steers by folding up to 40° either way:
+left and right fold it while they are held, engine running; released, it straightens by itself as it rolls (`returnRate`); standing, or with the engine stopped, it stays folded as it is. The driveline panel tells by how much. Folded, its throttle fades before it goes fast enough to tip over, and at speed it folds less.
+Four-wheel drive is on to start with (`driveline.fourWheelDriveOn`); it also has low range and differential locks. The front axle is bolted to its frame (`FixedAxle`), the rear one rocks 11° either way about a pin (`OscillatingAxle`): no springs, and all four wheels on the ground.
+Any vehicle on wheels may have an `articulation` in its definition (`ArticulationDefinition`: hinge, highest angle, rate, weight and boxes of the frame without the cab, rams), without cargo for now. The hinged frame is a second Jolt body on a motorized hinge (`PhysicsWorld.CreateHinge`):
+its weight and boxes move with it, nothing is rebuilt. `Articulation` says how fast the hinge turns, `Vehicle.Articulation.cs` ties the bodies together. The two rams and the propshaft, whose double joint is on the axis of the hinge, are looks only. Its front tow point is on the hinged frame: cables and tow bars pull on that body (`Vehicle.BodyAt`). `--folded` starts with it folded.
+
 Trailers: ten of them (`src/Slowtrip.App/Assets/Trailers`) wait in their own parking row, 15 m behind the vehicles. Each goes on the hitches made for it
 (`Couplings.Accepts`), which says nothing of the power to pull it:
 
