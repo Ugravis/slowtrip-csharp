@@ -204,6 +204,8 @@ public enum TextId
     VehicleBulldozer,
     VehicleCrawlerFastBogie,
     VehicleLoaderArticulated,
+    VehicleHarvester,
+    VehicleForwarder,
     TrailerCompact,
     TrailerUtility,
     TrailerCentralAxle,
@@ -240,6 +242,8 @@ public enum TextId
     ControlSwing,
     HudTipper,
     HudArticulation,
+    HudFrameRoll,
+    HudBogieTracks,
     ControlTipUp,
     ControlTipDown,
     HudCondition,
@@ -609,4 +613,5 @@ public enum TextId
     BlueprintPartHingedBody,
     BlueprintFixedAxle,
     BlueprintOscillatingAxle,
+    BlueprintWheelBogie,
 }

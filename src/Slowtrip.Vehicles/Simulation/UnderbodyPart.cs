@@ -60,6 +60,11 @@ public readonly struct UnderbodyPart
         for (var a = 0; d.Cycle == null && d.Tracks == null && a < d.Axles.Length; a++) // Nothing between the wheels of a bicycle; the hull of a tracked vehicle is part of its body.
         {
             var axle = d.Axles[a];
+            if (axle.Suspension.Kind == SuspensionKind.WheelBogie)
+            {
+                continue; // Its case and its beams are part of the body.
+            }
+
             ref readonly var wheel = ref layout[a * 2];
             var droop = wheel.Mount.Y - axle.Suspension.Travel; // Wheel centre.
             if (axle.Suspension.IsBeam)

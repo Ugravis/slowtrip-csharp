@@ -371,6 +371,13 @@ public sealed unsafe class PlayerController
             var controls = keyboardFree ? VehicleInput.Read(Vehicle.IsCycle) : VehicleControls.None;
             controls.Aims = true;
             controls.Aim = -(View == VehicleView.Cockpit ? _cockpitCamera : _chaseCamera).Yaw;
+            if (View == VehicleView.Cockpit && Vehicle.Turret is { Definition: { CarriesBody: true, Mode: TurretMode.View } })
+            {
+                // The driver turns with the cab: it goes as far round as they turn their head, not after a view that it takes along.
+                var ahead = Vector3.Transform(-Vector3.UnitZ, Vehicle.Body.Rotation);
+                controls.Aim = MathF.Atan2(ahead.X, -ahead.Z) - _cockpit.HeadYaw;
+            }
+
             if (Vehicle.Turret is { Working: true }) // Left and right turn it, not the vehicle.
             {
                 (controls.Swing, controls.Steer) = (controls.Steer, 0f);

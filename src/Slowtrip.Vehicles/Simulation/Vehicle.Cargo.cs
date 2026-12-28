@@ -16,6 +16,8 @@ public sealed partial class Vehicle
     private const float LeastPressure = 0.3f; // An air spring's, against that of the empty vehicle: relieved, it keeps enough to hold its shape.
 
     private readonly Vector3 _emptyInertiaBox;
+    private readonly float _mainMass; // Of the body, empty: without the hinged frame of an articulated vehicle.
+    private readonly Vector3 _mainCenter;
     private readonly SuspensionDefinition[] _suspensions; // Per axle: this vehicle's own, set for what it carries.
     private int _weighedCargo; // CargoStock.Version the mass was last worked out for.
 
@@ -60,7 +62,8 @@ public sealed partial class Vehicle
         float goods = Cargo.Contents.Weight;
         var (center, half) = Goods();
         var emptyCenter = EmptyCenterOfMass;
-        Mass = empty + goods;
+        var tracks = TracksOn(hinged: false);
+        Mass = empty + goods + TracksMass;
         foreach (var load in _loads)
         {
             Mass += load.Mass;
@@ -69,12 +72,13 @@ public sealed partial class Vehicle
         CenterOfMass = _weighedCenter = LadenCenter(center);
         if (Articulation != null)
         {
-            UpdateBalance(); // Nothing to weigh: both frames have their own mass, once and for all.
+            WeighFrames(center, half * 2f, goods);
+            UpdateBalance();
             return;
         }
 
         var inertia = PhysicsBody.BoxInertia(_emptyInertiaBox, empty, emptyCenter - CenterOfMass)
-            + PhysicsBody.BoxInertia(half * 2f, goods, center - CenterOfMass) + LoadsInertia(CenterOfMass);
+            + PhysicsBody.BoxInertia(half * 2f, goods, center - CenterOfMass) + PhysicsBody.BoxInertia(tracks.Size, tracks.Mass, tracks.Center - CenterOfMass) + LoadsInertia(CenterOfMass);
         Body.SetMass(Mass, CenterOfMass, inertia); // Awake: it settles on its springs.
         UpdateBalance();
         LevelSuspension();
@@ -82,6 +86,28 @@ public sealed partial class Vehicle
         if (StrappedTo is { } carrier)
         {
             carrier._loadsChanged = true;
+        }
+    }
+
+    /// <summary>Each frame of an articulated vehicle takes the goods and the tracks it carries. Nothing for one that takes neither: both have their own mass, once and for all.</summary>
+    private void WeighFrames(Vector3 goodsCenter, Vector3 goodsSize, float goods)
+    {
+        if (!Definition.HasCargo && BogieTracks == null)
+        {
+            return;
+        }
+
+        var hinge = Definition.Articulation!;
+        for (var i = 0; i < _frames.Length; i++)
+        {
+            var hinged = i == 1;
+            var (empty, center, size) = hinged ? (hinge.Mass, hinge.CenterOfMass, _hingedInertiaBox) : (_mainMass, _mainCenter, _emptyInertiaBox);
+            var load = Definition.CargoHinged == hinged ? goods : 0f;
+            var (tracks, tracksCenter, tracksSize) = TracksOn(hinged);
+            var mass = empty + load + tracks;
+            var middle = ((center * empty) + (goodsCenter * load) + (tracksCenter * tracks)) / mass;
+            _frames[i].Body.SetMass(mass, middle, PhysicsBody.BoxInertia(size, empty, center - middle) + PhysicsBody.BoxInertia(goodsSize, load, goodsCenter - middle)
+                + PhysicsBody.BoxInertia(tracksSize, tracks, tracksCenter - middle));
         }
     }
 
@@ -96,6 +122,12 @@ public sealed partial class Vehicle
     private Vector3 LadenCenter(Vector3 goods)
     {
         var moment = (EmptyCenterOfMass * Definition.RunningMass) + (goods * Cargo.Contents.Weight);
+        foreach (var hinged in (ReadOnlySpan<bool>)[false, true])
+        {
+            var (tracks, center, _) = TracksOn(hinged);
+            moment += center * tracks;
+        }
+
         foreach (var load in _loads)
         {
             moment += LoadCenter(load) * load.Mass;

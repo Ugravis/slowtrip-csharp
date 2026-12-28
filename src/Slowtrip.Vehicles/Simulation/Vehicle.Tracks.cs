@@ -44,7 +44,7 @@ public sealed partial class Vehicle
     private float _brakeForce; // Of one belt's brake at full pedal, N...
     private int _frontEnd; // Of _axles: the wheel at the front of the belts. The one at the rear is the last.
     private float _parkForce; // ...and of its parking brake.
-    private float _stroke; // Of the hydrostatic pump, -1..1.
+    private float _stroke; // Of the hydrostatic pump, -1..1, on wheels too.
     private bool _backing; // It backs up, or did before it stopped.
     private float _turnWay = 1f; // -1: backing up, the steering turns the other way, as a car's.
     private float _frameSwing; // Track frames, rad: the left one nose up, the right one nose down.

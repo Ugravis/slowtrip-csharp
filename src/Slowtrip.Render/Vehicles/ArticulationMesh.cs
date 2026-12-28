@@ -41,9 +41,10 @@ internal static class ArticulationMesh
         }
     }
 
-    /// <summary>The pin, and the plates of the hinged frame between those of the main one.</summary>
+    /// <summary>The pin, the plates of the hinged frame between those of the main one, and the bearing that frame rolls on, if any.</summary>
+    /// <param name="joint">The space of what steers with the hinged frame but does not roll, to the world: that of the frame itself if it does not either.</param>
     /// <param name="hinged">The space of the hinged frame to the world.</param>
-    public static void AddHinge(ref PropMeshBuilder solid, ArticulationDefinition hinge, in Matrix4x4 world, in Matrix4x4 hinged)
+    public static void AddHinge(ref PropMeshBuilder solid, ArticulationDefinition hinge, in Matrix4x4 world, in Matrix4x4 joint, in Matrix4x4 hinged)
     {
         const float Over = 0.06f;
         var pivot = hinge.Pivot;
@@ -53,7 +54,17 @@ internal static class ArticulationMesh
         {
             var (height, inwards) = plate == 0 ? (hinge.LowerPlate, 1f) : (hinge.UpperPlate, -1f);
             AddPlate(ref solid, pivot with { Y = height }, -ahead, world);
-            AddPlate(ref solid, pivot with { Y = height + (inwards * PlateHalf * 2f) }, ahead, hinged);
+            AddPlate(ref solid, pivot with { Y = height + (inwards * PlateHalf * 2f) }, ahead, joint);
+        }
+
+        if (hinge.MaxRoll > 0f)
+        {
+            // A drum on the joint, a flange on the frame round it, with a mark that shows it roll.
+            var (from, to) = (hinge.RollPivot + new Vector3(0f, 0f, ahead * PlateReach * 0.55f), hinge.RollPivot + new Vector3(0f, 0f, ahead * PlateReach * 1.2f));
+            var radius = (hinge.UpperPlate - hinge.LowerPlate) * 0.42f;
+            solid.AddRod(Vector3.Transform(from, joint), Vector3.Transform(to, joint), radius * 0.8f, Sides, RodColor);
+            solid.AddRod(Vector3.Transform(to, hinged), Vector3.Transform(to + new Vector3(0f, 0f, ahead * 0.07f), hinged), radius, Sides, PlateColor);
+            solid.AddBox(Matrix4x4.CreateTranslation(to + new Vector3(0f, radius, ahead * 0.035f)) * hinged, new Vector3(0.03f, 0.03f, 0.05f), RodColor);
         }
     }
 

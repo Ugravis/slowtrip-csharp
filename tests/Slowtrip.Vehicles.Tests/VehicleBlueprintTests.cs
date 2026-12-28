@@ -125,6 +125,11 @@ public class VehicleBlueprintTests
                 var shaft = blueprint.Shafts[blueprint.Layout.HalfShaft(i)];
                 var hub = blueprint.Wheels[i].Center;
                 var wheel = d.Axles[i / 2].Wheel;
+                if (d.Axles[i / 2].Suspension.Kind == SuspensionKind.WheelBogie) // To the beam: its gears do the rest.
+                {
+                    hub = BogieShape.Pivot(d, i / 2) with { X = MathF.Sign(hub.X) * BogieShape.BeamOffset(d.Axles[i / 2]) };
+                }
+
                 Assert.True(MathF.Min(Vector3.Distance(shaft.Start, hub), Vector3.Distance(shaft.End, hub)) <= wheel.Width, $"wheel {i}");
             }
         }

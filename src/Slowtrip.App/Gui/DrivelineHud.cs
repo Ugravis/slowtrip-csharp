@@ -9,7 +9,7 @@ namespace Slowtrip.App.Gui;
 
 /// <summary>
 /// Driveline options, left column under the telemetry: four-wheel drive, differential locks, low
-/// range, rear steering, one checkbox each, and the angle of a tipping bed: only those the vehicle has, and no panel without any. While the transfer case waits
+/// range, rear steering, tracks over the bogies, one checkbox each, and the angle of a tipping bed: only those the vehicle has, and no panel without any. While the transfer case waits
 /// to engage (the vehicle brakes down to the shift speed), the low-range row blinks in the warning colour; the
 /// rear steering row stays in it while the speed holds the rear axles straight. Allocation-free.
 /// </summary>
@@ -61,6 +61,12 @@ public static class DrivelineHud
                 actions |= UiWidgets.Checkbox(UiText.Label(works ? TextId.HudWorkMode : TextId.HudTurretLock), ref value, true) ? DrivelineHudActions.Turret : 0;
             }
 
+            if (vehicle.BogieTracks is { } tracks) // Greyed as it rolls; blinks while they go on or off.
+            {
+                value = tracks.Wanted;
+                actions |= UiWidgets.Checkbox(UiText.Label(TextId.HudBogieTracks), ref value, vehicle.CanFitTracks, tracks.Moving && blinkOn ? PendingU32 : 0u) ? DrivelineHudActions.BogieTracks : 0;
+            }
+
             if (vehicle.Tipper is { } tipper)
             {
                 Span<byte> text = stackalloc byte[16];
@@ -74,6 +80,13 @@ public static class DrivelineHud
                 var angle = MathF.Round(articulation.Angle * (180f / MathF.PI));
                 Utf8.TryWrite(text, $"{angle:+0;-0;0}°", out var written);
                 ConditionHud.Row(UiText.Text(TextId.HudArticulation), text[..written], dim: angle == 0f);
+                if (articulation.Definition.MaxRoll > 0f)
+                {
+                    var roll = MathF.Round(articulation.Roll * (180f / MathF.PI));
+                    text.Clear(); // It may be shorter.
+                    Utf8.TryWrite(text, $"{roll:+0;-0;0}°", out written);
+                    ConditionHud.Row(UiText.Text(TextId.HudFrameRoll), text[..written], dim: roll == 0f);
+                }
             }
 
             ImGui.PopStyleVar(2);
@@ -94,4 +107,5 @@ public enum DrivelineHudActions
     LowRange = 4,
     RearSteer = 8,
     Turret = 16,
+    BogieTracks = 32,
 }

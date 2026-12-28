@@ -46,6 +46,24 @@ public sealed record ArticulationDefinition
 
     public required float UpperPlate { get; init; }
 
+    /// <summary>
+    /// Furthest the hinged frame rolls either way from the main one, about a bearing along the vehicle, degrees: each follows the bank it is on. 0 for a
+    /// hinge that only steers.
+    /// </summary>
+    public float MaxRoll { get; init; }
+
+    /// <summary>Height of that bearing.</summary>
+    public float RollHeight { get; init; }
+
+    /// <summary>What its seals and hoses resist rolling with, N·m.</summary>
+    public float RollFriction { get; init; }
+
+    /// <summary>What the brake on it holds once the vehicle is parked, N·m: it comes in by itself.</summary>
+    public float RollLock { get; init; }
+
+    /// <summary>Of the joint between the two frames, that steers with the hinged one and does not roll, part of the vehicle's, kg. Only with <see cref="MaxRoll"/>.</summary>
+    public float JointMass { get; init; }
+
     /// <summary>The hinged frame is the one ahead.</summary>
     public bool HingedAhead => CenterOfMassForward > Forward;
 
@@ -55,23 +73,16 @@ public sealed record ArticulationDefinition
     /// <summary>Furthest, radians.</summary>
     public float Most => MaxAngle * (MathF.PI / 180f);
 
+    /// <summary>Furthest it rolls, radians.</summary>
+    public float MostRoll => MaxRoll * (MathF.PI / 180f);
+
+    /// <summary>Where the two axes meet, in vehicle space.</summary>
+    public Vector3 RollPivot => Pivot with { Y = RollHeight };
+
     public Vector3 CenterOfMass => new(0f, CenterOfMassHeight, -CenterOfMassForward);
 
     /// <summary>Ends of the hinged frame, distance ahead of the origin.</summary>
-    public (float Front, float Rear) Ends
-    {
-        get
-        {
-            var (front, rear) = (float.MinValue, float.MaxValue);
-            foreach (var box in Boxes)
-            {
-                front = MathF.Max(front, box.Forward + (box.Length * 0.5f));
-                rear = MathF.Min(rear, box.Forward - (box.Length * 0.5f));
-            }
-
-            return (front, rear);
-        }
-    }
+    public (float Front, float Rear) Ends => BodyBoxDefinition.Ends(Boxes);
 
     /// <summary>Looks only: ends of its rails, distances ahead of the origin, from its hinge pin to its far end.</summary>
     public (float Front, float Rear) Rails => HingedAhead ? (Ends.Front - ChassisDefinition.FrameInset, Forward) : (Forward, Ends.Rear + ChassisDefinition.FrameInset);
@@ -81,6 +92,16 @@ public sealed record ArticulationDefinition
 
     /// <summary>Takes what goes with the hinged frame from where it is straight ahead to where it is at <paramref name="angle"/>, in vehicle space.</summary>
     public Matrix4x4 Turn(float angle) => Matrix4x4.CreateRotationY(Yaw(angle), Pivot);
+
+    /// <summary>The same rolled by <paramref name="roll"/> too, radians about +Z: about its own length, wherever it points.</summary>
+    public Matrix4x4 Turn(float angle, float roll) => roll == 0f ? Turn(angle) : Matrix4x4.CreateRotationZ(roll, RollPivot) * Turn(angle);
+
+    /// <summary>The turn alone.</summary>
+    public Quaternion Rotation(float angle, float roll)
+    {
+        var turn = Quaternion.CreateFromAxisAngle(Vector3.UnitY, Yaw(angle));
+        return roll == 0f ? turn : turn * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, roll);
+    }
 
     /// <summary>Length of a ram, anchor to anchor, as far in as it goes: with the vehicle folded all the way to its side.</summary>
     public float ShutLength(RamDefinition ram) => MathF.Min(LengthAt(ram, Most), LengthAt(ram, -Most));

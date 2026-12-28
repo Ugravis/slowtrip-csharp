@@ -31,12 +31,13 @@ public struct ShaftPose
 /// driven, a transfer case behind brings the drive down and sends it both ways. A propshaft goes to the nearest
 /// axle on each side, and from each axle to the next: tandems are driven through their first axle.</item>
 /// <item>Rear: the same the other way round, the gearbox ahead of the engine, always with a transfer case.</item>
+/// <item>Hydrostatic, on wheels: the same with the pump and the motor for a gearbox, always with a transfer case.</item>
 /// <item>Transverse: gearbox at the engine's left end, on the axle; no propshaft.</item>
 /// <item>Mid: gearbox behind the axle, a clutch shaft from the engine passing under the differential.</item>
 /// </list>
 /// Shafts are numbered: the propshaft of each axle, then the half-shaft of each wheel (independent axles only, a
-/// beam hides its own), then the shaft into the transfer case or the transaxle, then, on an articulated vehicle, the one to the double joint on
-/// the axis of its hinge, from which the propshaft of the hinged axle goes on. Built once per vehicle model.
+/// beam hides its own, and so does the case of a wheel bogie), then the shaft into the transfer case or the transaxle, then, on an articulated vehicle, the one to the double joint on
+/// the axis of its hinge, from which the propshaft of the first axle on the other side goes on. Each shaft is in the space of the frame it is on (<see cref="IsHinged"/>). Built once per vehicle model.
 /// </summary>
 public sealed class DrivetrainLayout
 {
@@ -102,7 +103,7 @@ public sealed class DrivetrainLayout
                     new Vector3(block.Offset, crank, Engine.Max.Z + (block.Length * 0.3f)),
                     new Vector3(block.Width * 0.25f, block.Thickness * 0.25f, block.Length * 0.3f));
                 _frontOutput = _rearOutput = new Vector3(0f, crank, Gearbox.Max.Z);
-                if (DrivenAhead(Gearbox.Max.Z))
+                if (DrivenAhead(Gearbox.Max.Z) || (definition.Powertrain.Hydrostatic != null && definition.Tracks == null))
                 {
                     TransferCase = Transfer(crank, Gearbox.Max.Z, 1f, out _input, out _frontOutput, out _rearOutput);
                 }
@@ -155,14 +156,54 @@ public sealed class DrivetrainLayout
     /// <summary>Axle whose differential feeds the propshaft of <paramref name="axle"/>; negative: none, it comes from the gearbox or the transfer case.</summary>
     public int SourceOf(int axle) => _sources[axle];
 
+    /// <summary>Axle whose wheels a shaft turns with: its own when driven, else the first driven one it feeds further along; -1 when it carries no power. Not for the input shaft.</summary>
+    public int TurnsWith(int shaft, bool fourWheel)
+    {
+        var own = AxleOf(shaft);
+        if (own < 0 || Drives(own))
+        {
+            return own;
+        }
+
+        for (var a = 0; a < _sources.Length && (shaft < _sources.Length || shaft == HingeShaft); a++)
+        {
+            for (var from = a; Drives(a) && from >= 0; from = _sources[from])
+            {
+                if (from == own)
+                {
+                    return a;
+                }
+            }
+        }
+
+        return -1;
+
+        bool Drives(int axle) => _definition.Axles[axle].Driven || (fourWheel && _definition.Driveline.FourWheelDrive);
+    }
+
+    /// <summary>The shaft is on the hinged frame of an articulated vehicle, engine or not.</summary>
+    public bool IsHinged(int shaft) => _definition.Articulation != null && (shaft == InputShaft ? _definition.EngineHinged
+        : shaft == HingeShaft ? HingeAxle() is >= 0 and var axle && !_definition.IsHinged(axle)
+        : _definition.IsHinged(AxleOf(shaft)));
+
+    /// <summary>Radius of the differential of a wheel bogie.</summary>
+    public const float BogieDifferentialRadius = 0.2f;
+
     /// <summary>Radius of an axle's differential.</summary>
-    public float DifferentialRadius(int axle) => _definition.Axles[axle].Suspension.IsBeam
+    public float DifferentialRadius(int axle) => IsBogie(axle) ? BogieDifferentialRadius : _definition.Axles[axle].Suspension.IsBeam
         ? UnderbodyPart.DifferentialRadius * Scale(axle)
         : UnderbodyPart.FrameDifferentialRadius;
+
+    private bool IsBogie(int axle) => _definition.Axles[axle].Suspension.Kind == SuspensionKind.WheelBogie;
 
     /// <summary>Centre of an axle's differential with its wheels at <paramref name="wheels"/>: on the beam, or hung from the frame.</summary>
     public Vector3 Differential(int axle, ReadOnlySpan<WheelPose> wheels)
     {
+        if (IsBogie(axle))
+        {
+            return BogieShape.Pivot(_definition, axle);
+        }
+
         ref readonly var left = ref wheels[axle * 2];
         return _definition.Axles[axle].Suspension.IsBeam
             ? (left.Center + wheels[(axle * 2) + 1].Center) * 0.5f
@@ -187,7 +228,7 @@ public sealed class DrivetrainLayout
                 shafts[a] = Propshaft(a, center, wheels);
             }
 
-            if (axles[a].Suspension.IsBeam)
+            if (axles[a].Suspension.IsBeam || IsBogie(a))
             {
                 continue;
             }
@@ -210,7 +251,11 @@ public sealed class DrivetrainLayout
         if (HingeShaft >= 0 && HingeAxle() is >= 0 and var hinged)
         {
             var center = Differential(hinged, wheels);
-            shafts[HingeShaft] = new ShaftPose { Start = Output(center), End = HingeJoint(center), Radius = PropshaftRadius * Scale(hinged) };
+            var source = _sources[hinged];
+            var start = source == FromGearbox ? Output(center) : Differential(source, wheels);
+            var end = HingeJoint(center);
+            start += source == FromGearbox ? Vector3.Zero : Vector3.Normalize(end - start) * Reach(source);
+            shafts[HingeShaft] = new ShaftPose { Start = start, End = end, Radius = PropshaftRadius * Scale(hinged), PinionAtStart = source != FromGearbox };
         }
     }
 
@@ -219,7 +264,7 @@ public sealed class DrivetrainLayout
     {
         for (var a = 0; a < _sources.Length; a++)
         {
-            if (_sources[a] == FromGearbox && _definition.IsHinged(a))
+            if (CrossesHinge(a))
             {
                 return a;
             }
@@ -228,10 +273,15 @@ public sealed class DrivetrainLayout
         return -1;
     }
 
+    /// <summary>What feeds the axle is on the other frame.</summary>
+    private bool CrossesHinge(int axle) => _definition.Articulation != null && _sources[axle] != NoSource
+        && (_sources[axle] == FromGearbox ? _definition.EngineHinged : _definition.IsHinged(_sources[axle])) != _definition.IsHinged(axle);
+
     private Vector3 Output(Vector3 towards) => towards.Z < _frontOutput.Z ? _frontOutput : _rearOutput;
 
     /// <summary>On the axis of the hinge: the drive goes through whatever the angle.</summary>
-    private Vector3 HingeJoint(Vector3 towards) => _definition.Articulation!.Pivot with { Y = Output(towards).Y };
+    private Vector3 HingeJoint(Vector3 towards) => _definition.Articulation is { MaxRoll: > 0f } rolls ? rolls.RollPivot // Where it stays put however the frames roll.
+        : _definition.Articulation!.Pivot with { Y = Output(towards).Y };
 
     /// <summary>A transfer case past the gearbox, and the shaft into it.</summary>
     /// <param name="from">Z of the end of the gearbox.</param>
@@ -258,7 +308,8 @@ public sealed class DrivetrainLayout
         var source = _sources[axle];
         var end = center;
         Vector3 start;
-        if (source == FromGearbox && _definition.IsHinged(axle))
+        var crosses = CrossesHinge(axle);
+        if (crosses)
         {
             start = HingeJoint(center);
         }
@@ -278,7 +329,7 @@ public sealed class DrivetrainLayout
 
         var direction = Vector3.Normalize(end - start);
         end -= direction * Reach(axle);
-        if (source != FromGearbox)
+        if (source != FromGearbox && !crosses)
         {
             start += direction * Reach(source);
         }
@@ -288,7 +339,7 @@ public sealed class DrivetrainLayout
             Start = start,
             End = end,
             Radius = PropshaftRadius * Scale(axle),
-            PinionAtStart = source != FromGearbox,
+            PinionAtStart = source != FromGearbox && !crosses,
             PinionAtEnd = true,
         };
     }
@@ -305,7 +356,7 @@ public sealed class DrivetrainLayout
     {
         for (var a = 0; a < _definition.Axles.Length; a++)
         {
-            if (_definition.HasDifferential(a) && -_definition.Axles[a].Forward < z)
+            if (_definition.HasDifferential(a) && -_definition.SupportForward(a) < z)
             {
                 return true;
             }
@@ -321,7 +372,7 @@ public sealed class DrivetrainLayout
         var previous = FromGearbox;
         for (var a = 0; a < axles.Length; a++)
         {
-            if (_definition.HasDifferential(a) && -axles[a].Forward > _rearOutput.Z)
+            if (_definition.HasDifferential(a) && -_definition.SupportForward(a) > _rearOutput.Z) // Where the differential is: on a bogie, between its axles.
             {
                 _sources[a] = previous;
                 previous = a;
@@ -331,7 +382,7 @@ public sealed class DrivetrainLayout
         previous = FromGearbox;
         for (var a = axles.Length - 1; a >= 0; a--)
         {
-            if (_definition.HasDifferential(a) && -axles[a].Forward <= _rearOutput.Z)
+            if (_definition.HasDifferential(a) && -_definition.SupportForward(a) <= _rearOutput.Z)
             {
                 _sources[a] = previous;
                 previous = a;

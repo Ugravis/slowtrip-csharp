@@ -65,6 +65,7 @@ public static unsafe class ControlsList
                 Row("2"u8, TextId.HudDiffLock);
                 Row("3"u8, TextId.HudLowRange);
                 Row("4"u8, TextId.HudRearSteer);
+                Row("5"u8, TextId.HudBogieTracks);
                 Group(TextId.GroupTurret);
                 Row(Key(keys, SDL_Scancode.SDL_SCANCODE_Q), TextId.HudTurretLock);
                 Row(Key(keys, SDL_Scancode.SDL_SCANCODE_Q), TextId.HudWorkMode);

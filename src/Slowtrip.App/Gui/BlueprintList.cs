@@ -171,7 +171,7 @@ internal static unsafe class BlueprintList
     {
         var c = d.Chassis;
         var front = c.BodyForward + (c.Length * 0.5f);
-        front = d.Trailer != null ? MathF.Max(front, d.Trailer.CouplerForward) : d.Tracks != null ? d.FrontEnd : front; // Belts may stick out.
+        front = d.Trailer != null ? MathF.Max(front, d.Trailer.CouplerForward) : d.Tracks != null || d.Articulation != null ? d.FrontEnd : front; // Belts may stick out, the hinged frame may be ahead.
         var thickness = MathF.Max(1f, UiTheme.Scaled(1f));
         if (d.IsOneVolume)
         {
@@ -215,6 +215,19 @@ internal static unsafe class BlueprintList
         foreach (var box in c.Boxes)
         {
             Box(box.Forward, box.Length, box.Bottom, box.Top);
+        }
+
+        foreach (var box in (ReadOnlySpan<BodyBoxDefinition>)c.Undercarriage)
+        {
+            Box(box.Forward, box.Length, box.Bottom, box.Top);
+        }
+
+        foreach (var box in (ReadOnlySpan<BodyBoxDefinition>)(d.Articulation?.Boxes ?? []))
+        {
+            if (box.Offset <= 0f) // Its left side.
+            {
+                Box(box.Forward, box.Length, box.Bottom, box.Top);
+            }
         }
 
         if (d.Tipper is { Bed: var bed })

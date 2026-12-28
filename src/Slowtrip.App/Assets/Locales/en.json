@@ -196,6 +196,8 @@
   "VehicleBulldozer": "Bulldozer",
   "VehicleCrawlerFastBogie": "Fast bogie carrier",
   "VehicleLoaderArticulated": "Articulated wheel loader",
+  "VehicleHarvester": "8-wheel harvester",
+  "VehicleForwarder": "8-wheel forwarder",
   "TrailerCompact": "Compact trailer (ball)",
   "TrailerUtility": "Utility trailer (hook)",
   "TrailerCentralAxle": "Central-axle trailer (hook)",
@@ -232,6 +234,8 @@
   "ControlSwing": "Turn left, right (work mode)",
   "HudTipper": "Tipping bed",
   "HudArticulation": "Articulation",
+  "HudFrameRoll": "Frame roll",
+  "HudBogieTracks": "Bogie tracks",
   "ControlTipUp": "Raise the bed (engine running)",
   "ControlTipDown": "Lower the bed (engine running)",
   "HudCondition": "Condition",
@@ -600,5 +604,6 @@
   "BlueprintPartHingedFrame": "Hinged frame",
   "BlueprintPartHingedBody": "Hinged bodywork",
   "BlueprintFixedAxle": "Fixed axle",
-  "BlueprintOscillatingAxle": "Oscillating axle"
+  "BlueprintOscillatingAxle": "Oscillating axle",
+  "BlueprintWheelBogie": "Oscillating bogie"
 }

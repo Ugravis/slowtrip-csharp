@@ -13,6 +13,7 @@
     <Project Path="tests/Slowtrip.Gameplay.Tests/Slowtrip.Gameplay.Tests.csproj" />
     <Project Path="tests/Slowtrip.Input.Tests/Slowtrip.Input.Tests.csproj" />
     <Project Path="tests/Slowtrip.Localization.Tests/Slowtrip.Localization.Tests.csproj" />
+    <Project Path="tests/Slowtrip.Render.Tests/Slowtrip.Render.Tests.csproj" />
     <Project Path="tests/Slowtrip.Sim.Tests/Slowtrip.Sim.Tests.csproj" />
     <Project Path="tests/Slowtrip.Vehicles.Tests/Slowtrip.Vehicles.Tests.csproj" />
   </Folder>

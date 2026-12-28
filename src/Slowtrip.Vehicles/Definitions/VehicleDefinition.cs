@@ -65,6 +65,9 @@ public sealed record VehicleDefinition
     /// <summary>Set for a vehicle in two frames that steers by folding: none of its <see cref="Axles"/> is then steered. Null for others.</summary>
     public ArticulationDefinition? Articulation { get; init; }
 
+    /// <summary>Tracks that go over the wheels of its bogies; null when it takes none.</summary>
+    public BogieTracksDefinition? BogieTracks { get; init; }
+
     /// <summary>More torque on demand; null without.</summary>
     public BoostDefinition? Boost { get; init; }
 
@@ -130,8 +133,12 @@ public sealed record VehicleDefinition
         get
         {
             const float ShortOfHinge = 0.3f;
-            var front = Trailer?.FrameFront(Chassis) ?? (Chassis.BodyForward + (Chassis.Length * 0.5f));
-            var rear = Chassis.BodyForward - (Chassis.Length * 0.5f);
+            var (front, rear) = (Trailer?.FrameFront(Chassis) ?? (Chassis.BodyForward + (Chassis.Length * 0.5f)), Chassis.BodyForward - (Chassis.Length * 0.5f));
+            if (Chassis.Undercarriage.Length > 0)
+            {
+                (front, rear) = Chassis.UndercarriageEnds; // The body turns on it.
+            }
+
             return Articulation is not { } hinge ? (front, rear)
                 : hinge.HingedAhead ? (MathF.Min(front, hinge.Forward - ShortOfHinge), rear) : (front, MathF.Max(rear, hinge.Forward + ShortOfHinge));
         }
@@ -186,11 +193,11 @@ public sealed record VehicleDefinition
 
     /// <summary>Front end, distance ahead of the origin: that of the body or of what sticks out of it, belts or drawbar.</summary>
     public float FrontEnd => Trailer != null ? Trailer.MiddleForward(Chassis) + (Trailer.OverallLength(Chassis) * 0.5f)
-        : MathF.Max(MathF.Max(Chassis.BodyForward + (Chassis.Length * 0.5f), HingedEnds.Front), Tracks is { } t ? t.Front.Forward + t.Front.Radius + t.BeltThickness : float.MinValue);
+        : MathF.Max(MathF.Max(MathF.Max(Chassis.BodyForward + (Chassis.Length * 0.5f), Chassis.UndercarriageEnds.Front), HingedEnds.Front), Tracks is { } t ? t.Front.Forward + t.Front.Radius + t.BeltThickness : float.MinValue);
 
     /// <summary>The same for the rear one.</summary>
     public float RearEnd => Trailer != null ? Trailer.MiddleForward(Chassis) - (Trailer.OverallLength(Chassis) * 0.5f)
-        : MathF.Min(MathF.Min(Chassis.BodyForward - (Chassis.Length * 0.5f), MathF.Min(HingedEnds.Rear, Tipper?.BedRear ?? float.MaxValue)), Tracks is { } t ? t.Rear.Forward - t.Rear.Radius - t.BeltThickness : float.MaxValue);
+        : MathF.Min(MathF.Min(MathF.Min(Chassis.BodyForward - (Chassis.Length * 0.5f), Chassis.UndercarriageEnds.Rear), MathF.Min(HingedEnds.Rear, Tipper?.BedRear ?? float.MaxValue)), Tracks is { } t ? t.Rear.Forward - t.Rear.Radius - t.BeltThickness : float.MaxValue);
 
     /// <summary>Of the hinged frame of an <see cref="Articulation"/>, its wheels included, distances ahead of the origin; nowhere without one.</summary>
     private (float Front, float Rear) HingedEnds
@@ -213,6 +220,15 @@ public sealed record VehicleDefinition
 
     /// <summary>The axle is on the hinged frame of an <see cref="Articulation"/>.</summary>
     public bool IsHinged(int axle) => Articulation is { } hinge && Axles[axle].Forward > hinge.Forward == hinge.HingedAhead;
+
+    /// <summary>What is that far ahead of the origin is on the hinged frame of an <see cref="Articulation"/>: the engine, a tank, goods... not the cab, that may reach over the hinge.</summary>
+    public bool IsHingedAt(float forward) => Articulation is { } hinge && forward > hinge.Forward == hinge.HingedAhead;
+
+    /// <summary>The engine and what goes with it are on the hinged frame.</summary>
+    public bool EngineHinged => IsHingedAt(Engine.Block.Forward);
+
+    /// <summary>The goods are.</summary>
+    public bool CargoHinged => HasCargo && IsHingedAt(Cargo.Forward);
 
     /// <summary>What is fitted at that end is on the hinged frame of an <see cref="Articulation"/>. What is on its sides never is.</summary>
     public bool IsHinged(VehicleSide side) => Articulation is { } hinge && side == (hinge.HingedAhead ? VehicleSide.Front : VehicleSide.Rear);
@@ -295,22 +311,43 @@ public sealed record VehicleDefinition
     }
 
     /// <summary>The engine drives this axle, always or once four-wheel drive is engaged: it has a differential.</summary>
-    public bool HasDifferential(int axle) => Cycle == null && (Axles[axle].Driven || Driveline.FourWheelDrive);
+    public bool HasDifferential(int axle) => Cycle == null && (Axles[axle].Driven || Driveline.FourWheelDrive)
+        && (Axles[axle].Suspension.Kind != SuspensionKind.WheelBogie || BogiePartner(axle) > axle); // One for a pair: gears in the beams do the rest.
+
+    /// <summary>Middle of what carries an axle, distance ahead of the origin: the pivot of its bogie if it is on one.</summary>
+    public float SupportForward(int axle)
+    {
+        var partner = BogiePartner(axle);
+        return partner < 0 ? Axles[axle].Forward : (Axles[axle].Forward + Axles[partner].Forward) * 0.5f;
+    }
+
+    /// <summary>Between the two wheels of one side of a bogie, m; 0 for an axle that is not on one.</summary>
+    public float BogieSpan(int axle)
+    {
+        var partner = BogiePartner(axle);
+        return partner < 0 ? 0f : MathF.Abs(Axles[axle].Forward - Axles[partner].Forward);
+    }
+
+    /// <summary>Wheelbase as makers give it: that of a vehicle in two frames goes from the middle of what carries one to that of the other, which is what it turns by, m.</summary>
+    public float AxleBase => Articulation != null ? FoldingBase : Wheelbase;
+
+    /// <summary>Between the middles of what carries the front and the rear end, m.</summary>
+    public float FoldingBase => SupportForward(0) - SupportForward(Axles.Length - 1);
 
     /// <summary>
     /// The other axle of the bogie <paramref name="axle"/> belongs to, -1 when it is not on one. Consecutive
-    /// <see cref="SuspensionKind.Bogie"/> axles, or <see cref="SuspensionKind.TrackBogie"/> ones, pair up from the front.
+    /// <see cref="SuspensionKind.Bogie"/> axles, or <see cref="SuspensionKind.TrackBogie"/> or <see cref="SuspensionKind.WheelBogie"/> ones, pair up from the front.
     /// </summary>
     public int BogiePartner(int axle)
     {
         var kind = Axles[axle].Suspension.Kind;
-        if (kind is not (SuspensionKind.Bogie or SuspensionKind.TrackBogie))
+        if (kind is not (SuspensionKind.Bogie or SuspensionKind.TrackBogie or SuspensionKind.WheelBogie))
         {
             return -1;
         }
 
         var before = 0;
-        while (axle - before > 0 && Axles[axle - before - 1].Suspension.Kind == kind)
+        while (axle - before > 0 && Axles[axle - before - 1].Suspension.Kind == kind && IsHinged(axle - before - 1) == IsHinged(axle))
         {
             before++;
         }
@@ -431,6 +468,12 @@ public sealed record ChassisDefinition
     /// <summary>Visual and collision: volumes on top of the two above (cargo box, rear wing...).</summary>
     public BodyBoxDefinition[] Boxes { get; set; } = [];
 
+    /// <summary>Visual and collision: the frame under a body that turns on it (<see cref="TurretDefinition.CarriesBody"/>), without tracks. Empty for others.</summary>
+    public BodyBoxDefinition[] Undercarriage { get; set; } = [];
+
+    /// <summary>Ends of the <see cref="Undercarriage"/>, distances ahead of the origin; nowhere without one.</summary>
+    public (float Front, float Rear) UndercarriageEnds => BodyBoxDefinition.Ends(Undercarriage);
+
     /// <summary>Dev visual: the body sits on its frame. Without it (car, van) the frame is part of the body, which goes down to <see cref="CollisionBottom"/>.</summary>
     public bool LadderFrame { get; set; } = true;
 
@@ -478,6 +521,19 @@ public sealed record BodyBoxDefinition
     /// <summary>Dev visual: curtains along its sides, on the posts that hold its roof (<see cref="CurtainBays"/>).</summary>
     public bool Curtain { get; init; }
 
+    /// <summary>Of several boxes together, distances ahead of the origin; nowhere for none.</summary>
+    public static (float Front, float Rear) Ends(BodyBoxDefinition[] boxes)
+    {
+        var (front, rear) = (float.MinValue, float.MaxValue);
+        foreach (var box in boxes)
+        {
+            front = MathF.Max(front, box.Forward + (box.Length * 0.5f));
+            rear = MathF.Min(rear, box.Forward - (box.Length * 0.5f));
+        }
+
+        return (front, rear);
+    }
+
     /// <summary>How many bays the posts of a curtain-sided body divide its length into.</summary>
     public static int CurtainBays(float length) => (int)MathF.Ceiling(length / LongestBay);
 
@@ -516,6 +572,12 @@ public enum SuspensionKind
     /// without springs, and both carry the same load. The spring stands for how little the pin gives.
     /// </summary>
     OscillatingAxle,
+
+    /// <summary>
+    /// Two wheels of the same side, one behind the other, on a beam that rocks freely about its middle, up to stops; the gears that drive both are in it. The middle
+    /// is bolted to the frame: the two sides are independent, and without springs. The spring stands for how little the steel gives. Goes by pairs of consecutive axles.
+    /// </summary>
+    WheelBogie,
 }
 
 public enum SpringKind
@@ -591,7 +653,7 @@ public sealed record SuspensionDefinition
     public bool IsBeam => Kind is SuspensionKind.SolidAxle or SuspensionKind.Bogie or SuspensionKind.FixedAxle or SuspensionKind.OscillatingAxle;
 
     /// <summary>Nothing springs it: its spring stands for how little steel gives.</summary>
-    public bool IsUnsprung => Kind is SuspensionKind.Rigid or SuspensionKind.FixedAxle or SuspensionKind.OscillatingAxle;
+    public bool IsUnsprung => Kind is SuspensionKind.Rigid or SuspensionKind.FixedAxle or SuspensionKind.OscillatingAxle or SuspensionKind.WheelBogie;
 
     /// <summary>Share of the spring's force that friction inside it adds on the way up and takes on the way down.</summary>
     public float Friction => Spring switch
@@ -621,10 +683,11 @@ public sealed record SuspensionDefinition
     /// <summary>Beam axles only: lateral distance between the two springs (narrower than the track). Fixed axle: the track. Oscillating axle: between the stops it rocks onto.</summary>
     public float SpringTrack { get; init; }
 
-    /// <summary>Oscillating axle only: how far it rocks either way, degrees.</summary>
+    /// <summary>Oscillating axle and wheel bogie only: how far it rocks either way, degrees.</summary>
     public float Swing { get; init; }
 
-    /// <summary>Oscillating axle only: compression of a wheel less that of the other one when the axle is on a stop, m.</summary>
+    /// <summary>The same: compression of a wheel less that of the other one when the beam is on a stop, m.</summary>
+    /// <param name="track">Between the two wheels: the track, or the <see cref="VehicleDefinition.BogieSpan"/>.</param>
     public float SwingTravel(float track) => track * MathF.Tan(Swing * (MathF.PI / 180f));
 
     /// <summary>Independent only: distance from the centreline to the wishbones' pivots.</summary>
@@ -769,7 +832,7 @@ public sealed record PowertrainDefinition
     /// <summary>How long a gear change cuts the drive, s.</summary>
     public float ShiftDuration { get; set; } = 0.35f;
 
-    /// <summary>Set for a vehicle on tracks without a gearbox; null for others.</summary>
+    /// <summary>Set for a vehicle without a gearbox, on tracks or on wheels all driven; null for others.</summary>
     public HydrostaticDefinition? Hydrostatic { get; init; }
 }
 

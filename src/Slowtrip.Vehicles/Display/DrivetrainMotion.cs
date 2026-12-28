@@ -61,8 +61,15 @@ public sealed class DrivetrainMotion
             }
 
             var shaft = (left + right) * 0.5f * final;
-            Turn(a, shaft);
-            if (_layout.HingeShaft >= 0 && _layout.AxleOf(_layout.HingeShaft) == a)
+            for (var i = 0; i < d.Axles.Length; i++) // Its own, and those that only pass its power on.
+            {
+                if (_layout.TurnsWith(i, vehicle.FourWheelDrive) == a)
+                {
+                    Turn(i, shaft);
+                }
+            }
+
+            if (_layout.HingeShaft >= 0 && _layout.TurnsWith(_layout.HingeShaft, vehicle.FourWheelDrive) == a)
             {
                 Turn(_layout.HingeShaft, shaft);
             }
@@ -93,9 +100,9 @@ public sealed class DrivetrainMotion
             return wheels[shaft - d.Axles.Length].AngularVelocity;
         }
 
-        shaft = shaft == _layout.HingeShaft ? _layout.AxleOf(shaft) : shaft;
-        if (shaft < d.Axles.Length)
+        if (shaft != _layout.InputShaft)
         {
+            shaft = _layout.TurnsWith(shaft, vehicle.FourWheelDrive) is >= 0 and var axle ? axle : _layout.AxleOf(shaft);
             return (wheels[shaft * 2].AngularVelocity + wheels[(shaft * 2) + 1].AngularVelocity) * 0.5f * final;
         }
 

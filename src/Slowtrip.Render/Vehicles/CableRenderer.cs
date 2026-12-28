@@ -66,7 +66,7 @@ public sealed unsafe class CableRenderer : IDisposable
                     continue;
                 }
 
-                var from = vehicle.InterpolatePoint(winch.Definition.Position, alpha);
+                var from = vehicle.InterpolatePoint(winch.Definition.Position, winch.Definition.Side, alpha);
                 var to = winch.Target.Position(alpha);
                 if (Vector3.DistanceSquared(from, to) < 0.01f)
                 {
@@ -138,7 +138,7 @@ public sealed unsafe class CableRenderer : IDisposable
 
     /// <summary>Where the cable comes from, seen from its target: its last bend, or the winch.</summary>
     private static Vector3 LastBend(Winch winch, float alpha) =>
-        winch.Path.BendCount > 0 ? winch.Path.Point(winch.Path.BendCount) : winch.Vehicle.InterpolatePoint(winch.Definition.Position, alpha);
+        winch.Path.BendCount > 0 ? winch.Path.Point(winch.Path.BendCount) : winch.Vehicle.InterpolatePoint(winch.Definition.Position, winch.Definition.Side, alpha);
 
     /// <summary>Strap around the prop, looped through an upright ring on the cable's side. Returns where the cable ends.</summary>
     private Vector3 AddStrap(ref PropMeshBuilder solid, int slot, in WinchTarget target, Vector3 towards, PhysicsWorld world)

@@ -1,0 +1,120 @@
+// Wheeled harvester after the John Deere 1270G 8W, without its boom nor head. The front frame carries a cab that turns and stays level; the rear one, the engine.
+// They steer on an upright hinge and roll one from the other.
+{
+  "id": "harvester_8w",
+  "nameKey": "VehicleHarvester",
+  // 22.9 t in working order, less about 3.9 t of boom and head.
+  "mass": 19000,
+  "durability": 2200,
+  "towDrag": 0.05,
+  // The cab, that turns as one piece.
+  "chassis": {
+    "length": 2.0, "width": 1.76, "height": 3.85, "collisionBottom": 1.8, "bodyForward": 1.5,
+    "centerOfMassHeight": 1.25, "centerOfMassForward": -0.1,
+    "cabLength": 1.9, "cabForward": 0.0, "cabInset": 0.04, "beltHeight": 2.4, "ladderFrame": false, "dragArea": 6,
+    // The frame under it: a case between the bogies, the foot of the boom.
+    "undercarriage": [
+      { "length": 3.35, "width": 0.95, "bottom": 0.72, "top": 1.42, "forward": 2.075 },
+      { "length": 0.7, "width": 0.9, "bottom": 1.42, "top": 1.85, "forward": 3.3 }
+    ]
+  },
+  "articulation": {
+    "forward": 0.065, "maxAngle": 44, "rate": 24, "acceleration": 80, "torque": 260000,
+    "maxRoll": 17, "rollHeight": 0.755, "rollFriction": 2500, "rollLock": 150000, "jointMass": 800,
+    "mass": 9200, "centerOfMassHeight": 1.15, "centerOfMassForward": -2.35,
+    "lowerPlate": 0.62, "upperPlate": 1.02,
+    "boxes": [
+      // Frame between the bogies, then the hood over them, up to the tail.
+      { "length": 3.4, "width": 0.95, "bottom": 0.72, "top": 1.45, "forward": -2.1 },
+      { "length": 3.35, "width": 1.9, "bottom": 1.45, "top": 2.4, "forward": -2.5 },
+      { "length": 0.35, "width": 1.9, "bottom": 1.0, "top": 1.45, "forward": -4.0 }
+    ],
+    "rams": [
+      { "base": { "offset": -0.36, "height": 0.86, "forward": 1.05 }, "tip": { "offset": -0.36, "height": 0.86, "forward": -0.32 }, "radius": 0.06 },
+      { "base": { "offset": 0.36, "height": 0.86, "forward": 1.05 }, "tip": { "offset": 0.36, "height": 0.86, "forward": -0.32 }, "radius": 0.06 }
+    ]
+  },
+  // 160° in all, after the view once unlocked. The ring is on a plate that a foot and two rams keep level, up to 17° of bank and 9° of slope.
+  "turret": {
+    "mode": "View", "lockedAtFirst": true, "carriesBody": true, "forward": 1.5, "maxAngle": 80, "rate": 45, "acceleration": 70,
+    "leveling": { "maxPitch": 9, "maxRoll": 17, "rate": 12, "pivotForward": 2.0, "ramForward": 1.0, "ramOffset": 0.42, "base": 1.42, "plate": 1.7 }
+  },
+  "driver": {
+    "offset": 0, "seatHeight": 2.48, "seatForward": 1.3, "recline": 10, "floorHeight": 1.88, "pedalForward": 1.92,
+    "wheel": { "height": 2.81, "forward": 1.71, "radius": 0.17, "thickness": 0.035, "tilt": 40, "lockAngle": 120 }
+  },
+  "lights": {
+    "head": { "offset": 0.6, "height": 3.76, "forward": 2.46 },
+    "tail": { "offset": 0.75, "height": 1.7, "forward": -4.18, "width": 0.24 },
+    "headRange": 55
+  },
+  "towPoints": [
+    { "side": "Front", "height": 0.9, "forward": 3.75 },
+    // On the engine's frame.
+    { "side": "Rear", "height": 1.07, "forward": -4.175 }
+  ],
+  // Traction winches, for steep ground.
+  "winches": [
+    { "side": "Front", "height": 1.2, "forward": 3.75, "pull": 120000, "cableLength": 60, "reelSpeed": 0.8 },
+    { "side": "Rear", "height": 1.32, "forward": -4.175, "pull": 120000, "cableLength": 60, "reelSpeed": 0.8 }
+  ],
+  // 710/45-26.5, two bogies whose beams rock 15° either way. The rear one always drives, the front one with the all-wheel drive, on to start with.
+  "axles": [
+    {
+      "forward": 2.965, "track": 2.25, "driven": false, "brakeTorque": 9000, "handbrakeTorque": 5000, "ratedLoad": 12000,
+      "suspension": { "kind": "WheelBogie", "spring": "Coil", "stiffness": 1500000, "damping": 9000, "travel": 0.28, "swing": 15 },
+      "wheel": { "radius": 0.67, "width": 0.71, "inertia": 100, "rimRadius": 0.34 }
+    },
+    {
+      "forward": 1.465, "track": 2.25, "driven": false, "brakeTorque": 9000, "handbrakeTorque": 5000, "ratedLoad": 12000,
+      "suspension": { "kind": "WheelBogie", "spring": "Coil", "stiffness": 1500000, "damping": 9000, "travel": 0.28, "swing": 15 },
+      "wheel": { "radius": 0.67, "width": 0.71, "inertia": 100, "rimRadius": 0.34 }
+    },
+    {
+      "forward": -1.465, "track": 2.25, "driven": true, "brakeTorque": 9000, "handbrakeTorque": 5000, "ratedLoad": 12000,
+      "suspension": { "kind": "WheelBogie", "spring": "Coil", "stiffness": 1500000, "damping": 9000, "travel": 0.28, "swing": 15 },
+      "wheel": { "radius": 0.67, "width": 0.71, "inertia": 100, "rimRadius": 0.34 }
+    },
+    {
+      "forward": -2.965, "track": 2.25, "driven": true, "brakeTorque": 9000, "handbrakeTorque": 5000, "ratedLoad": 12000,
+      "suspension": { "kind": "WheelBogie", "spring": "Coil", "stiffness": 1500000, "damping": 9000, "travel": 0.28, "swing": 15 },
+      "wheel": { "radius": 0.67, "width": 0.71, "inertia": 100, "rimRadius": 0.34 }
+    }
+  ],
+  // About 1.7 t a pair, for 710 tires; no faster than 10 km/h.
+  "bogieTracks": { "pairMass": 1700, "width": 0.78, "thickness": 0.07, "linkPitch": 0.17, "fitTime": 3, "maxSpeed": 2.8 },
+  // 9 L diesel, 200 kW at 1900 rpm, 1315 N·m; pump and motor, 210 kN; two ranges, 7 and 21 km/h.
+  "powertrain": {
+    "maxTorque": 1315, "peakTorqueRpm": 1300, "idleRpm": 800, "maxRpm": 2100, "engineInertia": 1.8,
+    "gears": [1.0], "reverseGear": 1.0, "finalDrive": 23.8,
+    "shiftUpRpm": 1900, "shiftDownRpm": 1000, "converterStallRatio": 1.0, "stallRpm": 1000, "efficiency": 0.72,
+    "hydrostatic": { "pull": 210000, "strokeTime": 3, "oilTank": { "offset": 0.62, "height": 1.95, "forward": -1.35, "length": 0.8, "width": 0.55, "thickness": 0.72 } }
+  },
+  "engine": {
+    "layout": "Rear",
+    "block": { "height": 1.72, "forward": -3.05, "length": 1.15, "width": 0.75, "thickness": 1.0 },
+    "bay": { "height": 1.75, "forward": -3.1, "length": 1.9, "width": 1.5, "thickness": 1.2 },
+    "radiator": { "height": 1.9, "forward": -4.05, "length": 0.08, "width": 1.3, "thickness": 0.8 },
+    "battery": { "offset": 0.7, "height": 1.62, "forward": -2.15, "length": 0.45, "width": 0.3, "thickness": 0.26 },
+    "transferDrop": 0.85,
+    "exhaust": {
+      "radius": 0.06, "soot": 0.4, "mufflerAfter": 1, "mufflerLength": 0.5, "mufflerRadius": 0.12,
+      "path": [
+        { "offset": 0.38, "height": 1.95, "forward": -2.9 },
+        { "offset": 0.65, "height": 2.2, "forward": -3.0 },
+        { "offset": 0.65, "height": 2.2, "forward": -3.75 },
+        { "offset": 0.65, "height": 2.75, "forward": -3.75 }
+      ]
+    }
+  },
+  "fuel": {
+    "capacity": 390, "idleRate": 3.5, "perKilowattHour": 0.23,
+    "filler": { "offset": -0.95, "height": 2.26, "forward": -1.4 },
+    "tanks": [
+      { "offset": -0.6, "height": 1.8, "forward": -1.55, "length": 1.2, "width": 0.6, "thickness": 0.6 }
+    ]
+  },
+  "driveline": { "fourWheelDrive": true, "fourWheelDriveOn": true, "diffLocks": true, "lowRangeRatio": 3.0 },
+  "handling": { "steerTipShare": 0.42, "driftAngle": 0 },
+  "tire": { "friction": 0.95, "lateralStiffness": 4, "rollingResistance": 0.035, "ratedDeflection": 0.075, "dampingTime": 0.08, "treadDepth": 0.04 }
+}

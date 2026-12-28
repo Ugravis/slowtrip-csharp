@@ -107,14 +107,16 @@ internal static unsafe class BlueprintOverlay
 
         void Wheelbase(BlueprintStage of, Span<byte> text)
         {
-            var axles = of.Blueprint.Definition.Axles;
+            var d = of.Blueprint.Definition;
+            var axles = d.Axles;
             if (axles.Length < 2)
             {
                 return;
             }
 
-            Utf8.TryWrite(text, $"{of.Blueprint.Definition.Wheelbase:F2} m", out var written);
-            var (from, to) = (of.Placement.M43 - axles[0].Forward, of.Placement.M43 - axles[^1].Forward);
+            Utf8.TryWrite(text, $"{d.AxleBase:F2} m", out var written);
+            var (from, to) = d.Articulation != null ? (of.Placement.M43 - d.SupportForward(0), of.Placement.M43 - d.SupportForward(axles.Length - 1))
+                : (of.Placement.M43 - axles[0].Forward, of.Placement.M43 - axles[^1].Forward);
             Dimension(list, view, new Vector3(x, 0f, from), new Vector3(x, 0f, to), new Vector3(side * Near, 0f, 0f) + near, text[..written], 0.5f - apart, alpha);
         }
     }
@@ -344,7 +346,7 @@ internal static unsafe class BlueprintOverlay
             case BlueprintPartKind.Suspension:
                 var s = d.Axles[part.Index].Suspension;
                 var kind = UiText.Text(UiNames.Suspension(d, s.Kind));
-                if (s.Kind == SuspensionKind.OscillatingAxle)
+                if (s.Kind is SuspensionKind.OscillatingAxle or SuspensionKind.WheelBogie)
                 {
                     kind.CopyTo(buf);
                     Utf8.TryWrite(buf[kind.Length..], $" · ±{s.Swing:F0}°", out var swing);

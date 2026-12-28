@@ -60,6 +60,8 @@ internal static class TrackDrivetrainMesh
         }
     }
 
+    public static void AddOilTank(ref PropMeshBuilder mesh, in PartBox tank, in Matrix4x4 world) => Box(ref mesh, tank, TankColor, world);
+
     /// <param name="bodywork">Of the pump and the tank: other than <paramref name="world"/> on a turntable.</param>
     public static void AddHoses(ref PropMeshBuilder solid, TrackDrivetrain drive, in Matrix4x4 bodywork, in Matrix4x4 world)
     {

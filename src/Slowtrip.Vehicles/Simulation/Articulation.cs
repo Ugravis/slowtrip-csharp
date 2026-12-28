@@ -6,7 +6,7 @@ namespace Slowtrip.Vehicles.Simulation;
 /// <summary>
 /// Folding state of an <see cref="ArticulationDefinition"/>: how far the driver has folded the vehicle, which straightens as it rolls once they no longer steer, and how fast its
 /// rams have to go to get there. Standing, or without the engine, it stays as it is. Knows nothing of the bodies: what carries it measures the angle and turns the hinge. Angles in radians, positive
-/// to steer right. Allocation-free.
+/// to steer right. The hinged frame may also roll on its bearing (<see cref="ArticulationDefinition.MaxRoll"/>): nothing drives that, it is only told where it is. Allocation-free.
 /// </summary>
 public sealed class Articulation(ArticulationDefinition definition)
 {
@@ -18,6 +18,7 @@ public sealed class Articulation(ArticulationDefinition definition)
     private const float StraightenFull = 1.5f; // ...and from there on it straightens as fast as it can.
 
     private float _previous;
+    private float _previousRoll;
     private float _rate; // rad/s
     private float _held; // Where the rams are.
 
@@ -25,6 +26,9 @@ public sealed class Articulation(ArticulationDefinition definition)
 
     /// <summary>As measured at the last step.</summary>
     public float Angle { get; private set; }
+
+    /// <summary>How far the hinged frame rolls from the main one, as measured at the last step, radians: positive when its right side is the higher.</summary>
+    public float Roll { get; private set; }
 
     /// <summary>The rams are at work.</summary>
     public bool Steering => _rate != 0f;
@@ -78,17 +82,20 @@ public sealed class Articulation(ArticulationDefinition definition)
     }
 
     /// <summary>Where the frames are after the physics step.</summary>
-    public void Measure(float angle)
+    public void Measure(float angle, float roll)
     {
         _previous = Angle;
+        _previousRoll = Roll;
         Angle = angle;
+        Roll = roll;
     }
 
-    /// <summary>Put there by hand.</summary>
+    /// <summary>Put there by hand, both frames level.</summary>
     public void Set(float angle)
     {
         _rate = 0f;
         _held = Angle = _previous = angle;
+        Roll = _previousRoll = 0f;
     }
 
     /// <summary>Stops there, for good.</summary>
@@ -96,10 +103,14 @@ public sealed class Articulation(ArticulationDefinition definition)
     {
         _rate = 0f;
         _previous = Angle;
+        _previousRoll = Roll;
     }
 
     /// <summary>Between the last two steps.</summary>
     public float Interpolate(float alpha) => float.Lerp(_previous, Angle, alpha);
+
+    /// <summary>The same for the roll.</summary>
+    public float InterpolateRoll(float alpha) => float.Lerp(_previousRoll, Roll, alpha);
 
     /// <summary>As a share of the furthest, -1 (left) to 1.</summary>
     public float Share => Angle / Definition.Most;

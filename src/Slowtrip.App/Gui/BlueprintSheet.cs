@@ -162,6 +162,7 @@ internal static unsafe class BlueprintSheet
         Switch(TextId.HudFourWheelDrive, driveline.FourWheelDrive, v.FourWheelDrive);
         Switch(TextId.HudDiffLock, driveline.DiffLocks, v.DiffLocked);
         Switch(TextId.HudLowRange, driveline.LowRangeRatio > 0f, v.LowRange);
+        Switch(TextId.HudBogieTracks, v.BogieTracks != null, v.BogieTracks is { On: true });
     }
 
     private static void Switch(TextId name, bool fitted, bool on)
@@ -191,7 +192,7 @@ internal static unsafe class BlueprintSheet
         Row(TextId.BlueprintLength, a, b, static (text, v) => Utf8.TryWrite(text, $"{v.Size.Z:F2} m", out var n) ? n : 0);
         Row(TextId.BlueprintWidth, a, b, static (text, v) => Utf8.TryWrite(text, $"{v.Size.X:F2} m", out var n) ? n : 0);
         Row(TextId.BlueprintHeight, a, b, static (text, v) => Utf8.TryWrite(text, $"{v.Size.Y:F2} m", out var n) ? n : 0);
-        Row(TextId.BlueprintWheelbase, a, b, static (text, v) => v.Definition.Axles.Length == 1 ? None(text) : Utf8.TryWrite(text, $"{v.Definition.Wheelbase:F2} m", out var n) ? n : 0);
+        Row(TextId.BlueprintWheelbase, a, b, static (text, v) => v.Definition.Axles.Length == 1 ? None(text) : Utf8.TryWrite(text, $"{v.Definition.AxleBase:F2} m", out var n) ? n : 0);
         Row(TextId.BlueprintTrack, a, b, static (text, v) => v.Definition.Axles[0].Track == 0f ? None(text) : Utf8.TryWrite(text, $"{v.Definition.Axles[0].Track:F2} m", out var n) ? n : 0);
         Row(TextId.BlueprintClearance, a, b, static (text, v) => Utf8.TryWrite(text, $"{v.Clearance * 100f:F0} cm", out var n) ? n : 0);
         Row(a.Definition.Tracks != null ? TextId.BlueprintBeltWidth : TextId.BlueprintPartTire, a, b, static (text, v) => v.Definition.Tracks is { } tracks ? Utf8.TryWrite(text, $"{tracks.BeltWidth * 100f:F0} cm", out var belt) ? belt : 0 : Utf8.TryWrite(text, $"Ø {v.Definition.Axles[0].Wheel.Radius * 200f:F0} cm", out var n) ? n : 0);
@@ -294,8 +295,14 @@ internal static unsafe class BlueprintSheet
                 }
 
                 var last = (SpringKind)(-1);
-                foreach (var axle in d.Axles)
+                for (var a = 0; a < d.Axles.Length; a++)
                 {
+                    var axle = d.Axles[a];
+                    if (axle.Suspension.Kind == SuspensionKind.WheelBogie && d.BogiePartner(a) < a)
+                    {
+                        continue; // With the first axle of the pair.
+                    }
+
                     if (axle.Suspension.IsUnsprung)
                     {
                         MenuWidgets.ValueRow(UiText.Text(label), UiText.Text(UiNames.Suspension(d, axle.Suspension.Kind)), ImGui.GetColorU32(color));

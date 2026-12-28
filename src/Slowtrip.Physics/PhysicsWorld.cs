@@ -97,8 +97,12 @@ public sealed class PhysicsWorld : IDisposable
     private readonly List<PhysicsBody> _dynamicBodies = [];
     private readonly List<PhysicsJoint> _joints = [];
     private readonly List<WheelShape> _wheelShapes = [];
-    private readonly GroupFilterTable _hinged; // Two bodies of one hinge, a group each pair.
+    private readonly GroupFilterTable _hinged; // Bodies of one machine, a group each machine.
     private uint _hinges;
+
+    /// <summary>Bodies of one machine, at most.</summary>
+    public const uint MostJoined = 3;
+
     private readonly List<BoxProbe> _probes = [];
     private readonly ShapeCastSettings _overlapSettings = new() { BackFaceModeTriangles = BackFaceMode.CollideWithBackFaces, BackFaceModeConvex = BackFaceMode.CollideWithBackFaces }; // Whichever way it lies.
     private readonly ObstacleLayerFilter _obstacles = new();
@@ -109,8 +113,14 @@ public sealed class PhysicsWorld : IDisposable
     {
         EnsureFoundation();
         _carriers = new CarrierFilter(_platforms);
-        _hinged = new GroupFilterTable(2);
-        _hinged.DisableCollision(new CollisionSubGroupID(0), new CollisionSubGroupID(1));
+        _hinged = new GroupFilterTable(MostJoined);
+        for (uint i = 0; i < MostJoined; i++)
+        {
+            for (var j = i + 1; j < MostJoined; j++)
+            {
+                _hinged.DisableCollision(new CollisionSubGroupID(i), new CollisionSubGroupID(j));
+            }
+        }
 
         _pairFilter = new ObjectLayerPairFilterTable(PhysicsLayers.ObjectLayerCount);
         _pairFilter.EnableCollision(PhysicsLayers.Static, PhysicsLayers.Moving);
@@ -374,16 +384,28 @@ public sealed class PhysicsWorld : IDisposable
     }
 
     /// <summary>
-    /// Joins two dynamic bodies by an upright hinge at a point given in the space of each, with a motor (<see cref="PhysicsJoint.DriveHinge"/>), as
-    /// one machine: they no longer collide with each other. Allocates.
+    /// Makes one machine of some dynamic bodies, <see cref="MostJoined"/> at most: they no longer collide with each other.
     /// </summary>
+    public void JoinAsOne(params ReadOnlySpan<PhysicsBody> bodies)
+    {
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(bodies.Length, (int)MostJoined);
+        var group = new CollisionGroupID(++_hinges);
+        for (var i = 0; i < bodies.Length; i++)
+        {
+            bodies[i].Handle.CollisionGroup = new CollisionGroup(_hinged, group, new CollisionSubGroupID((uint)i));
+        }
+    }
+
+    /// <summary>
+    /// Joins two dynamic bodies by a hinge at a point given in the space of each, with a motor (<see cref="PhysicsJoint.DriveHinge"/>). They still
+    /// collide, unless <see cref="JoinAsOne"/>. Allocates.
+    /// </summary>
+    /// <param name="axis">What it turns about, in the space of both: up, or along the vehicle (+Z).</param>
     /// <param name="most">Furthest it turns either way, rad.</param>
     /// <param name="torque">Most the motor gives, N·m.</param>
-    public PhysicsJoint CreateHinge(PhysicsBody a, PhysicsBody b, Vector3 pointA, Vector3 pointB, float most, float torque)
+    /// <param name="friction">What it resists turning with while the motor is off (<see cref="PhysicsJoint.FreeHinge"/>), N·m.</param>
+    public PhysicsJoint CreateHinge(PhysicsBody a, PhysicsBody b, Vector3 pointA, Vector3 pointB, Vector3 axis, float most, float torque, float friction = 0f)
     {
-        var group = new CollisionGroupID(++_hinges);
-        a.Handle.CollisionGroup = new CollisionGroup(_hinged, group, new CollisionSubGroupID(0));
-        b.Handle.CollisionGroup = new CollisionGroup(_hinged, group, new CollisionSubGroupID(1));
         var motor = new MotorSettings();
         motor.SetTorqueLimit(torque);
         var settings = new HingeConstraintSettings
@@ -391,12 +413,13 @@ public sealed class PhysicsWorld : IDisposable
             Space = ConstraintSpace.LocalToBodyCOM,
             Point1 = pointA - a.LocalCenterOfMass,
             Point2 = pointB - b.LocalCenterOfMass,
-            HingeAxis1 = Vector3.UnitY,
-            HingeAxis2 = Vector3.UnitY,
+            HingeAxis1 = axis,
+            HingeAxis2 = axis,
             NormalAxis1 = Vector3.UnitX,
             NormalAxis2 = Vector3.UnitX,
             LimitsMin = -most,
             LimitsMax = most,
+            MaxFrictionTorque = friction,
             MotorSettings = motor,
         };
         var hinge = (HingeConstraint)settings.CreateConstraint(a.Handle, b.Handle);

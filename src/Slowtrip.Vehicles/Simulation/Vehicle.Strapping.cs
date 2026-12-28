@@ -10,6 +10,9 @@ public readonly record struct Strap(Vector3 Load, Vector3 Floor)
 {
     /// <summary>Its way over the load to where the one across from it starts, both ends included; null when each holds on its own.</summary>
     public Vector3[]? Over { get; init; }
+
+    /// <summary>The two-wheeler it holds, which sinks on its tires; null for any other load.</summary>
+    public Vehicle? Cycle { get; init; }
 }
 
 /// <summary>
@@ -18,9 +21,6 @@ public readonly record struct Strap(Vector3 Load, Vector3 Floor)
 /// </summary>
 public sealed partial class Vehicle
 {
-    /// <summary>They follow each other in <see cref="Straps"/>, in the order of the <see cref="Loads"/>.</summary>
-    public const int StrapsPerLoad = 4;
-
     private const float StrapSpread = 0.7f; // m a strap goes lengthwise, away from the load's middle.
     private const float StrapEdge = 0.1f; // m from the floor's side.
 
@@ -257,7 +257,7 @@ public sealed partial class Vehicle
 
     private static Vector3 LoadCenter(Vehicle load) => load._strappedPosition + Vector3.Transform(load.CenterOfMass, load._strappedRotation);
 
-    /// <summary>Four per load: from its front and rear ends, down to both sides of the floor. Those of a load on tracks go over its belts.</summary>
+    /// <summary>Four per load: from its front and rear ends, down to both sides of the floor. Those of a load on tracks go over its belts, those of one on wheel bogies over each of these.</summary>
     private void TieStraps()
     {
         _straps.Clear();
@@ -279,6 +279,18 @@ public sealed partial class Vehicle
                 continue;
             }
 
+            if (d.Axles[0].Suspension.Kind == SuspensionKind.WheelBogie)
+            {
+                TieBogies(load, side, rear);
+                continue;
+            }
+
+            if (d.Articulation != null)
+            {
+                TieFrames(load, side, rear);
+                continue;
+            }
+
             var front = -d.Chassis.BodyForward - (d.Chassis.Length * 0.5f);
             for (var end = -1f; end <= 1f; end += 2f)
             {
@@ -297,39 +309,100 @@ public sealed partial class Vehicle
         }
     }
 
-    /// <summary>One over each belt, front to rear, drawn tight from floor to floor: the front half has the way over it.</summary>
+    /// <summary>One over each belt, front to rear: the two front halves first.</summary>
     /// <inheritdoc cref="TieCycle"/>
     private void TieTracks(Vehicle load, TracksDefinition t, float side, float rear)
     {
-        var c = Definition.Chassis;
-        var back = Quaternion.Conjugate(load._strappedRotation);
-        Span<Vector3> feet = stackalloc Vector3[4]; // Front left, front right, rear left, rear right, as the straps.
-        for (var i = 0; i < feet.Length; i++)
-        {
-            var forward = i < 2 ? t.Front.Forward + t.Front.Radius + StrapSpread : t.Rear.Forward - t.Rear.Radius - StrapSpread;
-            var foot = load._strappedPosition + Vector3.Transform(new Vector3((i % 2 == 0 ? -0.5f : 0.5f) * load.Definition.Axles[0].Track, 0f, -forward), load._strappedRotation);
-            foot = new Vector3(Math.Clamp(foot.X, -side, side), 0f, Math.Clamp(foot.Z, -c.BodyForward - (c.Length * 0.5f) + StrapEdge, rear));
-            feet[i] = foot with { Y = FloorTop(foot.Z) };
-        }
-
         Span<Vector2> bends = stackalloc Vector2[TrackPath.MostStrapPoints];
-        var over = new Vector3[2][];
-        for (var i = 0; i < over.Length; i++)
+        var first = _straps.Count;
+        for (var across = -0.5f; across <= 0.5f; across++)
         {
-            var count = TrackPath.StrapOver(t, Ahead(feet[i]), Ahead(feet[i + 2]), bends);
-            over[i] = new Vector3[count];
-            for (var p = 0; p < count; p++)
+            var middle = new Vector3(across * load.Definition.Axles[0].Track, 0f, 0f);
+            var front = Foot(load, middle + new Vector3(0f, 0f, -t.Front.Forward - t.Front.Radius - StrapSpread), side, rear);
+            var back = Foot(load, middle + new Vector3(0f, 0f, -t.Rear.Forward + t.Rear.Radius + StrapSpread), side, rear);
+            var count = TrackPath.StrapOver(t, Along(load, front, middle, -Vector3.UnitZ), Along(load, back, middle, -Vector3.UnitZ), bends);
+            var over = Over(load, middle, -Vector3.UnitZ, bends[..count]);
+            _straps.Insert(first + (across < 0f ? 0 : 1), new Strap(over[0], front) { Over = over });
+            _straps.Add(new Strap(over[^1], back));
+        }
+    }
+
+    /// <summary>One over the two wheels of each side of each bogie, where they stand, folded or not, with their tracks if it wears any.</summary>
+    /// <inheritdoc cref="TieCycle"/>
+    private void TieBogies(Vehicle load, float side, float rear)
+    {
+        const float Reach = 0.4f; // m from a tire to a ratchet: there is another bogie past it.
+        var d = load.Definition;
+        Span<Vector2> bends = stackalloc Vector2[TrackPath.MostStrapPoints];
+        for (var wheel = 0; wheel < load._pose.Length; wheel++)
+        {
+            if (d.BogiePartner(wheel / 2) <= wheel / 2)
             {
-                over[i][p] = load._strappedPosition + Vector3.Transform(new Vector3((i == 0 ? -0.5f : 0.5f) * load.Definition.Axles[0].Track, bends[p].Y, -bends[p].X), load._strappedRotation);
+                continue;
+            }
+
+            var (ahead, behind) = (load._pose[wheel].Center, load._pose[wheel + 2].Center);
+            var middle = ((ahead + behind) * 0.5f) with { Y = 0f };
+            var way = Vector3.Normalize((ahead - behind) with { Y = 0f });
+            var radius = d.Axles[wheel / 2].Wheel.Radius + (load.BogieTracks is { On: true } tracks ? tracks.Definition.Thickness : 0f);
+            ReadOnlySpan<TrackCircle> wheels = [new(new Vector2(Vector3.Dot(ahead - middle, way), ahead.Y), radius), new(new Vector2(Vector3.Dot(behind - middle, way), behind.Y), radius)];
+            var front = Foot(load, middle + (way * (wheels[0].Center.X + radius + Reach)), side, rear);
+            var back = Foot(load, middle + (way * (wheels[1].Center.X - radius - Reach)), side, rear);
+            var count = TrackPath.StrapOver(wheels, Along(load, front, middle, way), Along(load, back, middle, way), bends);
+            var over = Over(load, middle, way, bends[..count]);
+            _straps.Add(new Strap(over[0], front) { Over = over });
+            _straps.Add(new Strap(over[^1], back));
+        }
+    }
+
+    /// <summary>From the tow points at the front of one frame and the rear of the other, folded or not, out past its wheels: neither frame is left loose.</summary>
+    /// <inheritdoc cref="TieCycle"/>
+    private void TieFrames(Vehicle load, float side, float rear)
+    {
+        const float Apart = 0.25f; // m from the centreline to a hook.
+        const float Past = 0.5f; // m from the wheels, or the end of the frame, to a ratchet.
+        var d = load.Definition;
+        var hinge = load.InterpolateHinge(1f);
+        for (var end = 1f; end >= -1f; end -= 2f)
+        {
+            var axle = d.Axles[end > 0f ? 0 : ^1];
+            var held = Array.Find(d.TowPoints, p => p.Side == (end > 0f ? VehicleSide.Front : VehicleSide.Rear));
+            var (height, forward) = held != null ? (held.Height, held.Forward) : (axle.Wheel.Radius, axle.Forward);
+            var past = end * (MathF.Max(end * forward, (end * axle.Forward) + axle.Wheel.Radius) + Past);
+            var on = d.IsHingedAt(forward) ? hinge : Matrix4x4.Identity;
+            for (var across = -1f; across <= 1f; across += 2f)
+            {
+                var hook = Vector3.Transform(new Vector3(across * Apart, height, -forward), on);
+                var foot = Foot(load, Vector3.Transform(new Vector3(across * axle.Track * 0.5f, 0f, -past), on), side, rear);
+                _straps.Add(new Strap(load._strappedPosition + Vector3.Transform(hook, load._strappedRotation), foot));
             }
         }
+    }
 
-        for (var i = 0; i < feet.Length; i++)
+    /// <summary>On the floor, as close as there is some to a point in the space of the load.</summary>
+    /// <inheritdoc cref="TieCycle"/>
+    private Vector3 Foot(Vehicle load, Vector3 at, float side, float rear)
+    {
+        var c = Definition.Chassis;
+        var foot = load._strappedPosition + Vector3.Transform(at, load._strappedRotation);
+        foot = new Vector3(Math.Clamp(foot.X, -side, side), 0f, Math.Clamp(foot.Z, -c.BodyForward - (c.Length * 0.5f) + StrapEdge, rear));
+        return foot with { Y = FloorTop(foot.Z) };
+    }
+
+    /// <summary>How far a point of the floor is from <paramref name="middle"/> along <paramref name="way"/>, both in the space of the load.</summary>
+    private static float Along(Vehicle load, Vector3 foot, Vector3 middle, Vector3 way) =>
+        Vector3.Dot(Vector3.Transform(foot - load._strappedPosition, Quaternion.Conjugate(load._strappedRotation)) - middle, way);
+
+    /// <summary>The bends of a strap, along <paramref name="way"/> and up from <paramref name="middle"/>, in the space of this trailer.</summary>
+    private static Vector3[] Over(Vehicle load, Vector3 middle, Vector3 way, ReadOnlySpan<Vector2> bends)
+    {
+        var over = new Vector3[bends.Length];
+        for (var i = 0; i < over.Length; i++)
         {
-            _straps.Add(new Strap(over[i % 2][i < 2 ? 0 : ^1], feet[i]) { Over = i < 2 ? over[i] : null });
+            over[i] = load._strappedPosition + Vector3.Transform(middle + (way * bends[i].X) + (Vector3.UnitY * bends[i].Y), load._strappedRotation);
         }
 
-        float Ahead(Vector3 foot) => -Vector3.Transform(foot - load._strappedPosition, back).Z;
+        return over;
     }
 
     /// <summary>
@@ -362,7 +435,7 @@ public sealed partial class Vehicle
 
                 foot.Z = Math.Clamp(foot.Z, -c.BodyForward - (c.Length * 0.5f) + StrapEdge, rear);
                 foot.Y = FloorTop(foot.Z);
-                _straps.Add(new Strap(hook, foot));
+                _straps.Add(new Strap(hook, foot) { Cycle = load });
             }
         }
     }

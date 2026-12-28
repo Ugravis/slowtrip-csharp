@@ -227,7 +227,7 @@ public sealed partial class VehicleBlueprint
             clearance = MathF.Min(clearance, pedals.Crank.Height - pedals.Crank.RingRadius);
         }
 
-        foreach (var box in definition.Chassis.Boxes)
+        foreach (var box in (ReadOnlySpan<BodyBoxDefinition>)[.. definition.Chassis.Boxes, .. definition.Chassis.Undercarriage, .. definition.Articulation?.Boxes ?? []])
         {
             clearance = MathF.Min(clearance, box.Bottom);
         }
@@ -310,7 +310,7 @@ public sealed partial class VehicleBlueprint
     {
         BlueprintPartKind.Engine or BlueprintPartKind.Gearbox or BlueprintPartKind.TransferCase or BlueprintPartKind.InputShaft
             or BlueprintPartKind.Cranks or BlueprintPartKind.Chain or (>= BlueprintPartKind.Track and <= BlueprintPartKind.Hoses) or BlueprintPartKind.TrackWheel => true,
-        BlueprintPartKind.Propshaft => IsDriven(Layout.AxleOf(part.Index), fourWheel),
+        BlueprintPartKind.Propshaft => Layout.TurnsWith(part.Index, fourWheel) >= 0,
         BlueprintPartKind.Differential => IsDriven(part.Index, fourWheel),
         BlueprintPartKind.HalfShaft or BlueprintPartKind.Wheel or BlueprintPartKind.Tire => IsDriven(part.Index / 2, fourWheel),
         _ => false,
@@ -388,12 +388,25 @@ public sealed partial class VehicleBlueprint
     private bool IsDriven(int axle, bool fourWheel) =>
         Definition.Axles[axle].Driven || (fourWheel && Definition.Driveline.FourWheelDrive);
 
-    /// <summary>In a driven beam, a shaft from the differential to each hub: the layout leaves them out, as nothing shows of them in game.</summary>
+    /// <summary>In a driven beam, a shaft from the differential to each hub, or in the case of a wheel bogie to the middle of each of its beams, on its first axle: the layout leaves them out, as nothing shows of them in game.</summary>
     private void PlaceBeamShafts()
     {
         for (var i = 0; i < _wheels.Length; i++)
         {
             var axle = Definition.Axles[i / 2];
+            if (axle.Suspension.Kind == SuspensionKind.WheelBogie && Definition.HasDifferential(i / 2))
+            {
+                var pivot = BogieShape.Pivot(Definition, i / 2);
+                var way = i % 2 == 0 ? -1f : 1f;
+                _shafts[Layout.HalfShaft(i)] = new ShaftPose
+                {
+                    Start = pivot with { X = way * DrivetrainLayout.BogieDifferentialRadius * 0.9f },
+                    End = pivot with { X = way * BogieShape.BeamOffset(axle) },
+                    Radius = DrivetrainLayout.HalfShaftRadius * UnderbodyPart.Scale(axle.Wheel),
+                };
+                continue;
+            }
+
             if (!axle.Suspension.IsBeam || !Definition.HasDifferential(i / 2))
             {
                 continue;
@@ -526,12 +539,25 @@ public sealed partial class VehicleBlueprint
                 AddRod(i * 2, pose.Base, pose.Mouth, on.Rams[i].Radius);
                 AddRod((i * 2) + 1, pose.Heel, pose.Tip, on.Rams[i].RodRadius);
             }
+
+            for (var side = 0; side < 2 && d.Turret?.Leveling is { } leveling; side++)
+            {
+                var (foot, top) = leveling.Ram(side);
+                AddRod((on.Rams.Length * 2) + side, foot, top, LevelingDefinition.RamRadius);
+            }
         }
 
         void AddFrame()
         {
             var (front, rear) = d.RailEnds;
-            Add(BlueprintPartKind.Frame, 0, new Vector3(-rail, d.RailsBottom, -front), new Vector3(rail, d.RailsTop, -rear), up * 0.55f);
+            var (low, high) = (new Vector3(-rail, d.RailsBottom, -front), new Vector3(rail, d.RailsTop, -rear));
+            foreach (var box in c.Undercarriage)
+            {
+                low = Vector3.Min(low, new Vector3(-box.Width * 0.5f, box.Bottom, low.Z));
+                high = Vector3.Max(high, new Vector3(box.Width * 0.5f, box.Top, high.Z));
+            }
+
+            Add(BlueprintPartKind.Frame, 0, low, high, up * 0.55f);
         }
 
         if (d.Trailer is { } trailer)
@@ -560,7 +586,14 @@ public sealed partial class VehicleBlueprint
                 AddBox(BlueprintPartKind.AxleBeam, a, hub with { X = 0f }, new Vector3(reach, tube, tube), Vector3.Zero);
             }
 
-            if (axle.Suspension.Kind is not (SuspensionKind.Rigid or SuspensionKind.FixedAxle)) // Nothing to show there.
+            if (axle.Suspension.Kind == SuspensionKind.WheelBogie)
+            {
+                if (d.BogiePartner(a) > a) // One for the pair.
+                {
+                    AddBox(BlueprintPartKind.Suspension, a, BogieShape.Pivot(d, a), BogieShape.BeamHalf(d, a) with { X = reach }, Vector3.Zero);
+                }
+            }
+            else if (axle.Suspension.Kind is not (SuspensionKind.Rigid or SuspensionKind.FixedAxle)) // Nothing to show there.
             {
                 AddSuspension();
             }
@@ -811,6 +844,11 @@ public sealed partial class VehicleBlueprint
         if (Layout.TransferCase is { } transfer)
         {
             AddBox(BlueprintPartKind.TransferCase, 0, transfer.Center, transfer.HalfExtents);
+        }
+
+        if (Definition.Powertrain.Hydrostatic is { } hydrostatic && Layout.Tracks == null)
+        {
+            AddBox(BlueprintPartKind.OilTank, 0, hydrostatic.OilTank.Position, hydrostatic.OilTank.HalfExtents);
         }
 
         if (Layout.Tracks is { } drive)
