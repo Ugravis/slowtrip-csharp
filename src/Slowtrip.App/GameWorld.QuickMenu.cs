@@ -224,6 +224,11 @@ public sealed unsafe partial class GameWorld
             content.Add(works ? QuickAction.WorkMode : QuickAction.TurretLock, works ? turret.Working : turret.Locked);
         }
 
+        if (vehicle.BogieTracks is { } tracks && (vehicle.CanFitTracks || tracks.Moving)) // Standing only.
+        {
+            content.Add(QuickAction.BogieTracks, tracks.Wanted, tracks.Moving);
+        }
+
         var fleet = _active.Fleet;
         if (fleet.CanDetachTrailer || fleet.TrailerInReach != null)
         {

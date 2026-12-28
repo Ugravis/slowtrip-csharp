@@ -420,7 +420,7 @@ public static unsafe class VehicleTelemetryHud
     private static int FrontAxles(VehicleDefinition d)
     {
         var fronts = 1;
-        while (fronts < d.Axles.Length - 1 && d.Axles[fronts].FrontSteered)
+        while (fronts < d.Axles.Length - 1 && (d.Articulation != null ? d.IsHinged(fronts) == d.IsHinged(0) : d.Axles[fronts].FrontSteered)) // In two frames, those of the front one.
         {
             fronts++;
         }

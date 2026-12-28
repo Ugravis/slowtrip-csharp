@@ -4,7 +4,7 @@ using Slowtrip.App.Platform;
 
 using Slowtrip.Sim.Terrain;
 
-// Usage: slowtrip [--play] [--map lab|world] [--benchmark <seconds>] [--seed <n>] [--chunks] [--colliders] [--quick-menu] [--winch] [--cargo] [--vehicle <id>] [--trailer <id>] [--tow-bar <id>] [--load <id>[,<id>...]] [--ramps] [--tipped] [--folded] [--hold flashlight|towbar] [--fly] [--engine] [--anchors]
+// Usage: slowtrip [--play] [--map lab|world] [--benchmark <seconds>] [--seed <n>] [--chunks] [--colliders] [--quick-menu] [--winch] [--cargo] [--vehicle <id>] [--trailer <id>] [--tow-bar <id>] [--load <id>[,<id>...]] [--ramps] [--tipped] [--folded] [--tracks] [--hold flashlight|towbar] [--fly] [--engine] [--anchors]
 //   --play:      starts in game, skipping the start menu (implied by --benchmark; Debug: see DevSettings).
 //   --map:       map a game starts on: lab (flat grey grid, default) or world (procedural relief).
 //   --benchmark: runs uncapped (no VSync) for N seconds, then prints frame statistics.
@@ -22,6 +22,7 @@ using Slowtrip.Sim.Terrain;
 //   --ramps:     with the ramps of that trailer coming down.
 //   --tipped:    starts with the bed of the vehicle raised.
 //   --folded:    starts with an articulated vehicle folded to the right.
+//   --tracks:    starts with the tracks of the vehicle's bogies being laid.
 //   --hold:      starts on foot with that in hand.
 //   --fly:       starts with the fly camera.
 //   --engine:    starts with the ignition on: starter, then the engine idling and its smoke.
@@ -118,6 +119,7 @@ var options = new GameOptions(map, seed)
     StartWithRamps = args.Contains("--ramps"),
     StartTipped = args.Contains("--tipped"),
     StartFolded = args.Contains("--folded"),
+    StartOnTracks = args.Contains("--tracks"),
     StartInside = args.Contains("--inside"),
     StartHolding = startHolding,
     StartFlying = args.Contains("--fly"),

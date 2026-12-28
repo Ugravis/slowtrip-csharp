@@ -84,6 +84,7 @@ public static class UiNames
         SuspensionKind.SolidAxle => TextId.BlueprintSolidAxle,
         SuspensionKind.FixedAxle => TextId.BlueprintFixedAxle,
         SuspensionKind.OscillatingAxle => TextId.BlueprintOscillatingAxle,
+        SuspensionKind.WheelBogie => TextId.BlueprintWheelBogie,
         SuspensionKind.TrackBogie => TextId.BlueprintRockingBeam,
         SuspensionKind.Rigid => d.Tracks?.Frames != null ? TextId.BlueprintTrackFrames : TextId.BlueprintRigid,
         _ => TextId.BlueprintBogie,

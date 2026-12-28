@@ -55,6 +55,9 @@ public sealed record GameOptions(MapKind Map, ulong Seed)
     /// <summary>An articulated vehicle starts folded to the right (benchmarks, dev).</summary>
     public bool StartFolded { get; init; }
 
+    /// <summary>The tracks of the vehicle's bogies are being laid (benchmarks, dev).</summary>
+    public bool StartOnTracks { get; init; }
+
     /// <summary>Starts on foot in the interior of that vehicle, its doors open and everything on (benchmarks, dev).</summary>
     public bool StartInside { get; init; }
 

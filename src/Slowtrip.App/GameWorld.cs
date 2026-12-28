@@ -127,6 +127,12 @@ public sealed unsafe partial class GameWorld : IDisposable
             ActiveVehicle.Fold(1f);
         }
 
+        if (options.StartOnTracks)
+        {
+            ActiveVehicle.FitTracks(false); // On already in the Lab.
+            ActiveVehicle.ToggleBogieTracks();
+        }
+
         if (options.StartAtCargo)
         {
             StartAtCargo();
@@ -702,7 +708,7 @@ public sealed unsafe partial class GameWorld : IDisposable
     /// F: player/fly camera; leaving fly with F drops the player on foot right there (they fall).
     /// Shift+F or Cmd+F (Ctrl+F): back to the player where they were. Tab, shift+Tab: next/previous
     /// vehicle (on foot too: straight to its wheel). R: recover (upright, dropped from 1.5 m; the driving keys shift it as it falls). At the wheel: I engine (W or S start it too),
-    /// P parking brake (at speed, brakes every wheel), Shift+P that of the vehicles on a cable or a tow bar (on foot too, beside a bar), L headlights, T winches (Shift+T: which ones), U tow bar (on foot too), 1 four-wheel drive, 2 diff locks, 3 low range (top-row digit
+    /// P parking brake (at speed, brakes every wheel), Shift+P that of the vehicles on a cable or a tow bar (on foot too, beside a bar), L headlights, T winches (Shift+T: which ones), U tow bar (on foot too), 1 four-wheel drive, 2 diff locks, 3 low range, 5 the tracks of its bogies, standing (top-row digit
     /// keys, by position), V chase/cockpit view (and rear, long vehicles), C get out, Shift+C to the back of a van. On foot: E get in, or use the door or fitting faced, Space jump, L flashlight, digits the items of the <see cref="Hotbar"/>. E held uses what is near (<see cref="MapSession.SelectedAction"/>); pressed at a cargo site, it opens its panel; near a trailer, it attaches it. Q: the next thing E could do; without any, work mode, where the steering keys turn the body, and out of it, or locks the turret. G: attach or detach a trailer. K, J: ramps and straps of a trailer that carries vehicles, at the wheel of what tows it or on foot beside it. Flying: E gets in the vehicle faced; L, U, Shift+P and digits as on foot.
     /// </summary>
     private void HandleGameKey(SDL_Scancode key, SDL_Keymod mod)
@@ -803,6 +809,9 @@ public sealed unsafe partial class GameWorld : IDisposable
                 break;
             case SDL_Scancode.SDL_SCANCODE_4 when driving:
                 ActiveVehicle.ToggleRearSteer();
+                break;
+            case SDL_Scancode.SDL_SCANCODE_5 when driving:
+                ActiveVehicle.ToggleBogieTracks();
                 break;
             case >= SDL_Scancode.SDL_SCANCODE_1 and <= SDL_Scancode.SDL_SCANCODE_9 when HandsFree:
                 if (Hotbar.ItemOn(key) is { } item)
@@ -975,7 +984,7 @@ public sealed unsafe partial class GameWorld : IDisposable
         _blueprintsAsked |= (clicked & VehicleHudActions.Blueprints) != 0;
     }
 
-    /// <summary>Driveline boxes act like their keys: 1, 2, 3, 4, Q.</summary>
+    /// <summary>Driveline boxes act like their keys: 1, 2, 3, 4, 5, Q.</summary>
     private void HandleDrivelineClicks(DrivelineHudActions clicked)
     {
         if ((clicked & DrivelineHudActions.FourWheelDrive) != 0)
@@ -1001,6 +1010,11 @@ public sealed unsafe partial class GameWorld : IDisposable
         if ((clicked & DrivelineHudActions.Turret) != 0)
         {
             ActiveVehicle.Turret?.Toggle();
+        }
+
+        if ((clicked & DrivelineHudActions.BogieTracks) != 0)
+        {
+            ActiveVehicle.ToggleBogieTracks();
         }
     }
 }

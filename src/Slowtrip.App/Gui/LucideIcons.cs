@@ -141,6 +141,9 @@ public static unsafe class LucideIcons
     /// <summary>Infinity: a stock without limit.</summary>
     public static ReadOnlySpan<byte> Infinity => "\uE1E7"u8;
 
+    /// <summary>Links of a chain, apart (link-horizontal-broken): tracks over the wheels.</summary>
+    public static ReadOnlySpan<byte> LinkBroken => "\uE19D"u8;
+
     /// <summary>Two links of a chain (link-2): attach a trailer.</summary>
     public static ReadOnlySpan<byte> Link => "\uE103"u8;
 

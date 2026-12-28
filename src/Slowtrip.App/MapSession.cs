@@ -182,6 +182,8 @@ public sealed class MapSession : IDisposable
         foreach (var vehicle in Fleet.Vehicles)
         {
             boxCount += vehicle.WalkColliders.Length;
+            vehicle.TracksAtFirst = Map.Kind == MapKind.Lab; // The showcase.
+            vehicle.FitTracks(vehicle.TracksAtFirst);
         }
 
         _vehicleBoxCount = boxCount;
