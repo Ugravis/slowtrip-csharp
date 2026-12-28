@@ -169,7 +169,7 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
         var count = Math.Min(vehicles.Length, 64);
         for (var i = 0; i < count; i++)
         {
-            var still = vehicles[i].AtRest && vehicles[i].Interior is not { Moving: true } && vehicles[i].Turret is not { Moving: true };
+            var still = vehicles[i].AtRest && vehicles[i].Interior is not { Moving: true } && vehicles[i].Turret is not { Moving: true } && vehicles[i].Tipper is not { Moving: true };
             rest |= still ? 1ul << i : 0ul;
             interiors += still && vehicles[i].Interior is { } interior ? interior.Revision : 0u;
             lit |= vehicles[i].HeadlightsOn ? 1ul << i : 0ul;
@@ -423,7 +423,12 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
         }
 
         shell.Alpha = FrameAlpha;
-        AddBody(ref solid, ref shell, d, !vehicle.BedTaken, bodywork);
+        AddBody(ref solid, ref shell, d, !vehicle.BedTaken && vehicle.Tipper == null, bodywork);
+        if (vehicle.Tipper is { } tipper)
+        {
+            AddTipper(ref solid, ref shell, d, tipper, alpha, bodywork);
+        }
+
         if (vehicle.Turret is { } turret)
         {
             AddTurret(ref solid, turret, alpha, world);
@@ -772,6 +777,11 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
 
         vehicle.InterpolateBodywork(alpha, out var position, out var rotation);
         var world = Matrix4x4.CreateFromQuaternion(rotation) * Matrix4x4.CreateTranslation(position);
+        if (vehicle.Tipper is { } tipper)
+        {
+            world = tipper.Definition.Tilt(tipper.Interpolate(alpha)) * world;
+        }
+
         var (center, half) = vehicle.Definition.Cargo.Filled(vehicle.Cargo.VolumeShare);
         var before = contents.Alpha;
         contents.Alpha = CargoAlpha;
@@ -822,7 +832,7 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
     /// Lower body over the whole length, sitting on the frame rails if any, the cab on top of it, the other boxes, then the cargo box in yellow. Edges
     /// only: no faces, so everything underneath stays visible.
     /// </summary>
-    /// <param name="takesGoods">False for a bed that holds a trailer's gooseneck: no cargo box.</param>
+    /// <param name="takesGoods">False for a bed that holds a trailer's gooseneck, or tips: no cargo box.</param>
     private void AddBody(ref PropMeshBuilder solid, ref PropMeshBuilder shell, VehicleDefinition d, bool takesGoods, in Matrix4x4 world)
     {
         var c = d.Chassis;
@@ -983,6 +993,42 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
                 _lines.AddLine(Vector3.Transform(from, world), Vector3.Transform(from + new Vector3(0f, 0f, box.Length), world), CargoLineColor);
             }
         }
+    }
+
+    /// <summary>A bed where it stands, its goods' box with it, its tailgate, and the rams between it and the frame.</summary>
+    private void AddTipper(ref PropMeshBuilder solid, ref PropMeshBuilder shell, VehicleDefinition d, Tipper tipper, float alpha, in Matrix4x4 world)
+    {
+        var on = tipper.Definition;
+        var tilt = on.Tilt(tipper.Interpolate(alpha));
+        var tilted = tilt * world;
+        var bed = on.Bed;
+        AddEdges(tilted, new Vector3(bed.Offset - (bed.Width * 0.5f), bed.Bottom, -bed.Forward - (bed.Length * 0.5f)), new Vector3(bed.Offset + (bed.Width * 0.5f), bed.Top, -bed.Forward + (bed.Length * 0.5f)), EdgeColor);
+        for (var side = 0; on.Beams != null && side < 2; side++)
+        {
+            var (center, size) = on.Beam(side);
+            shell.AddBox(Matrix4x4.CreateTranslation(center) * tilted, size, FrameColor);
+            AddEdges(tilted, center - size, center + size, FrameEdgeColor);
+        }
+
+        AddBarEdges(ref solid, tilted, d.Cargo.Center, d.Cargo.HalfExtents, CargoLineColor, CargoEdgeColor);
+        TipperMesh.AddAxis(ref solid, on, world);
+        foreach (var ram in on.Rams)
+        {
+            var pose = RamPose.Of(ram, tilt);
+            TipperMesh.AddBarrel(ref solid, ram, pose, world);
+            TipperMesh.AddRod(ref solid, ram, pose.Mouth, pose.Tip, world, tilted);
+        }
+
+        if (tipper.Gate is not { } gate)
+        {
+            return;
+        }
+
+        TipperMesh.AddHinge(ref solid, on, tilted);
+        var half = TipperMesh.GateHalfExtents(on);
+        var place = Matrix4x4.CreateTranslation(on.Gate.Center) * on.Swing(gate.Interpolate(alpha)) * tilted;
+        shell.AddBox(place, half, BodyColor);
+        AddEdges(place, -half, half, EdgeColor);
     }
 
     /// <summary>Bars along the 12 edges of a box, unlit; and lines in them, which stay visible from afar.</summary>
