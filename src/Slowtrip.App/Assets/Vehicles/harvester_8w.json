@@ -46,6 +46,8 @@
   "lights": {
     "head": { "offset": 0.6, "height": 3.76, "forward": 2.46 },
     "tail": { "offset": 0.75, "height": 1.7, "forward": -4.18, "width": 0.24 },
+    // Rear left corner of the roof: it turns with the cab.
+    "beacon": { "offset": -0.55, "height": 3.85, "forward": 0.8 },
     "headRange": 55
   },
   "towPoints": [

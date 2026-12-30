@@ -18,6 +18,8 @@
   "lights": {
     "head": { "offset": 0.42, "height": 1.5, "forward": 2.205 },
     "tail": { "offset": 0.42, "height": 1.5, "forward": -2.205, "width": 0.24 },
+    // Rear left corner of the roof.
+    "beacon": { "offset": -0.4, "height": 3.0, "forward": -1.45 },
     "headRange": 40
   },
   "towPoints": [

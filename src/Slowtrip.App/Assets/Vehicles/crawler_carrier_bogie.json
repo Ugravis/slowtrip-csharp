@@ -21,6 +21,8 @@
   "lights": {
     "head": { "offset": 0.95, "height": 1.08, "forward": 2.605 },
     "tail": { "offset": 0.95, "height": 1.08, "forward": -2.605, "width": 0.24 },
+    // Rear left corner of the roof of the cab, over the door.
+    "beacon": { "offset": -1.0, "height": 2.5, "forward": 1.5 },
     "headRange": 40
   },
   "towPoints": [

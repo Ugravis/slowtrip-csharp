@@ -46,6 +46,7 @@ public static class VehicleDefinitionLoader
         ValidateTracks(d);
         ValidateBogieTracks(d);
         ValidateTurret(d);
+        ValidateBeacon(d);
         ValidateTipper(d);
         ValidateArticulation(d);
         ValidatePressure(d);
@@ -337,6 +338,16 @@ public static class VehicleDefinitionLoader
                 || leveling.RamOffset <= 0f || leveling.RamForward == leveling.PivotForward || leveling.Base >= leveling.Plate - LevelingDefinition.PlateThickness || leveling.Plate >= d.Chassis.CollisionBottom)))
         {
             throw new InvalidDataException($"{d.Id}: a turret needs 0 < maxAngle <= 180; leveling is for a body it carries on an undercarriage, with a maxPitch and a maxRoll within 0..30, a positive rate and ramOffset, the rams ahead of or behind the pivot, and base < plate < collisionBottom.");
+        }
+    }
+
+    /// <summary>A beacon needs an engine to run it, a bodywork to stand on and what its trigger watches.</summary>
+    private static void ValidateBeacon(VehicleDefinition d)
+    {
+        if (d.Lights.Beacon is { } beacon && (d.Trailer != null || d.Cycle != null || beacon.Height <= 0f || (beacon.Paired && beacon.Offset == 0f)
+            || (beacon.Trigger == BeaconTrigger.WorkMode && d.Turret is not { Mode: TurretMode.Work })))
+        {
+            throw new InvalidDataException($"{d.Id}: lights.beacon needs a positive height, an offset when paired, a vehicle that is neither a trailer nor a cycle, and for the trigger WorkMode a turret of that mode.");
         }
     }
 

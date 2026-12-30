@@ -71,6 +71,7 @@ public sealed partial class Vehicle
         if (Definition.HasEngine)
         {
             UpdateIgnition(dt);
+            UpdateBeacon();
             BurnFuel(dt);
             WearEngine(dt);
         }
