@@ -321,16 +321,19 @@ internal sealed class BlueprintStage(Hologram hologram, Hologram? smoke = null, 
         SmokeHologram.Place(_puffs.AsSpan(0, count), View.Eye, BlueprintColors.Smoke, _smokeShown, smoke.Parts);
     }
 
-    /// <summary>The lines across a belt, at the place it has run to: of their parts, one shows.</summary>
+    /// <summary>The lines across a belt, at the place it has run to: of their parts, the two around it share the light, or it jumps.</summary>
     private void PlaceBelt(in BlueprintPart track, in Matrix4x4 world, Vector3 color, float shown, float angle)
     {
         var lines = angle * Blueprint.Definition.Axles[0].Wheel.Radius / (_beltLength / VehicleHologram.BeltLines);
-        var at = (int)((lines - MathF.Floor(lines)) * VehicleHologram.BeltPhases) % VehicleHologram.BeltPhases;
+        var place = (lines - MathF.Floor(lines)) * VehicleHologram.BeltPhases;
+        var at = (int)place % VehicleHologram.BeltPhases;
+        var next = (at + 1) % VehicleHologram.BeltPhases;
+        var share = place - MathF.Floor(place);
         for (var phase = 0; phase < VehicleHologram.BeltPhases; phase++)
         {
             ref var state = ref hologram.Parts[VehicleHologram.BeltPart(Blueprint, track.Index, phase)];
             state.World = world;
-            state.Color = new Vector4(color, phase == at ? shown : 0f);
+            state.Color = new Vector4(color, phase == at ? shown * (1f - share) : phase == next ? shown * share : 0f);
             state.State = new Vector4(0f, 1f, 0f, 0f);
         }
     }
