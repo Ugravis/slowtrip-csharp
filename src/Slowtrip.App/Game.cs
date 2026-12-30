@@ -8,6 +8,7 @@ using Slowtrip.App.Localization;
 using Slowtrip.App.Platform;
 using Slowtrip.Render;
 using Slowtrip.Render.Gui;
+using Slowtrip.Sim.Terrain;
 using static SDL.SDL3;
 
 namespace Slowtrip.App;
@@ -24,10 +25,24 @@ public sealed unsafe class Game : IDisposable
     private enum Screen
     {
         StartMenu,
+        Loading,
         Playing,
         Paused,
         Blueprints,
     }
+
+    /// <summary>What the loading screen waits for, in order.</summary>
+    private enum LoadStep
+    {
+        Show, // Itself: the next step blocks.
+        Build,
+        Settle,
+        Prepare,
+    }
+
+    private const int ShowFrames = 2; // The loading screen is on the display for sure.
+    private const int PrepareFrames = 3; // The scene drawn under it: first draws are slow.
+    private const double SettleMs = 12; // Per frame: the window keeps answering.
 
     private readonly SDL_Window* _window;
     private readonly GpuContext _gpu;
@@ -43,6 +58,9 @@ public sealed unsafe class Game : IDisposable
     private BlueprintPage? _blueprints; // Created when first opened.
     private Screen _screen = Screen.StartMenu;
     private Screen _behindBlueprints; // Where they were opened from, and go back to.
+    private LoadStep _loadStep;
+    private int _loadFrames; // In this step.
+    private MapKind _loadedMap; // The one being loaded.
     private bool _running = true;
     private bool _menusWarmed;
     private bool _captureOnFocus; // macOS ignores relative mode before the window has focus.
@@ -72,14 +90,12 @@ public sealed unsafe class Game : IDisposable
         UiText.Load();
         if (options.SkipStartMenu)
         {
-            Play();
+            Play(); // Opens the blueprints once loaded.
             _captureOnFocus = true;
         }
-
-        if (options.ShowBlueprints)
+        else if (options.ShowBlueprints)
         {
-            OpenBlueprints();
-            _blueprints!.Open(options.StartVehicle == null ? options.StartWithTrailer : null, options.FilmMoment); // A trailer alone, unless a vehicle is asked for too.
+            OpenFirstBlueprint();
         }
     }
 
@@ -94,7 +110,8 @@ public sealed unsafe class Game : IDisposable
         {
             var flags = SDL_GetWindowFlags(_window);
             var hidden = (flags & (SDL_WindowFlags.SDL_WINDOW_MINIMIZED | SDL_WindowFlags.SDL_WINDOW_HIDDEN | SDL_WindowFlags.SDL_WINDOW_OCCLUDED)) != 0;
-            var idle = _autoPause && (hidden || (flags & SDL_WindowFlags.SDL_WINDOW_INPUT_FOCUS) == 0);
+            var loading = _screen == Screen.Loading;
+            var idle = _autoPause && !loading && (hidden || (flags & SDL_WindowFlags.SDL_WINDOW_INPUT_FOCUS) == 0);
             if (idle)
             {
                 SDL_WaitEventTimeout(null, BackgroundFrameMs); // Sleeps; any event wakes it.
@@ -103,7 +120,7 @@ public sealed unsafe class Game : IDisposable
             var now = Stopwatch.GetTimestamp();
             var frameSeconds = Stopwatch.GetElapsedTime(last, now).TotalSeconds;
             last = now;
-            if (maxSeconds > 0 && Stopwatch.GetElapsedTime(startedAt, now).TotalSeconds >= maxSeconds)
+            if (maxSeconds > 0 && !loading && Stopwatch.GetElapsedTime(startedAt, now).TotalSeconds >= maxSeconds)
             {
                 break;
             }
@@ -118,7 +135,7 @@ public sealed unsafe class Game : IDisposable
             _uiScale.ApplyRequest();
             var updateStart = Stopwatch.GetTimestamp();
             var dt = (float)Math.Min(frameSeconds, MaxFrameSeconds);
-            var world = _screen is Screen.StartMenu or Screen.Blueprints ? null : _world;
+            var world = _screen is Screen.StartMenu or Screen.Blueprints || (loading && _loadStep != LoadStep.Prepare) ? null : _world;
             // Not after a background wait either: that time was not played.
             if (_screen == Screen.Playing && !_frozen && !wasIdle)
             {
@@ -134,18 +151,27 @@ public sealed unsafe class Game : IDisposable
                 OpenBlueprints(); // From the next frame on.
             }
 
+            if (_screen == Screen.Playing && _world!.TakeMapRequest() is { } asked)
+            {
+                StartLoading(asked);
+            }
+
             ImGui.Render();
             var updateMs = Stopwatch.GetElapsedTime(updateStart).TotalMilliseconds;
 
             _frameRenderer.DrawScene = world != null;
             var timings = _frameRenderer.Render(world?.Camera ?? default, ImGui.GetDrawData());
             // Performance statistics describe play: paused, background and resuming frames stay out.
-            if (!idle && !wasIdle && !_frozen && (_screen is Screen.StartMenu or Screen.Playing || !_autoPause))
+            if (!idle && !wasIdle && !loading && !_frozen && (_screen is Screen.StartMenu or Screen.Playing || !_autoPause))
             {
                 _stats.Record(frameSeconds, updateMs, timings.RecordMs, timings.SwapchainWaitMs, timings.SubmitMs);
             }
 
-            wasIdle = idle;
+            wasIdle = idle || loading;
+            if (loading && AdvanceLoading())
+            {
+                startedAt = Stopwatch.GetTimestamp(); // Timed runs measure play, not loading.
+            }
         }
     }
 
@@ -187,6 +213,9 @@ public sealed unsafe class Game : IDisposable
                 }
 
                 break;
+            case Screen.Loading:
+                LoadingScreen.Draw(UiText.Text(_loadedMap == MapKind.World ? TextId.MapWorld : TextId.MapLab));
+                break;
             case Screen.Paused:
                 switch (_pauseMenu.Draw(_world!.Stats))
                 {
@@ -216,8 +245,76 @@ public sealed unsafe class Game : IDisposable
         }
     }
 
-    /// <summary>A new game: the world is created on the first Play (map generation), then reset.</summary>
+    /// <summary>A new game: the world is created on the first Play, then reset. Loads the start map unless it is the one shown.</summary>
     private void Play()
+    {
+        if (_world == null)
+        {
+            StartLoading(_options.Map);
+        }
+        else if (_world.NewGame())
+        {
+            StartPlaying();
+        }
+        else
+        {
+            StartLoading(_world.TakeMapRequest()!.Value);
+        }
+    }
+
+    private void StartPlaying()
+    {
+        _screen = Screen.Playing;
+        _world!.CaptureCursor();
+    }
+
+    private void StartLoading(MapKind map)
+    {
+        _world?.Pause(); // Frees the cursor.
+        _loadedMap = map;
+        _loadStep = LoadStep.Show;
+        _loadFrames = 0;
+        _screen = Screen.Loading;
+    }
+
+    /// <summary>One slice of loading, once the loading screen of the frame is drawn. True when it is over: the game has started.</summary>
+    private bool AdvanceLoading()
+    {
+        _loadFrames++;
+        var done = _loadStep switch
+        {
+            LoadStep.Show => _loadFrames >= ShowFrames,
+            LoadStep.Build => BuildMap(),
+            LoadStep.Settle => _world!.Settle(SettleMs),
+            _ => _loadFrames >= PrepareFrames && _world!.SceneUploaded,
+        };
+        if (!done)
+        {
+            return false;
+        }
+
+        _loadFrames = 0;
+        if (_loadStep != LoadStep.Prepare)
+        {
+            _loadStep++;
+            return false;
+        }
+
+        _world!.FinishLoading();
+        StartPlaying();
+        if (_options.ShowBlueprints && _blueprints == null)
+        {
+            OpenFirstBlueprint();
+        }
+        else if (_autoPause && (SDL_GetWindowFlags(_window) & SDL_WindowFlags.SDL_WINDOW_INPUT_FOCUS) == 0)
+        {
+            Freeze(); // The focus went elsewhere meanwhile.
+        }
+
+        return true;
+    }
+
+    private bool BuildMap()
     {
         if (_world == null)
         {
@@ -225,11 +322,17 @@ public sealed unsafe class Game : IDisposable
         }
         else
         {
-            _world.NewGame();
+            _world.LoadMap(_loadedMap);
         }
 
-        _screen = Screen.Playing;
-        _world.CaptureCursor();
+        return true;
+    }
+
+    /// <summary>The blueprints as the launch options ask for them.</summary>
+    private void OpenFirstBlueprint()
+    {
+        OpenBlueprints();
+        _blueprints!.Open(_options.StartVehicle == null ? _options.StartWithTrailer : null, _options.FilmMoment); // A trailer alone, unless a vehicle is asked for too.
     }
 
     /// <summary>Freezes the game under the pause menu.</summary>
@@ -370,6 +473,8 @@ public sealed unsafe class Game : IDisposable
                     CloseBlueprints();
                 }
 
+                return true;
+            case Screen.Loading:
                 return true;
             default:
                 _startMenu.Back();

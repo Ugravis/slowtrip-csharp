@@ -5,7 +5,7 @@ namespace Slowtrip.Sim;
 
 /// <summary>
 /// Simulation state of one map: its terrain now, its entities (vehicles, props) later. Maps are
-/// fully independent: switching maps keeps every instance as it was; only the active one ticks.
+/// fully independent.
 /// </summary>
 public sealed class MapInstance
 {

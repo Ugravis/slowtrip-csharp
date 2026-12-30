@@ -369,6 +369,7 @@ public enum TextId
     StationWinching,
 
     MenuPlay,
+    Loading,
     MenuResume,
     MenuSettings,
     CameraMotion,

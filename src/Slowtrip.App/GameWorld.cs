@@ -24,7 +24,7 @@ namespace Slowtrip.App;
 
 /// <summary>
 /// A game in progress: maps, player, cameras, fixed-step simulation, statistics, in-game UI and dev
-/// tools. Created when the player first presses Play; the shell (<see cref="Game"/>) freezes it by
+/// tools. One map at a time: leaving one unloads it. Created when the player first presses Play; the shell (<see cref="Game"/>) freezes it by
 /// no longer calling <see cref="Update"/>.
 /// </summary>
 public sealed unsafe partial class GameWorld : IDisposable
@@ -33,7 +33,6 @@ public sealed unsafe partial class GameWorld : IDisposable
 
     private readonly GpuContext _gpu;
     private readonly FrameRenderer _frameRenderer;
-    private readonly MapSession?[] _sessions = new MapSession?[2]; // Indexed by MapKind; created on first visit.
     private readonly DebugLineRenderer _debugLines;
     private readonly LabelRenderer _labels;
     private readonly ChunkDebugView _chunkDebug;
@@ -50,7 +49,7 @@ public sealed unsafe partial class GameWorld : IDisposable
     private readonly PlayerController _player;
     private readonly VehicleCatalog _catalog;
     private readonly MapKind _startMap;
-    private readonly ulong _seed; // Seed of maps generated on first visit.
+    private readonly ulong _seed; // Of every map loaded.
     private MapSession _active;
     private Camera _flyCamera;
     private Camera _mapCamera;
@@ -65,10 +64,11 @@ public sealed unsafe partial class GameWorld : IDisposable
         _gpu = gpu;
         _frameRenderer = frameRenderer;
         _seed = options.Seed;
+        _options = options;
         _startMap = options.Map;
         _keepQuickMenuOpen = options.ShowQuickMenu;
         _catalog = VehicleCatalog.Load();
-        _active = _sessions[(int)_startMap] = new MapSession(_gpu, TerrainSettings.For(_startMap) with { Seed = _seed }, _catalog);
+        _active = CreateSession(_startMap);
         _debugLines = new DebugLineRenderer(_gpu);
         _frameRenderer.Cables = _cables = new CableRenderer(_gpu);
         _frameRenderer.HeldItem = _heldItem = new HeldItemRenderer(_gpu);
@@ -78,7 +78,7 @@ public sealed unsafe partial class GameWorld : IDisposable
         _terrainColliderLines = new DebugLineRenderer(_gpu, 8_192);
         _colliderDebug = new ColliderDebugView(_terrainColliderLines, _colliderLines);
         _frameRenderer.BindOverlays([_debugLines, _terrainColliderLines, _colliderLines], _labels);
-        _frameRenderer.Bind(_active.TerrainRenderer, _active.PropRenderer, _active.VehicleRenderer, _active.CourseRenderer, _active.GroundText, _active.ShellRenderer);
+        BindScene();
         _cameraController = new FreeCameraController(window);
         _player = new PlayerController(window, _active);
         _cameraController.ReleaseCursor(); // Starts in the vehicle: its camera owns the cursor.
@@ -92,66 +92,6 @@ public sealed unsafe partial class GameWorld : IDisposable
         };
         _active.TerrainRenderer.View = _active.TerrainRenderer.View with { Mode = options.View, Contours = options.Contours };
         ResetCameras();
-        if (options.StartAtWinches)
-        {
-            StartAtWinches();
-        }
-
-        if (options.StartVehicle != null || options.StartWithTrailer != null)
-        {
-            StartWith(options.StartVehicle, options.StartWithTrailer);
-        }
-
-        if (options.StartWithTowBar != null)
-        {
-            StartWithTowBar(options.StartWithTowBar);
-        }
-
-        if (options.StartLoaded.Length > 0)
-        {
-            StartLoaded(options.StartLoaded);
-        }
-
-        if (options.StartWithRamps)
-        {
-            ToggleRamps();
-        }
-
-        if (options.StartTipped)
-        {
-            ActiveVehicle.Tipper?.Raise(1f);
-        }
-
-        if (options.StartFolded)
-        {
-            ActiveVehicle.Fold(1f);
-        }
-
-        if (options.StartOnTracks)
-        {
-            ActiveVehicle.FitTracks(false); // On already in the Lab.
-            ActiveVehicle.ToggleBogieTracks();
-        }
-
-        if (options.StartAtCargo)
-        {
-            StartAtCargo();
-        }
-
-        if (options.StartInside)
-        {
-            StartInside();
-        }
-
-        if (options.StartHolding != HeldItem.None || options.StartFlying)
-        {
-            StartHolding(options.StartHolding, options.StartFlying);
-        }
-
-        if (options.StartEngine)
-        {
-            ActiveVehicle.ToggleIgnition();
-        }
     }
 
     /// <summary>Statistics of the current game.</summary>
@@ -386,29 +326,20 @@ public sealed unsafe partial class GameWorld : IDisposable
         _stats.Reset();
     }
 
-    /// <summary>A new game: every visited map back to its starting state, on the start map, statistics at zero.</summary>
-    public void NewGame()
+    /// <summary>
+    /// A new game: the start map back to its starting state, statistics at zero. False when another map is shown: the start
+    /// map has to be loaded first (<see cref="TakeMapRequest"/>).
+    /// </summary>
+    public bool NewGame()
     {
-        foreach (var session in _sessions)
-        {
-            session?.Reset();
-            session?.Fleet.Leave(); // Only the shown map's vehicle is driven.
-        }
-
         if (Terrain.Settings.Kind != _startMap)
         {
-            SwitchMap(_startMap);
-        }
-
-        foreach (var session in _sessions)
-        {
-            if (session != null)
-            {
-                session.Views = null; // Default camera poses on the next visit.
-            }
+            _askedMap = _startMap;
+            return false;
         }
 
         Restart();
+        return true;
     }
 
     /// <summary>Game keys and controller input; the shell keeps window, menu and zoom events.</summary>
@@ -484,10 +415,7 @@ public sealed unsafe partial class GameWorld : IDisposable
 
     public void Dispose()
     {
-        foreach (var session in _sessions)
-        {
-            session?.Dispose();
-        }
+        _active.Dispose();
 
         _cables.Dispose();
         _heldItem.Dispose();
@@ -534,7 +462,7 @@ public sealed unsafe partial class GameWorld : IDisposable
         SetCameraMode(mode);
         if (map != Terrain.Settings.Kind)
         {
-            SwitchMap(map);
+            _askedMap = map; // The shell loads it behind its loading screen.
         }
 
         if (fitMap)
@@ -568,46 +496,6 @@ public sealed unsafe partial class GameWorld : IDisposable
         if (_devPanel.TryTakeRegenerateRequest(out var settings))
         {
             Regenerate(settings);
-        }
-    }
-
-    /// <summary>
-    /// Shows another map. The current one stays resident and frozen with its camera poses; the
-    /// other is generated on its first visit (same seed), then found exactly as it was left.
-    /// </summary>
-    private void SwitchMap(MapKind map)
-    {
-        var previous = _active;
-        previous.Views = new CameraViews(_flyCamera, _mapCamera, _mapCameraController.Pose);
-        previous.Fleet.Leave(); // Its vehicle freezes until the player comes back.
-        _mapCameraController.Cancel();
-
-        var start = Stopwatch.GetTimestamp();
-        _active = _sessions[(int)map] ??= new MapSession(_gpu, TerrainSettings.For(map) with { Seed = _seed }, _catalog);
-        _devPanel.LastGenerationMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
-
-        // View mode and contours are a global preference; the rest of the view is per map.
-        var view = previous.TerrainRenderer.View;
-        _active.TerrainRenderer.View = _active.TerrainRenderer.View with { Mode = view.Mode, Contours = view.Contours };
-        _frameRenderer.Bind(_active.TerrainRenderer, _active.PropRenderer, _active.VehicleRenderer, _active.CourseRenderer, _active.GroundText, _active.ShellRenderer);
-        _chunkDebug.Bind(Terrain);
-        _mapCameraController.GroundHeight = Terrain.SampleHeight;
-        _player.Bind(_active);
-        _devPanel.Reset(Terrain.Settings);
-        if (_cameraMode == CameraMode.Player && !_active.OnFoot)
-        {
-            _active.Fleet.Enter();
-        }
-
-        if (_active.Views is { } views)
-        {
-            _flyCamera = views.Fly;
-            _mapCamera = views.Map;
-            _mapCameraController.Pose = views.MapOrbit;
-        }
-        else
-        {
-            ResetCameras();
         }
     }
 
