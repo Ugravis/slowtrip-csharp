@@ -193,7 +193,12 @@ public sealed partial class Vehicle
         var reflected = 0f;
         if (Definition.Cycle?.Pedals is { } pedals)
         {
-            torque = PedalDrive.Step(ref _pedals, pedals, Throttle, Sprinting, meanOmega, dt) - PushBack(meanOmega);
+            var effort = _kicking || Controls.Drive <= 0f ? 0f : Throttle; // Once the foot has pushed; the legs stop at once.
+            torque = PedalDrive.Step(ref _pedals, pedals, effort, Sprinting, meanOmega, dt) + KickTorque() - PushBack(meanOmega);
+            if (effort <= 0f && !Frozen)
+            {
+                PedalDrive.Rest(ref _pedals, pedals, RestAngle(), MathF.Abs(ForwardSpeed) < StopFrom ? SlowCranks : QuickCranks, meanOmega, dt);
+            }
         }
         else if (IsHydrostatic && !IsTracked)
         {
@@ -324,7 +329,7 @@ public sealed partial class Vehicle
     private bool WantsToMove() =>
         Controls.Drive != 0f || WorkLoad > 0f || (Assist.Active ? _steer != SteerTarget : Controls.Steer != 0f || _steer != 0f) || (EngineRunning && !HandbrakeEngaged)
         || BogieTracks is { Moving: true } || TirePressure != _tirePressureTarget || EngineSettling || Trailer is { Body.IsActive: true } || TowedBy is { Body.IsActive: true }
-        || TowBar?.Other(this) is { Body.IsActive: true };
+        || (IsPedalled && !Frozen && MathF.Abs(_pedals.RestSpeed) > StillCranks) || TowBar?.Other(this) is { Body.IsActive: true };
 
     /// <summary>The engine is still coming down to idle, or to a stop: a sleeping vehicle would freeze its speed there.</summary>
     private bool EngineSettling => _powertrain.EngineRpm > (EngineRunning ? Definition.Powertrain.IdleRpm + 1f : 0f);

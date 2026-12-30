@@ -29,7 +29,7 @@ public readonly struct DriverPose
     }
 
     /// <summary>Limbs placed by something else than a seat and a steering wheel: see <see cref="CyclePose.Rider"/>.</summary>
-    internal DriverPose(Vector3 hip, Vector3 torsoTop, Vector3 head, in LimbPose leftArm, in LimbPose rightArm, in LimbPose leftLeg, in LimbPose rightLeg)
+    internal DriverPose(Vector3 hip, Vector3 torsoTop, Vector3 head, in LimbPose leftArm, in LimbPose rightArm, in LimbPose leftLeg, in LimbPose rightLeg, Vector3 gaze)
     {
         Hip = hip;
         TorsoTop = torsoTop;
@@ -38,6 +38,7 @@ public readonly struct DriverPose
         RightArm = rightArm;
         LeftLeg = leftLeg;
         RightLeg = rightLeg;
+        Gaze = gaze;
     }
 
     public Vector3 Hip { get; }
@@ -47,6 +48,9 @@ public readonly struct DriverPose
 
     /// <summary>Middle of the head.</summary>
     public Vector3 Head { get; }
+
+    /// <summary>Where the head is turned; zero for a driver at a steering wheel. Not drawn yet: the head is a plain ball.</summary>
+    public Vector3 Gaze { get; }
 
     public LimbPose LeftArm { get; }
 

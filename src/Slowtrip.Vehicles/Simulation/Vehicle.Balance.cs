@@ -55,6 +55,7 @@ public sealed partial class Vehicle
     private const float LiftFrom = 1f; // m/s: not standing on a foot...
     private const float LiftFull = 2.5f; // ...and all of it from here.
     private const float LevelEnough = 0.94f; // Cosine: 20°.
+    private const float HeldWeight = 0.5f; // Share of its weight.
     private const float Touch = 0.3f; // m/s taken in a step: the bike met something.
 
     private const float RoundTread = 0.03f; // m: half of what touches the ground of a wide round tire, however it leans.
@@ -116,9 +117,10 @@ public sealed partial class Vehicle
         var share = cycle.MaxLean * Rad / MathF.Atan(cycle.Cornering);
         var most = cycle.MaxLean * Rad;
         asked = _drift > 0f ? float.Lerp(asked, _steer * MathF.Atan(cycle.Cornering), _drift) : asked; // The front wheel points the other way.
-        asked = float.Lerp(Math.Clamp(asked * share, -most, most), -cycle.RestLean * Rad, FootDown);
+        asked = float.Lerp(Math.Clamp(asked * share, -most, most), -cycle.RestLean * Rad, LeaningOnFoot);
         var rate = IsMotorcycle ? QuickLeanRate : LeanRate;
-        var push = (rate * rate * (asked - lean)) - (2f * rate * Vector3.Dot(spin, forward));
+        var off = contacts == 0 && up.Y < 0f ? 0f : asked - lean; // Upside down in a flip, the same roll leans it the other way: only steadied.
+        var push = (rate * rate * off) - (2f * rate * Vector3.Dot(spin, forward));
         Body.AddTorque(forward * (rollInertia * Math.Clamp(push, -MostLeanPush, MostLeanPush)));
 
         var yawInertia = 1f / Vector3.Dot(up, Vector3.TransformNormal(up, inverse));
@@ -198,7 +200,9 @@ public sealed partial class Vehicle
         _ridingAt = velocity;
 
         // Every force of the last step is known: what else changed its velocity is the frame, or the rider, on something.
-        var struck = _stepTime > 0f && Vector3.Distance(velocity, _freeVelocity) > Touch;
+        // Lying on its side or its head, what holds its weight is enough: it may have come down gently.
+        var touch = IsDown(rotation) ? MathF.Min(Touch, Gravity * dt * HeldWeight) : Touch;
+        var struck = _stepTime > 0f && Vector3.Distance(velocity, _freeVelocity) > touch;
         if (!rolling && !struck)
         {
             _airborneFor += dt;
