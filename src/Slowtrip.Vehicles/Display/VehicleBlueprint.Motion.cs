@@ -9,6 +9,7 @@ namespace Slowtrip.Vehicles.Display;
 /// <summary>Parts that move on their own: tipping bed, doors, ramps, legs, drawbar, post and fifth wheel.</summary>
 public sealed partial class VehicleBlueprint
 {
+    private const float UnfoldedFold = 0.65f; // Of the most an articulated vehicle folds: all of it crowds the drawing.
     private const float PostRest = 0.2f; // m a gooseneck's post hangs under the neck while it waits, as in game.
     private const float SlideShare = 0.4f; // Of a ramp's way: out of its slot...
     private const float HookShare = 0.2f; // ...then up onto its hinge; the rest, down.
@@ -35,7 +36,7 @@ public sealed partial class VehicleBlueprint
             InnerDoors = share,
             Ramps = share,
             Tip = share,
-            Fold = share,
+            Fold = share * UnfoldedFold,
             Stands = share,
             NeckRamps = share,
             PostDown = MathF.Max(motion.PostDown, share),
@@ -113,6 +114,7 @@ public sealed partial class VehicleBlueprint
             var axle = part.Kind switch
             {
                 BlueprintPartKind.HalfShaft or BlueprintPartKind.Wheel or BlueprintPartKind.Tire => part.Index / 2,
+                BlueprintPartKind.Track when d.BogieTracks != null => BogieAxle(part.Index),
                 BlueprintPartKind.AxleBeam or BlueprintPartKind.Suspension or BlueprintPartKind.Differential or BlueprintPartKind.Propshaft => part.Index, // The shaft up to the hinge comes after every axle.
                 _ => int.MaxValue,
             };

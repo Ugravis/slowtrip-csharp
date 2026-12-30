@@ -76,6 +76,10 @@ public sealed class RideBody
         var d = Blueprint.Definition;
         switch (part.Kind)
         {
+            case BlueprintPartKind.Track when d.BogieTracks != null:
+                var first = Blueprint.BogieAxle(part.Index);
+                var side = part.Index % 2;
+                return Matrix4x4.CreateTranslation(0f, (Lifts[(first * 2) + side] + Lifts[(d.BogiePartner(first) * 2) + side]) * 0.5f, 0f);
             case BlueprintPartKind.Track:
                 return Belt(part.Index);
             case BlueprintPartKind.Wheel or BlueprintPartKind.TrackWheel when d.Tracks != null:

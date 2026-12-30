@@ -305,6 +305,24 @@ public sealed partial class VehicleBlueprint
     /// <summary>How many parts of a kind it has.</summary>
     public int CountOf(BlueprintPartKind kind) => _counts[(int)kind];
 
+    /// <summary>First axle of the bogie under an optional track: they come in pairs, left then right, front bogie first.</summary>
+    public int BogieAxle(int track)
+    {
+        for (var (a, left) = (0, track / 2); a < Definition.Axles.Length; a++)
+        {
+            if (Definition.Axles[a].Suspension.Kind == SuspensionKind.WheelBogie && Definition.BogiePartner(a) > a && left-- == 0)
+            {
+                return a;
+            }
+        }
+
+        throw new ArgumentOutOfRangeException(nameof(track));
+    }
+
+    /// <summary>Round an optional track, in the middle of its thickness, m.</summary>
+    public static float BogieTrackLength(VehicleDefinition d, int axle) =>
+        (2f * d.BogieSpan(axle)) + (MathF.Tau * (d.Axles[axle].Wheel.Radius + (d.BogieTracks!.Thickness * 0.5f)));
+
     /// <summary>The engine's power goes through this part, <paramref name="fourWheel"/> drive engaged or not.</summary>
     public bool Carries(in BlueprintPart part, bool fourWheel) => part.Kind switch
     {
@@ -569,6 +587,8 @@ public sealed partial class VehicleBlueprint
             AddMechanics();
         }
 
+        AddBogieTracks();
+
         for (var a = 0; a < d.Axles.Length; a++)
         {
             var axle = d.Axles[a];
@@ -684,6 +704,26 @@ public sealed partial class VehicleBlueprint
             AddBox(BlueprintPartKind.FuelFiller, 0, flap.Position, flap.HalfExtents(c), (up * 0.55f) + new Vector3(MathF.CopySign(0.4f * unit, d.Fuel.NeckEnd.X), 0f, 0f)); // With its tank.
             AddLamps(BlueprintPartKind.Headlamps, d.Lights.Head);
             AddCockpit(d.Driver, up * 1.2f); // Between the engine and the body.
+        }
+
+        void AddBogieTracks() // The optional ones: shown fitted.
+        {
+            var index = 0;
+            for (var a = 0; d.BogieTracks is { } t && a < d.Axles.Length; a++)
+            {
+                if (d.Axles[a].Suspension.Kind != SuspensionKind.WheelBogie || d.BogiePartner(a) < a)
+                {
+                    continue;
+                }
+
+                var reach = d.Axles[a].Wheel.Radius + t.Thickness;
+                for (var side = 0; side < 2; side++, index++)
+                {
+                    var (front, rear) = (_wheels[(a * 2) + side].Center, _wheels[(d.BogiePartner(a) * 2) + side].Center);
+                    var half = new Vector3(t.Width * 0.5f, reach, (MathF.Abs(front.Z - rear.Z) * 0.5f) + reach);
+                    AddBox(BlueprintPartKind.Track, index, (front + rear) * 0.5f, half, new Vector3(MathF.Sign(front.X) * unit * 0.75f, 0f, 0f));
+                }
+            }
         }
 
         void AddTracks(TracksDefinition t)

@@ -264,7 +264,8 @@ given by `--trailer` alone, or of it behind the one given by `--vehicle`.
 Trailers follow the vehicles in the list. "Attach", on the sheet, hitches the one shown to any vehicle or trailer that goes with it (`BlueprintRig`, same rules as in game: `Couplings.Accepts`);
 opened from a game, the blueprints show the trailer in tow. "Unfold systems" opens the doors, outside and inside, puts ramps and stands down, folds those of the neck and raises a lifted
 fifth wheel (`BlueprintMotion`); the floor grows towards the ramps (`FloorHologram`), and the box fades out when there is nothing to unfold. Shown running, the exhausts smoke
-(`RideSmoke.PlaceStanding`) and a trailer lifts its legs.
+(`RideSmoke.PlaceStanding`) and a trailer lifts its legs. An articulated vehicle unfolds only to 65 % of the most it folds, and the optional
+tracks of wheel bogies are always shown on their wheels (the legend hides them).
 With a trailer, the animation starts as the vehicle backs up to it; one that carries vehicles then gets the heaviest that fits (`RideLoad`), up its ramps and strapped. A trailer shown alone gets a
 vehicle to tow it: that one and the load are pale outlines, only there for it. The track is gentler and has no hill (`RideTrailer`: the trailer turns about the hitch, as far as the coupling lets it).
 Whichever stars, the vehicle or its trailer, jumps in slow motion and comes apart when it is its own turn in the air. The camera follows heights without the bumps (`BlueprintRide.Rise`).

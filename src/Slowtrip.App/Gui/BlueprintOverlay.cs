@@ -321,6 +321,9 @@ internal static unsafe class BlueprintOverlay
                 steering.CopyTo(buf);
                 written = steering.Length;
                 break;
+            case BlueprintPartKind.Track when d.BogieTracks is { } worn:
+                Utf8.TryWrite(buf, $"{worn.Width * 100f:F0} cm", out written);
+                break;
             case BlueprintPartKind.Track:
                 Utf8.TryWrite(buf, $"{d.Tracks!.BeltWidth * 100f:F0} cm · {UiText.Text(UiNames.Material(d.Tracks.Material))}", out written);
                 break;
