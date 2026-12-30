@@ -38,9 +38,8 @@ public enum VehicleAction
 }
 
 /// <summary>
-/// One loaded map: its simulation state (terrain, physics, vehicles, the player on foot), its GPU resources and its
-/// saved camera views. Sessions stay resident while another map is shown, frozen (not ticked), so
-/// switching back is instant and finds everything as it was.
+/// One loaded map: its simulation state (terrain, physics, vehicles, the player on foot) and its GPU resources.
+/// Only the shown map has one: leaving a map disposes of it, and coming back starts it over.
 /// </summary>
 public sealed class MapSession : IDisposable
 {
@@ -313,8 +312,15 @@ public sealed class MapSession : IDisposable
     /// <summary>Names and values painted on the ground of the <see cref="Course"/>; null without one.</summary>
     public LabelRenderer? GroundText { get; }
 
-    /// <summary>Camera poses saved when the map was last left; null before that.</summary>
-    public CameraViews? Views { get; set; }
+    /// <summary>
+    /// One step of the vehicles and props alone, before the game starts: they settle on their wheels and fall asleep.
+    /// True once they all have.
+    /// </summary>
+    public bool Settle(float dt)
+    {
+        Fleet.Tick(dt);
+        return Fleet.AllAsleep && Cones is not { AnyActive: true };
+    }
 
     /// <summary>One fixed simulation step: map clock, vehicles, physics, then the player on foot.</summary>
     public void Tick(float dt)
@@ -669,7 +675,7 @@ public sealed class MapSession : IDisposable
     /// </summary>
     public void Reset()
     {
-        Fleet.Reset(StartVehicleIndex);
+        Fleet.Reset(StartVehicleIndex, keepUntouched: true);
         Fleet.Enter();
         OnFoot = false;
         Pedestrian.FlashlightOn = false;

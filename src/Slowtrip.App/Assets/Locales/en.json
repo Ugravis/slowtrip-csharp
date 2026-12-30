@@ -361,6 +361,7 @@
   "StationWinching": "Winching",
 
   "MenuPlay": "Play",
+  "Loading": "Loading...",
   "MenuResume": "Resume",
   "MenuSettings": "Settings",
   "CameraMotion": "Camera motion %",

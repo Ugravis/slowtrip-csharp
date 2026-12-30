@@ -361,6 +361,7 @@
   "StationWinching": "Treuillage",
 
   "MenuPlay": "Jouer",
+  "Loading": "Chargement...",
   "MenuResume": "Reprendre",
   "MenuSettings": "Paramètres",
   "CameraMotion": "Mouv. caméra %",

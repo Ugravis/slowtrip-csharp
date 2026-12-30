@@ -28,6 +28,7 @@ public sealed partial class VehicleFleet
     public const int DefaultMaxLitVehicles = 4;
 
     private readonly Vehicle[] _all; // The motor vehicles, the cycles, then the trailers.
+    private readonly bool[] _kept; // Per vehicle, during a reset: left where it is.
     private readonly int _wheeled; // The first of them, not on tracks.
     private readonly int _motorized;
     private readonly int _drivable; // With the cycles.
@@ -62,6 +63,7 @@ public sealed partial class VehicleFleet
         }
 
         _safePoses = new SafePose[_all.Length];
+        _kept = new bool[_all.Length];
         _decks = Array.FindAll(_all, v => v.HasDeck);
     }
 
@@ -335,6 +337,23 @@ public sealed partial class VehicleFleet
     /// <summary>Feet of whoever walks about, world space: doors do not close on them. Null for nobody.</summary>
     public Vector3? Walker { get; set; }
 
+    /// <summary>True once no vehicle nor trailer moves.</summary>
+    public bool AllAsleep
+    {
+        get
+        {
+            foreach (var vehicle in _all)
+            {
+                if (vehicle.Body.IsActive)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+    }
+
     /// <summary>One fixed step: rescues, cables, vehicle forces, physics, pose snapshots.</summary>
     public void Tick(float dt)
     {
@@ -574,13 +593,27 @@ public sealed partial class VehicleFleet
     /// Initial state: every vehicle in its slot, frozen, engine and lights off; <paramref name="activeIndex"/>
     /// active. <see cref="Driving"/> is kept: the active vehicle takes the driver again.
     /// </summary>
-    public void Reset(int activeIndex)
+    /// <param name="keepUntouched">
+    /// True: vehicles still parked as they were left are not put back, nor woken. Waking the whole fleet costs many times a normal step until it has settled.
+    /// </param>
+    public void Reset(int activeIndex, bool keepUntouched = false)
     {
+        for (var i = 0; i < _all.Length; i++)
+        {
+            _kept[i] = keepUntouched && _all[i].IsUntouched; // Before anything is let go, which may move them.
+        }
+
         DetachAll();
         ForgetSafePoses();
         for (var i = 0; i < _all.Length; i++)
         {
             ReleaseCables(_all[i]);
+            if (_kept[i])
+            {
+                _all[i].ResetFittings();
+                continue;
+            }
+
             _all[i].ResetState(ParkedPosition(i, _all[i].Definition), ParkedRotation);
         }
 
