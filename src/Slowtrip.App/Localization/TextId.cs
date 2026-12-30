@@ -286,6 +286,7 @@ public enum TextId
     DeckLowerNeckRamps,
     DeckNeckBlocked,
     DeckLoad,
+    DeckConvoyFrom,
     DeckEmpty,
     DeckRampsBlocked,
     DeckNothing,

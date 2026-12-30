@@ -49,14 +49,14 @@ public static class TrailerHud
         var clicked = TrailerHudActions.None;
         if (HudPanel.Begin("hud-trailer"u8, TextId.HudTrailer))
         {
-            clicked = vehicle.Trailer is { } trailer ? DrawAttached(fleet, trailer, catalog) : DrawAlone(fleet, vehicle, catalog) ? TrailerHudActions.Trailer : TrailerHudActions.None;
+            clicked = vehicle.Trailer is { } trailer ? DrawAttached(fleet, vehicle, trailer, catalog) : DrawAlone(fleet, vehicle, catalog) ? TrailerHudActions.Trailer : TrailerHudActions.None;
         }
 
         HudPanel.End();
         return vehicle == fleet.Active ? clicked : TrailerHudActions.None;
     }
 
-    private static TrailerHudActions DrawAttached(VehicleFleet fleet, Vehicle trailer, VehicleCatalog catalog)
+    private static TrailerHudActions DrawAttached(VehicleFleet fleet, Vehicle lead, Vehicle trailer, VehicleCatalog catalog)
     {
         Span<byte> buf = stackalloc byte[48];
         DrawName(trailer, catalog);
@@ -69,7 +69,7 @@ public static class TrailerHud
         var clicked = TrailerHudActions.None;
         if (trailer.HasDeck)
         {
-            clicked = DeckHud.Draw(fleet, trailer, catalog);
+            clicked = DeckHud.Draw(fleet, lead, trailer, catalog);
         }
         else if (trailer.Definition.HasCargo)
         {
