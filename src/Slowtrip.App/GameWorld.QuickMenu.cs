@@ -249,6 +249,11 @@ public sealed unsafe partial class GameWorld
 
         content.Add(QuickAction.Handbrake, vehicle.HandbrakeEngaged);
         content.Add(QuickAction.Headlights, vehicle.HeadlightsOn);
+        if (vehicle.Definition.Lights.Beacon != null)
+        {
+            content.Add(QuickAction.Beacon, vehicle.BeaconOn);
+        }
+
         if (OwnWinches.Length > 0)
         {
             content.Add(QuickAction.Winch, _winchPanel.IsOpen);
@@ -292,6 +297,10 @@ public sealed unsafe partial class GameWorld
         else if (action is QuickAction.WorkMode or QuickAction.TurretLock)
         {
             ActiveVehicle.Turret?.Toggle(); // Not its key, that may choose what E does.
+        }
+        else if (action == QuickAction.Beacon)
+        {
+            ActiveVehicle.ToggleBeacon();
         }
         else if (action == QuickAction.Winch)
         {

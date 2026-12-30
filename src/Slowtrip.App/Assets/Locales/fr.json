@@ -236,6 +236,7 @@
   "HudArticulation": "Articulation",
   "HudFrameRoll": "Roulis du châssis",
   "HudBogieTracks": "Chenilles",
+  "HudBeacon": "Gyrophare",
   "ControlTipUp": "Lever la benne (moteur en marche)",
   "ControlTipDown": "Baisser la benne (moteur en marche)",
   "HudCondition": "État",

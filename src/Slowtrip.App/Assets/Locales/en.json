@@ -236,6 +236,7 @@
   "HudArticulation": "Articulation",
   "HudFrameRoll": "Frame roll",
   "HudBogieTracks": "Bogie tracks",
+  "HudBeacon": "Beacon",
   "ControlTipUp": "Raise the bed (engine running)",
   "ControlTipDown": "Lower the bed (engine running)",
   "HudCondition": "Condition",
