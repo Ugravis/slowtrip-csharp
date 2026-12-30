@@ -95,6 +95,23 @@ public class BeaconTests
         Assert.False(vehicle.IsExceptionalConvoy || vehicle.BeaconLit);
     }
 
+    /// <summary>What is loaded comes off the margin; below zero, the convoy is exceptional.</summary>
+    [Fact]
+    public void ConvoyMargin_IsWhatIsLeftToLoad()
+    {
+        using var world = new TestWorld();
+        var vehicle = world.Spawn(TestWorld.Load("rigid_6x4"));
+        var empty = vehicle.ConvoyMargin;
+        Assert.Equal(26000f - vehicle.TotalMass, empty, 1f);
+
+        const CargoKind Goods = default;
+        vehicle.Cargo.Contents[Goods] = (int)(20000f / CargoCatalog.Of(Goods).Weight);
+        var goods = vehicle.Cargo.Contents.Weight;
+        world.Run(vehicle, 0.1f);
+        Assert.Equal(empty - goods, vehicle.ConvoyMargin, 1f);
+        Assert.True(vehicle.ConvoyMargin < 0f && vehicle.IsExceptionalConvoy);
+    }
+
     [Theory]
     [InlineData(2, 0, 19000f)]
     [InlineData(3, 0, 26000f)]
