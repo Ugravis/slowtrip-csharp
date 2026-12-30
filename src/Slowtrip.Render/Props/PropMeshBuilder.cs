@@ -218,6 +218,36 @@ public ref struct PropMeshBuilder
         }
     }
 
+    /// <summary>Vertices of <see cref="AddDome"/>.</summary>
+    public static int DomeVertexCount(int rings, int segments) => ((rings * 2) - 1) * segments * 3;
+
+    /// <summary>Upper half of a smooth ellipsoid standing on <paramref name="transform"/>'s origin, along its local Y. Open underneath.</summary>
+    public void AddDome(in Matrix4x4 transform, float radius, float height, int rings, int segments, Vector3 color)
+    {
+        var center = transform.Translation;
+        var size = new Vector3(radius, height, radius);
+        for (var r = 0; r < rings; r++)
+        {
+            var lat0 = MathF.PI * 0.5f * r / rings;
+            var lat1 = MathF.PI * 0.5f * (r + 1) / rings;
+            for (var s = 0; s < segments; s++)
+            {
+                var lon0 = MathF.Tau * s / segments;
+                var lon1 = MathF.Tau * (s + 1) / segments;
+                var a = Vector3.Transform(size * Spherical(lat0, lon0), transform);
+                var b = Vector3.Transform(size * Spherical(lat0, lon1), transform);
+                var c = Vector3.Transform(size * Spherical(lat1, lon1), transform);
+                var d = Vector3.Transform(size * Spherical(lat1, lon0), transform);
+                if (r != 0)
+                {
+                    AddSmoothTriangle(a, b, c, center, color);
+                }
+
+                AddSmoothTriangle(a, c, d, center, color);
+            }
+        }
+    }
+
     /// <summary>Normal w byte (about 0.5) of surfaces showing the 1 m grid; 1 is emissive.</summary>
     private const uint GridFlag = 0x40000000u;
 

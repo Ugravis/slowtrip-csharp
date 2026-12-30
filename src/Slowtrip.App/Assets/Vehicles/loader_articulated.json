@@ -43,6 +43,8 @@
     // On the front edge of the cab's roof.
     "head": { "offset": 0.55, "height": 3.18, "forward": 0.37 },
     "tail": { "offset": 0.9, "height": 1.05, "forward": -3.21, "width": 0.24 },
+    // Rear left corner of the roof, clear of the exhaust.
+    "beacon": { "offset": -0.5, "height": 3.28, "forward": -0.95 },
     "headRange": 45
   },
   "towPoints": [

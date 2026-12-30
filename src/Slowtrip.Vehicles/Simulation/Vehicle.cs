@@ -592,7 +592,7 @@ public sealed partial class Vehicle
         }
     }
 
-    /// <summary>Back to the initial state at a pose: frozen, parked, engine and lights off, tanks full, no goods, no damage, tracks as <see cref="TracksAtFirst"/> says.</summary>
+    /// <summary>Back to the initial state at a pose: frozen, parked, engine and lights off, beacon as its trigger says, tanks full, no goods, no damage, tracks as <see cref="TracksAtFirst"/> says.</summary>
     public void ResetState(Vector3 position, Quaternion rotation)
     {
         Controls = VehicleControls.None;
@@ -624,6 +624,7 @@ public sealed partial class Vehicle
         Straighten();
         StowRamps();
         HeadlightsOn = false;
+        ResetBeacon();
         _driveline = InitialDriveline;
         _rearSteerBlend = 0f;
         _launch = 0f;

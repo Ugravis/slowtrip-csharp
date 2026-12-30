@@ -25,6 +25,7 @@ public enum QuickAction
     Engine,
     Handbrake,
     Headlights,
+    Beacon,
     Flashlight,
     Winch,
     TowBar,
@@ -105,7 +106,7 @@ internal static class QuickActions
 
     /// <summary>A state the player flips back and forth: may be run by dragging across it. Others change the view or the vehicle.</summary>
     public static bool IsToggle(QuickAction action) => action < QuickAction.Trailer
-        || action is QuickAction.Engine or QuickAction.Handbrake or QuickAction.Headlights or QuickAction.Flashlight or QuickAction.Winch or QuickAction.TowBar or QuickAction.OtherHandbrake;
+        || action is QuickAction.Engine or QuickAction.Handbrake or QuickAction.Headlights or QuickAction.Beacon or QuickAction.Flashlight or QuickAction.Winch or QuickAction.TowBar or QuickAction.OtherHandbrake;
 
     public static TextId Label(QuickAction action, bool on) => action switch
     {
@@ -128,6 +129,7 @@ internal static class QuickActions
         QuickAction.Engine => on ? TextId.QuickEngineStop : TextId.QuickEngineStart,
         QuickAction.Handbrake => TextId.ControlHandbrake,
         QuickAction.Headlights => TextId.ControlHeadlights,
+        QuickAction.Beacon => TextId.HudBeacon,
         QuickAction.Flashlight => TextId.ControlFlashlight,
         QuickAction.Winch => TextId.QuickWinch,
         QuickAction.TowBar => TextId.QuickTowBar,
@@ -168,6 +170,7 @@ internal static class QuickActions
         QuickAction.Engine => LucideIcons.Power,
         QuickAction.Handbrake => LucideIcons.ParkingSquare,
         QuickAction.Headlights => LucideIcons.Lightbulb,
+        QuickAction.Beacon => LucideIcons.Siren,
         QuickAction.Flashlight => LucideIcons.Flashlight,
         QuickAction.Winch => LucideIcons.Anchor,
         QuickAction.TowBar => LucideIcons.Triangle,
@@ -205,6 +208,7 @@ internal static class QuickActions
             QuickAction.Trailer => SDL_Scancode.SDL_SCANCODE_G,
             QuickAction.Ramps => SDL_Scancode.SDL_SCANCODE_K,
             QuickAction.NeckRamps => SDL_Scancode.SDL_SCANCODE_UNKNOWN, // None: from the menu and the panel only.
+            QuickAction.Beacon => SDL_Scancode.SDL_SCANCODE_UNKNOWN, // None: from the menu only.
             QuickAction.Straps => SDL_Scancode.SDL_SCANCODE_J,
             QuickAction.Use or QuickAction.GetIn or QuickAction.Refuel or QuickAction.Repair or QuickAction.Cargo => SDL_Scancode.SDL_SCANCODE_E,
             QuickAction.ToRear => SDL_Scancode.SDL_SCANCODE_C,

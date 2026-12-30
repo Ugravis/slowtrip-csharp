@@ -244,6 +244,7 @@ public enum TextId
     HudArticulation,
     HudFrameRoll,
     HudBogieTracks,
+    HudBeacon,
     ControlTipUp,
     ControlTipDown,
     HudCondition,

@@ -280,6 +280,10 @@ that swings outwards (`DoorKind.HingedSide`) and a double bed in its raised fron
 stays one solid shape, drawn as one volume (`VanOutline`); only people on foot meet its walls, furniture and goods (`Vehicle.WalkColliders`, shown by F7). In the blueprints, the furniture is the last layer of the legend, which unfolds by sort.
 `--inside` starts in the van given by `--vehicle`, or the trailer given by `--trailer`, all open and on.
 
+Rotating beacons (`lights.beacon`, `BeaconDefinition`): the 6x4 tractor, the wheel loader, the forestry machines, the bulldozer, the excavator and the two tipping crawlers. The quick menu switches them
+(`Vehicle.ToggleBeacon`); they turn with the engine running only (`BeaconLit`). `trigger` says what switches one by itself: `Always` (on from the start), `WorkMode` (the excavator's), or `ExceptionalConvoy` (the tractor's),
+over the French and European weight limits (`RoadLimits`: 19, 26 and 32 t alone on 2, 3 and 4 axles, 38 t with a trailer, 44 t on 5 axles or more). They cast no light: a plate spins and flashes in the dome (`BeaconMesh`), still when off. `paired` fits two, mirrored: the tractor's, at the front of its roof.
+
 The quick menu (X held) offers everything a prompt does: doors and fittings, refuelling (which then goes on by itself until full), repairs, goods.
 
 On foot (first person, 1.80 m like the mannequin): WASD walk, Shift runs, C (held) crouches, Space

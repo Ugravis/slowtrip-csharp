@@ -904,6 +904,9 @@ public sealed record LightsDefinition
 
     public required LampDefinition Tail { get; init; }
 
+    /// <summary>Rotating beacon; null without.</summary>
+    public BeaconDefinition? Beacon { get; init; }
+
     /// <summary>Distance at which a headlamp's light fades out completely.</summary>
     public float HeadRange { get; set; } = 40f;
 
