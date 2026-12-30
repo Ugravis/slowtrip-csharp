@@ -82,6 +82,7 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
     private static readonly uint NeckColor = DebugLineRenderer.Rgba(165, 171, 182); // Flap to tank: discreet. Lines are not blended.
     private static readonly uint BayLineColor = DebugLineRenderer.Rgba(42, 111, 219);
     private static readonly Vector3 BayEdgeColor = new(42f / 255f, 111f / 255f, 219f / 255f);
+    private const float BeaconStagger = 0.37f; // s between those of two vehicles: not all in step.
     private const float BayInset = 0.02f; // Clear of the body's own edges.
     private static readonly uint FrameEdgeColor = DebugLineRenderer.Rgba(95, 100, 110, 150);
 
@@ -103,6 +104,7 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
     private readonly ExhaustSmoke _smoke;
     private readonly SmokeRenderer _smokeRenderer;
     private int _vehicleCount;
+    private readonly float[] _beaconTimes; // s each beacon has been lit for, within BeaconMesh.Period, per vehicle index.
     private PhysicsWorld? _physics; // Of this frame: tracks find their ground in it.
     private DrivenVehicle _driven = new(-1, false);
     private SteeringMotion _steering; // Of the driven vehicle.
@@ -135,6 +137,12 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
         _layouts = new DrivetrainLayout?[maxVehicles];
         _motions = new DrivetrainMotion?[maxVehicles];
         _links = new int[maxVehicles];
+        _beaconTimes = new float[maxVehicles];
+        for (var i = 0; i < maxVehicles; i++)
+        {
+            _beaconTimes[i] = i * BeaconStagger % BeaconMesh.Period;
+        }
+
         _smoke = new ExhaustSmoke(maxVehicles);
         _smokeRenderer = new SmokeRenderer(gpu, _smoke.Puffs.Length);
     }
@@ -219,6 +227,7 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
             }
         }
 
+        AddBeaconPlates(ref shell, vehicles, alpha, dt);
         _solid.EndMesh(solid);
         _shell.EndMesh(shell);
         var contents = _contents.BeginMesh();
@@ -267,6 +276,33 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
             if (vehicle.Interior != null) // After every headlamp: these only take what is left of the budget.
             {
                 InteriorMesh.AddLights(ref lights, vehicle, eye, alpha);
+            }
+        }
+    }
+
+    /// <summary>What may move in the beacons, after the kept prefix: a vehicle at rest stays in it with its beacon on. Off, each stops where it is.</summary>
+    private void AddBeaconPlates(ref PropMeshBuilder shell, ReadOnlySpan<Vehicle> vehicles, float alpha, float dt)
+    {
+        var count = Math.Min(vehicles.Length, _beaconTimes.Length);
+        for (var i = 0; i < count; i++)
+        {
+            var vehicle = vehicles[i];
+            if (vehicle.Definition.Lights.Beacon is not { } beacon)
+            {
+                continue;
+            }
+
+            var lit = vehicle.BeaconLit;
+            ref var time = ref _beaconTimes[i];
+            if (lit)
+            {
+                time = (time + dt) % BeaconMesh.Period;
+            }
+
+            if (shell.Count + BeaconMesh.PlateVertexCount <= _shell.Capacity)
+            {
+                vehicle.InterpolateBodywork(alpha, out var position, out var rotation);
+                BeaconMesh.AddPlates(ref shell, beacon, time, lit, Matrix4x4.CreateFromQuaternion(rotation) * Matrix4x4.CreateTranslation(position));
             }
         }
     }
@@ -501,6 +537,11 @@ public sealed unsafe class VehicleDevRenderer : IDisposable
 
         var engineOn = d.EngineHinged ? hinged : d.Chassis.Undercarriage.Length > 0 ? world : bodywork;
         AddLamps(ref solid, vehicle, bodywork, d.IsHingedAt(d.Lights.Tail.Forward) ? hinged : d.Chassis.Undercarriage.Length > 0 ? world : bodywork);
+        if (d.Lights.Beacon is { } beacon)
+        {
+            BeaconMesh.Add(ref solid, ref shell, beacon, bodywork);
+        }
+
         foreach (var winch in d.Winches)
         {
             TowingMesh.AddWinch(ref solid, winch, d.IsHinged(winch.Side) ? hinged : world);
