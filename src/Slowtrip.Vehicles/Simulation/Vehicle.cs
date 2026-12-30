@@ -190,6 +190,7 @@ public sealed partial class Vehicle
 
         ResetCargo();
         Teleport(position, rotation);
+        _parked = ParkedState.Settling;
         PlacePlatforms();
     }
 
@@ -579,6 +580,7 @@ public sealed partial class Vehicle
     public void Unfreeze()
     {
         Frozen = false;
+        _parked = ParkedState.Disturbed;
         if (IsCycle)
         {
             HandbrakeEngaged = false; // Off its stand: a motorcycle starts as it is asked to go.
@@ -642,6 +644,7 @@ public sealed partial class Vehicle
         Brake = 0f;
         ForwardSpeed = 0f;
         Teleport(position, rotation);
+        _parked = ParkedState.Settling;
     }
 
     /// <summary>Engages or releases four-wheel drive; does nothing when not fitted.</summary>
@@ -714,6 +717,7 @@ public sealed partial class Vehicle
     /// <summary>Puts the vehicle at rest at a pose: suspension at ride height, wheels still.</summary>
     public void Teleport(Vector3 position, Quaternion rotation)
     {
+        _parked = ParkedState.Disturbed;
         ForgetFall();
         Body.Reset(position, rotation);
         _wheelProxy.Reset(position, rotation);
@@ -779,6 +783,8 @@ public sealed partial class Vehicle
         {
             _restSnapshots++;
         }
+
+        WatchParked();
 
         MeasureArticulation();
         _previousPosition = _position;
