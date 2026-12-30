@@ -76,7 +76,7 @@ public sealed partial class Vehicle
         var airborne = !_wheels[0].InContact && !_wheels[2].InContact;
         var fast = Brake > 0f ? 0f : Math.Clamp((ForwardSpeed - (FastestSitting * (attack ? 0.5f : 1f))) / ((attack ? FastestOffRoad : FastestAt) - (FastestSitting * (attack ? 0.5f : 1f))), 0f, 1f);
         var cycle = Definition.Cycle!;
-        var lean = MathF.Asin(Math.Clamp(-System.Numerics.Vector3.Transform(System.Numerics.Vector3.UnitX, Body.Rotation).Y, -1f, 1f));
+        var lean = LeanAngle;
         var hang = Frozen || airborne ? 0f
             : Math.Clamp(lean / (cycle.MaxLean * (MathF.PI / 180f)), -1f, 1f) * Math.Clamp((ForwardSpeed - HangFrom) / (HangFull - HangFrom), 0f, 1f);
         var step = PostureRate * dt;
@@ -88,6 +88,10 @@ public sealed partial class Vehicle
             _lift,
             -_squat,
             Approach(Posture.Fast, fast, step),
-            Approach(Posture.Hang, hang, HangRate * dt));
+            Approach(Posture.Hang, hang, HangRate * dt),
+            _stride,
+            _walk,
+            _walked,
+            NextGaze(dt));
     }
 }

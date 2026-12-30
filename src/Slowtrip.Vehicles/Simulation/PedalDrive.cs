@@ -16,6 +16,9 @@ public struct PedalState
 
     /// <summary>Until the next shift, s.</summary>
     public float ShiftTimer;
+
+    /// <summary>Of the cranks on their way to where the legs rest, rad/s: it drives nothing. See <see cref="PedalDrive.Rest"/>.</summary>
+    public float RestSpeed;
 }
 
 /// <summary>
@@ -33,6 +36,9 @@ public static class PedalDrive
     private const float ShiftTime = 0.3f; // s between two shifts.
     private const float Efficiency = 0.96f;
     private const float SpinUp = 25f; // rad/s² of cranks catching up with the wheel, or stopping.
+    private const float RestEase = 12f; // 1/s: cranks slow down as they get to where the legs rest...
+    private const float RestPush = 200f; // ...starting smoothly, rad/s².
+    private const float RestSlack = 0.05f; // rad
 
     /// <summary>One step. Returns the torque at the rear wheel, N·m.</summary>
     /// <param name="effort">0 (legs still) to 1.</param>
@@ -49,6 +55,11 @@ public static class PedalDrive
             s.ShiftTimer = step != 0 ? ShiftTime : 0f;
         }
 
+        if (effort > 0f)
+        {
+            (s.Speed, s.RestSpeed) = (MathF.Max(s.Speed + s.RestSpeed, 0f), 0f);
+        }
+
         var ratio = pedals.Gears[s.Gear];
         var engaged = turning / ratio;
         var wanted = effort > 0f ? engaged : 0f;
@@ -63,5 +74,20 @@ public static class PedalDrive
         var strength = sprint ? pedals.CrankTorque * 1.3f : pedals.CrankTorque;
         var fade = Math.Clamp((SpunOutRpm - (engaged / RpmToRad)) / (SpunOutRpm - FadeFromRpm), 0f, 1f);
         return effort * fade * MathF.Min(strength, power / MathF.Max(engaged, 0.1f)) * Efficiency / ratio;
+    }
+
+    /// <summary>One step off the pedals: brings the cranks to an angle. The freewheel lets them go backwards, or forwards no faster than the wheel: whichever is sooner.</summary>
+    /// <param name="target">radians.</param>
+    /// <param name="rate">rad/s, at most.</param>
+    /// <param name="wheelSpeed"><inheritdoc cref="Step" path="/param[@name='wheelSpeed']"/></param>
+    public static void Rest(ref PedalState s, PedalDefinition pedals, float target, float rate, float wheelSpeed, float dt)
+    {
+        (s.Speed, s.RestSpeed) = (0f, s.RestSpeed + s.Speed);
+        var free = MathF.Max(wheelSpeed, 0f) / pedals.Gears[s.Gear];
+        var way = MathF.IEEERemainder(target - s.Angle, MathF.Tau);
+        way -= way > RestSlack && way * rate > (MathF.Tau - way) * free ? MathF.Tau : 0f;
+        var wanted = Math.Clamp(way * RestEase, -rate, MathF.Min(rate, free));
+        s.RestSpeed += Math.Clamp(wanted - s.RestSpeed, -RestPush * dt, RestPush * dt);
+        s.Angle += s.RestSpeed * dt;
     }
 }

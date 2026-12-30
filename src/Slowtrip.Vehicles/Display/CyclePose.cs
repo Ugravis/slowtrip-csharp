@@ -23,6 +23,14 @@ public readonly struct CyclePose
     private const float OnTank = 74f; // Degrees forward, lying on it.
     private const float LegOut = 0.42f; // m from the centreline to the foot out in a turn...
     private const float LegAhead = 0.5f; // ...and ahead of the hips.
+    private const float FootLift = 0.07f; // m a foot rises on its way between the pedal and the ground.
+    private const float HeelRise = 0.07f; // m the heel comes up as the foot pushes...
+    private const float PushLean = 10f; // ...and the rider of a bicycle bent further forwards, degrees.
+    private const float KneeOut = 0.7f; // Of a cyclist in a turn, off the pedals.
+    private const float WalkDrop = 0.06f; // m a cyclist comes down over the frame to walk; half of it into the soft saddle of a motorcycle.
+    private const float SlideHeight = 0.3f; // m above the wheels' line, of the ankle out in a slide: the bike leans over it.
+    private const float GazeAngle = 38f * (MathF.PI / 180f);
+    private const float GazeShift = 0.04f; // m the head goes to the inside.
     private const float HeadUpright = 0.45f; // The head follows the back, less this share.
     private static readonly Vector3 HipShift = new(0f, -0.07f, -0.16f); // Off the saddle, to reach the ground.
 
@@ -111,15 +119,31 @@ public readonly struct CyclePose
         Trunk(_definition, _posture, Cranks, out var hip, out var torsoTop, out var head);
         var cycle = _definition.Cycle!;
         var posture = _posture;
-        var ground = new Vector3(-FootOut - cycle.StopBeside, SeatedBody.AnkleHeight + ((FootOut + cycle.StopBeside) * MathF.Tan(cycle.RestLean * (MathF.PI / 180f))), hip.Z);
+        var ground = new Vector3(-FootOut - cycle.StopBeside, SeatedBody.AnkleHeight + ((FootOut + cycle.StopBeside) * MathF.Tan(cycle.RestLean * (1f - posture.Pushing) * (MathF.PI / 180f))) + (HeelRise * posture.Pushing), hip.Z + posture.Stride);
+        var lift = new Vector3(0f, FootLift * MathF.Sin(MathF.PI * posture.FootDown), 0f);
+        var left = Vector3.Lerp(Vector3.Lerp(OnPedal(this, -1f), ground, posture.FootDown) + lift, Walking(-1f), posture.Walk);
+        var right = Vector3.Lerp(OnPedal(this, 1f), Walking(1f), posture.Walk);
+        var (aside, ahead) = MathF.SinCos(posture.Gaze * GazeAngle);
         return new DriverPose(
             hip,
             torsoTop,
-            torsoTop + (head * SeatedBody.HeadRise),
+            torsoTop + (head * SeatedBody.HeadRise) + new Vector3(posture.Gaze * GazeShift, 0f, 0f),
             Arm(this, -1f),
             Arm(this, 1f),
-            Leg(-1f, Vector3.Lerp(OnPedal(this, -1f), ground, _posture.FootDown)),
-            Leg(1f, OnPedal(this, 1f)));
+            Leg(-1f, left),
+            Leg(1f, right),
+            new Vector3(aside, -0.15f, -ahead));
+
+        // Ankle: on the ground, which goes forwards under the bike, then back through the air.
+        Vector3 Walking(float side)
+        {
+            var phase = posture.Step + (side > 0f ? 0.5f : 0f);
+            phase = (phase - MathF.Floor(phase)) * 2f;
+            var back = MathF.Max(phase - 1f, 0f);
+            var along = phase < 1f ? 0.5f - phase : (back * back * (3f - (2f * back))) - 0.5f;
+            var slope = -side * FootOut * MathF.Tan(cycle.RestLean * (1f - posture.Walk) * (MathF.PI / 180f));
+            return new Vector3(side * FootOut, SeatedBody.AnkleHeight + slope + (FootLift * MathF.Sin(MathF.PI * back)), hip.Z + (along * RiderPosture.StepLength));
+        }
 
         LimbPose Arm(in CyclePose pose, float side)
         {
@@ -162,8 +186,15 @@ public readonly struct CyclePose
                 }
             }
 
+            else if (hang > 0f)
+            {
+                pole = Vector3.Lerp(pole, new Vector3(side * KneeOut, 0.4f, -1f), hang);
+            }
+
+            var sliding = MathF.Max(side * posture.Slide, 0f);
+            ankle = Vector3.Lerp(ankle, new Vector3(side * LegOut, SlideHeight, hip.Z - LegAhead), sliding);
             var knee = DriverPose.Bend(root, ref ankle, SeatedBody.Thigh, SeatedBody.Shin, pole);
-            return new LimbPose(root, knee, ankle, ankle + new Vector3(0f, -0.03f, -ToeReach));
+            return new LimbPose(root, knee, ankle, ankle + new Vector3(0f, -0.03f - (side < 0f ? HeelRise * posture.Pushing * posture.FootDown : 0f), -ToeReach));
         }
 
         static Vector3 OnPedal(in CyclePose pose, float side) => Vector3.Transform(pose.Pedal(side) + new Vector3(0f, SeatedBody.AnkleHeight, AnkleBehindPedal), pose.Bike);
@@ -177,7 +208,7 @@ public readonly struct CyclePose
         var middle = cycle.Motor?.Pegs.Position ?? cycle.Middle;
         var motor = cycle.Motor;
         var drop = cycle.Handlebar.Drop;
-        var seated = driver.Hip + (((HipShift * (motor != null ? LowSaddle : 1f)) + new Vector3(-cycle.StopBeside, 0f, 0f)) * posture.FootDown);
+        var seated = driver.Hip + (((HipShift * (motor != null ? LowSaddle : 1f)) + new Vector3(-cycle.StopBeside * (1f - posture.Walk), -WalkDrop * (motor != null ? 0.5f : 1f) * posture.Walk, 0f)) * posture.FootDown);
         var up = new Vector3(-Sway * MathF.Sin(cranks), middle.Y + StandingRise, middle.Z - (motor != null ? -0.12f : 0.03f));
         hip = Vector3.Lerp(seated, up, posture.Standing);
         hip += new Vector3(0f, 0.05f, -0.06f) * posture.Aero;
@@ -188,7 +219,7 @@ public readonly struct CyclePose
         lean = float.Lerp(lean, 74f, posture.Aero);
         lean -= (10f * posture.Lift) + (posture.Hop < 0f ? 16f * posture.Hop : 12f * posture.Hop);
         hip += posture.Hop < 0f ? new Vector3(0f, 0.12f, -0.1f) * posture.Hop : new Vector3(0f, 0.05f, 0f) * posture.Hop; // Down and back, then up.
-        lean = float.Lerp(lean, motor != null ? -driver.Recline * 0.8f : 30f, posture.FootDown);
+        lean = float.Lerp(lean, motor != null ? -driver.Recline * 0.8f : 30f + (PushLean * posture.Pushing), posture.FootDown);
         var (sin, cos) = MathF.SinCos(lean * (MathF.PI / 180f));
         var back = new Vector3(0f, cos, -sin);
         if (motor != null && posture.Hang != 0f)
