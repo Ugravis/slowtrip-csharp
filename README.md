@@ -220,7 +220,7 @@ trailer, several at a time. A vehicle with an axle in the air at the top of the 
 swings about its hinge (`RampMotion`), and stops against a load that sticks out past the floor as it folds (`LimitRamps`): it bounces behind a trailer that drives off with its ramps down. Stands hold the tail meanwhile, and raise it if it had sunk.
 The ramps up to the neck of the low-loader fold on it, which frees its whole floor: a small button of the panel, or the quick menu.
 The two semi-trailers have a winch, which the vehicle that tows them works like its own (T). The panel lists the vehicles strapped and their weight; more than
-`maxWeight` shows in red, nothing else: the consequences are the driver's.
+`maxWeight` shows in red, nothing else: the consequences are the driver's. A mark on its bar shows the load above which the convoy is exceptional (`Vehicle.ConvoyMargin`).
 
 Wheels feel the static world only, for speed. The floor and the ramps are `Platform`s: boxes in a layer of their own, which only the casts of
 vehicles near such a trailer look at (`GroundScope`), and which push back on the trailer what the wheels put on them. A strapped vehicle (`Vehicle.Strapping.cs`) is

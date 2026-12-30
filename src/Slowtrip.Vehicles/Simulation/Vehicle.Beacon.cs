@@ -14,7 +14,10 @@ public sealed partial class Vehicle
     public bool BeaconLit => BeaconOn && EngineRunning;
 
     /// <summary>Heavier than the road allows, trailer and loads included.</summary>
-    public bool IsExceptionalConvoy => !IsTrailer && TotalMass > RoadLimits.MaxMass(Definition.Axles.Length, Trailer?.Definition.Axles.Length ?? 0);
+    public bool IsExceptionalConvoy => !IsTrailer && ConvoyMargin < 0f;
+
+    /// <summary>What it may still take, trailer included, before it is an exceptional convoy, kg; negative once it is one. Of what drives, not of a trailer.</summary>
+    public float ConvoyMargin => RoadLimits.MaxMass(Definition.Axles.Length, Trailer?.Definition.Axles.Length ?? 0) - TotalMass;
 
     /// <summary>The driver's switch; does nothing when not fitted.</summary>
     public void ToggleBeacon()
