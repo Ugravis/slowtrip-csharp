@@ -324,7 +324,9 @@ internal sealed class BlueprintStage(Hologram hologram, Hologram? smoke = null, 
     /// <summary>The lines across a belt, at the place it has run to: of their parts, the two around it share the light, or it jumps.</summary>
     private void PlaceBelt(in BlueprintPart track, in Matrix4x4 world, Vector3 color, float shown, float angle)
     {
-        var lines = angle * Blueprint.Definition.Axles[0].Wheel.Radius / (_beltLength / VehicleHologram.BeltLines);
+        var d = Blueprint.Definition;
+        var length = d.Tracks != null ? _beltLength : VehicleBlueprint.BogieTrackLength(d, Blueprint.BogieAxle(track.Index));
+        var lines = angle * d.Axles[0].Wheel.Radius / (length / VehicleHologram.BeltLines);
         var place = (lines - MathF.Floor(lines)) * VehicleHologram.BeltPhases;
         var at = (int)place % VehicleHologram.BeltPhases;
         var next = (at + 1) % VehicleHologram.BeltPhases;

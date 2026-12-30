@@ -114,6 +114,7 @@ public sealed partial class VehicleBlueprint
             var axle = part.Kind switch
             {
                 BlueprintPartKind.HalfShaft or BlueprintPartKind.Wheel or BlueprintPartKind.Tire => part.Index / 2,
+                BlueprintPartKind.Track when d.BogieTracks != null => BogieAxle(part.Index),
                 BlueprintPartKind.AxleBeam or BlueprintPartKind.Suspension or BlueprintPartKind.Differential or BlueprintPartKind.Propshaft => part.Index, // The shaft up to the hinge comes after every axle.
                 _ => int.MaxValue,
             };

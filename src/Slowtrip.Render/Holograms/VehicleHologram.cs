@@ -45,7 +45,7 @@ public sealed partial class VehicleHologram
     public const int BeltPhases = 5;
 
     /// <summary>The lines across a belt at one of their places: after the beams of the lamps.</summary>
-    public static int BeltPart(VehicleBlueprint blueprint, int side, int phase) => blueprint.Parts.Length + 2 + (side * BeltPhases) + phase;
+    public static int BeltPart(VehicleBlueprint blueprint, int side, int phase) => blueprint.Parts.Length + 2 + (side * BeltPhases) + phase; // side: the Index of the track part.
 
     public void Build(VehicleBlueprint blueprint, HologramMesh mesh)
     {
@@ -390,18 +390,32 @@ public sealed partial class VehicleHologram
     {
         var d = blueprint.Definition;
         Span<TrackCircle> circles = stackalloc TrackCircle[TrackPath.MostCircles];
-        circles = circles[..TrackPath.Circles(d, side, blueprint.Wheels, 0f, circles)];
-        var solid = new PropMeshBuilder(_solid);
-        TrackMesh.AddTrackFrame(ref solid, d, side, circles, Matrix4x4.Identity);
-        mesh.AddSolid(index, _solid.AsSpan(0, solid.Count), 0.45f);
+        float thickness, width, x;
+        if (d.Tracks is { } belt)
+        {
+            circles = circles[..TrackPath.Circles(d, side, blueprint.Wheels, 0f, circles)];
+            var solid = new PropMeshBuilder(_solid);
+            TrackMesh.AddTrackFrame(ref solid, d, side, circles, Matrix4x4.Identity);
+            mesh.AddSolid(index, _solid.AsSpan(0, solid.Count), 0.45f);
+            (thickness, width, x) = (belt.BeltThickness, belt.BeltWidth, (side == 0 ? -0.5f : 0.5f) * d.Axles[0].Track);
+        }
+        else // Round the two wheels of one side of a bogie.
+        {
+            var axle = blueprint.BogieAxle(side);
+            var wheel = (axle * 2) + (side % 2);
+            var (front, rear) = (blueprint.Wheels[wheel].Center, blueprint.Wheels[(d.BogiePartner(axle) * 2) + (side % 2)].Center);
+            circles = circles[..2];
+            circles[0] = new TrackCircle(new Vector2(-front.Z, front.Y), d.Axles[axle].Wheel.Radius);
+            circles[1] = new TrackCircle(new Vector2(-rear.Z, rear.Y), d.Axles[axle].Wheel.Radius);
+            (thickness, width, x) = (d.BogieTracks!.Thickness, d.BogieTracks.Width, front.X);
+        }
 
         // The belt as its two edges, and lines across it: every link would be a blaze of lines. Those go round: a part for each of the places they pass through.
         const float Edge = 0.9f;
         const float Across = 0.8f;
         Span<Vector2> points = stackalloc Vector2[TrackPath.MostPoints];
-        points = points[..TrackPath.Build(circles, d.Tracks!.BeltThickness, points)];
-        var x = (side == 0 ? -0.5f : 0.5f) * d.Axles[0].Track;
-        var half = d.Tracks.BeltWidth * 0.5f;
+        points = points[..TrackPath.Build(circles, thickness, points)];
+        var half = width * 0.5f;
         var step = TrackPath.Length(points) / BeltLines / BeltPhases;
         var (passed, line) = (0f, 0);
         for (var i = 0; i < points.Length; i++)
